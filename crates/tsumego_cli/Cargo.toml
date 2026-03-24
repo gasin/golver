@@ -1,0 +1,14 @@
+[package]
+name = "tsumego_cli"
+version = "0.1.0"
+edition = "2021"
+description = "CLI: validate and solve (static life) for tsumego SGF"
+
+[[bin]]
+name = "tsumego_cli"
+path = "src/main.rs"
+
+[dependencies]
+tsumego_core = { path = "../tsumego_core" }
+tsumego_sgf = { path = "../tsumego_sgf" }
+clap = { version = "4", features = ["derive"] }

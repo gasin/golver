@@ -1,0 +1,9 @@
+# Benson alive（二眼）— `problem.sgf` 同居
+max_region_points = 400
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "Alive"
+
+note = "benson alive fixture"

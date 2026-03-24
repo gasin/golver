@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tsumego_core",
+    "crates/tsumego_sgf",
+    "crates/tsumego_integration",
+    "crates/tsumego_cli",
+    "crates/tsumego_web",
+]

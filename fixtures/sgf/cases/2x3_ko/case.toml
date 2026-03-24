@@ -1,0 +1,8 @@
+max_region_points = 400
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "Ko"
+
+note = "コウ絡み。analyze_target_life は Ko"

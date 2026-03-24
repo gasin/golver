@@ -1,0 +1,18 @@
+[package]
+name = "tsumego_web"
+version = "0.1.0"
+edition = "2021"
+description = "Web UI for fixture browsing and tsumego validation"
+
+[[bin]]
+name = "tsumego_web"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+toml = "0.8"
+tower-http = { version = "0.6", features = ["fs"] }
+tsumego_core = { path = "../tsumego_core" }
+tsumego_sgf = { path = "../tsumego_sgf" }

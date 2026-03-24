@@ -1,0 +1,8 @@
+[package]
+name = "tsumego_core"
+version = "0.1.0"
+edition = "2021"
+description = "Board, region derivation, and input validation for tsumego solver"
+
+[dependencies]
+thiserror = "2"

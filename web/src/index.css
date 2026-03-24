@@ -1,0 +1,328 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  margin: 0;
+}
+
+.wrap {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) 1fr;
+  height: 100vh;
+}
+
+.left {
+  border-right: 1px solid #ddd;
+  overflow: auto;
+  padding: 12px;
+}
+
+.right {
+  overflow: auto;
+  padding: 12px;
+}
+
+.case {
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  background: #fff;
+}
+
+.case:hover {
+  background: #f6f8fa;
+}
+
+.case.selected {
+  border-color: #0969da;
+  background: #f0f7ff;
+}
+
+.row {
+  margin: 4px 0;
+}
+
+.mono {
+  font-family: ui-monospace, Consolas, monospace;
+  white-space: pre;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 10px;
+  background: #fbfbfb;
+  overflow: auto;
+}
+
+.ok {
+  color: #067d17;
+  font-weight: 700;
+}
+
+.ng {
+  color: #a31212;
+  font-weight: 700;
+}
+
+.muted {
+  color: #666;
+  font-size: 0.9rem;
+}
+
+.topnav {
+  padding: 8px 12px;
+  border-bottom: 1px solid #ddd;
+  background: #fafafa;
+}
+
+.topnav a {
+  color: #0969da;
+  text-decoration: none;
+}
+
+.topnav a:hover {
+  text-decoration: underline;
+}
+
+.editor-wrap {
+  padding: 12px;
+  max-width: 1400px;
+}
+
+.editor-grid-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) 1fr minmax(260px, 320px);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1000px) {
+  .editor-grid-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.editor-panel {
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.editor-panel h4 {
+  margin: 0 0 8px;
+}
+
+.tool-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+button.tool {
+  padding: 4px 8px;
+  font-size: 0.85rem;
+  border-radius: 6px;
+  border: 1px solid #ccc;
+  background: #fff;
+  cursor: pointer;
+}
+
+button.tool.active {
+  border-color: #0969da;
+  background: #f0f7ff;
+}
+
+/* 碁盤: 線の交点に石（座標は従来どおり左上が (0,0)） */
+.go-board {
+  --gb-step: 34px;
+  --gb-pad: 22px;
+  position: relative;
+  width: calc(2 * var(--gb-pad) + (var(--gb-n) - 1) * var(--gb-step));
+  height: calc(2 * var(--gb-pad) + (var(--gb-n) - 1) * var(--gb-step));
+  margin-top: 10px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 2px rgba(80, 50, 20, 0.35);
+  background: linear-gradient(145deg, #e4c08f 0%, #c9a06a 45%, #b8935a 100%);
+}
+
+/* 交点 0..n-1 に縦 n 本・横 n 本の線（左端・上端を含む）。最後の 1px 線が切れないよう +1px */
+.go-board__grid {
+  --gb-line: rgba(30, 20, 10, 0.58);
+  position: absolute;
+  left: var(--gb-pad);
+  top: var(--gb-pad);
+  width: calc((var(--gb-n) - 1) * var(--gb-step) + 1px);
+  height: calc((var(--gb-n) - 1) * var(--gb-step) + 1px);
+  pointer-events: none;
+  border-radius: 1px;
+  /* 周期の先頭に 1px 線 → x = 0, step, 2*step, … と交点列に一致 */
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      var(--gb-line) 0,
+      var(--gb-line) 1px,
+      transparent 1px,
+      transparent var(--gb-step)
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      var(--gb-line) 0,
+      var(--gb-line) 1px,
+      transparent 1px,
+      transparent var(--gb-step)
+    );
+}
+
+.go-board__points {
+  position: absolute;
+  inset: 0;
+}
+
+.go-intersection {
+  position: absolute;
+  left: calc(var(--gb-pad) + var(--gx) * var(--gb-step));
+  top: calc(var(--gb-pad) + var(--gy) * var(--gb-step));
+  transform: translate(-50%, -50%);
+  width: calc(var(--gb-step) * 0.92);
+  height: calc(var(--gb-step) * 0.92);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+
+.go-intersection:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.go-intersection:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: 2px;
+}
+
+.go-stone {
+  position: relative;
+  display: block;
+  width: calc(var(--gb-step) * 0.74);
+  height: calc(var(--gb-step) * 0.74);
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.35),
+    inset 2px 2px 4px rgba(255, 255, 255, 0.12),
+    inset -3px -4px 6px rgba(0, 0, 0, 0.25);
+}
+
+.go-stone--black {
+  background: radial-gradient(
+    circle at 32% 30%,
+    #5a5a5a 0%,
+    #1a1a1a 45%,
+    #0a0a0a 100%
+  );
+}
+
+.go-stone--white {
+  background: radial-gradient(circle at 32% 30%, #fff 0%, #e8e8e8 50%, #c8c8c8 100%);
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.2),
+    inset 1px 1px 2px rgba(255, 255, 255, 0.9),
+    inset -2px -3px 5px rgba(0, 0, 0, 0.08);
+}
+
+/* MA: 石の中心（＝交点）に重なる印 */
+.go-stone--fixed::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(var(--gb-step) * 0.24);
+  height: calc(var(--gb-step) * 0.24);
+  min-width: 6px;
+  min-height: 6px;
+  max-width: 14px;
+  max-height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff6659, #b71c1c);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.9),
+    0 1px 2px rgba(0, 0, 0, 0.35);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.go-intersection--target .go-target-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: calc(var(--gb-step) * 0.88);
+  height: calc(var(--gb-step) * 0.88);
+  border: 3px solid #0969da;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+  z-index: 2;
+}
+
+.go-intersection--target:not(:has(.go-stone)) .go-target-mark {
+  width: calc(var(--gb-step) * 0.5);
+  height: calc(var(--gb-step) * 0.5);
+  border-style: dashed;
+  opacity: 0.9;
+}
+
+.row.flex.gap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.row.block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.row.block input,
+.row.block select {
+  max-width: 100%;
+}
+
+.sgf-ta {
+  width: 100%;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  margin-top: 8px;
+}
+
+.small-board {
+  font-size: 0.75rem;
+  max-height: 200px;
+  overflow: auto;
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.preview-block {
+  margin-top: 8px;
+}

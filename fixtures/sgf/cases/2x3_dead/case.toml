@@ -1,0 +1,8 @@
+max_region_points = 400
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "Dead"
+
+note = "ゴールデンは死。"
