@@ -1,0 +1,223 @@
+import Std
+
+namespace Golver.GameModel
+
+inductive Side where
+  | attack
+  | defense
+  deriving DecidableEq, Repr
+
+def Side.opponent : Side → Side
+  | .attack => .defense
+  | .defense => .attack
+
+inductive Move (pointCount : Nat) where
+  | pass
+  | play (point : Fin pointCount)
+  deriving DecidableEq, Repr
+
+inductive BoardResult where
+  | alive
+  | dead
+  deriving DecidableEq, Repr
+
+/-- A finite board domain and its rules, before accounting for the ko ban. -/
+structure Game (Board : Type) (pointCount : Nat) where
+  boards : List Board
+  covers : ∀ board, board ∈ boards
+  terminal : Board → Option BoardResult
+  place : Board → Side → Fin pointCount → Option Board
+
+/-- One Boolean per point gives a canonical representation of a set of ko bans. -/
+structure Core (Board : Type) (pointCount : Nat) where
+  board : Board
+  turn : Side
+  koBan : Vector Bool pointCount
+  deriving DecidableEq, Repr
+
+def Core.initial (board : Board) (turn : Side) (pointCount : Nat) : Core Board pointCount :=
+  ⟨board, turn, Vector.replicate pointCount false⟩
+
+/-- Each component is positive when it favors the defender. -/
+structure Resources where
+  passes : Int
+  koThreats : Int
+  deriving DecidableEq, Repr
+
+def Resources.zero : Resources := ⟨0, 0⟩
+
+def Resources.add (left right : Resources) : Resources :=
+  ⟨left.passes + right.passes, left.koThreats + right.koThreats⟩
+
+def Resources.sub (left right : Resources) : Resources :=
+  ⟨left.passes - right.passes, left.koThreats - right.koThreats⟩
+
+def Resources.compare (left right : Resources) : Ordering :=
+  match Ord.compare left.passes right.passes with
+  | .eq => Ord.compare left.koThreats right.koThreats
+  | order => order
+
+structure HistoryEntry (Board : Type) (pointCount : Nat) where
+  core : Core Board pointCount
+  resources : Resources
+  move : Move pointCount
+
+structure State (Board : Type) (pointCount : Nat) where
+  core : Core Board pointCount
+  resources : Resources
+  /-- Entries are in chronological order, starting with the root move. -/
+  history : List (HistoryEntry Board pointCount)
+
+def State.initial (core : Core Board pointCount) : State Board pointCount :=
+  ⟨core, Resources.zero, []⟩
+
+def State.revisit [DecidableEq Board]
+    (state : State Board pointCount) : Option (HistoryEntry Board pointCount) :=
+  state.history.find? fun entry => decide (entry.core = state.core)
+
+def Game.boardAfter (game : Game Board pointCount) (core : Core Board pointCount) :
+    Move pointCount → Option Board
+  | .pass => some core.board
+  | .play point => game.place core.board core.turn point
+
+def Game.legalMoves (game : Game Board pointCount) (core : Core Board pointCount) :
+    List (Move pointCount) :=
+  .pass :: ((List.finRange pointCount).map Move.play).filter
+    (fun move => (game.boardAfter core move).isSome)
+
+def Core.resourceChange (core : Core Board pointCount) (move : Move pointCount) : Resources :=
+  match move, core.turn with
+  | .pass, .defense => ⟨1, 0⟩
+  | .pass, .attack => ⟨-1, 0⟩
+  | .play point, .defense => if core.koBan.get point then ⟨0, -1⟩ else Resources.zero
+  | .play point, .attack => if core.koBan.get point then ⟨0, 1⟩ else Resources.zero
+
+inductive AdvanceResult (Board : Type) (pointCount : Nat) where
+  | done (result : BoardResult)
+  | next (state : State Board pointCount)
+
+/-- The caller has checked that the current state can continue. -/
+private def Game.advanceContinuing [DecidableEq Board] (game : Game Board pointCount)
+    (state : State Board pointCount) (move : Move pointCount) :
+    Option (AdvanceResult Board pointCount) := do
+  let board ← game.boardAfter state.core move
+  if let some result := game.terminal board then
+    return .done result
+  let turn := state.core.turn.opponent
+  let koBan := Vector.ofFn fun point =>
+    decide (game.place board turn point = some state.core.board)
+  let resources := state.resources.add (state.core.resourceChange move)
+  let history := state.history ++ [⟨state.core, state.resources, move⟩]
+  return .next ⟨⟨board, turn, koBan⟩, resources, history⟩
+
+/-- A move can be played only before a board terminal or the first revisit. -/
+def Game.advance [DecidableEq Board] (game : Game Board pointCount)
+    (state : State Board pointCount) (move : Move pointCount) :
+    Option (AdvanceResult Board pointCount) :=
+  match game.terminal state.core.board, state.revisit with
+  | none, none => game.advanceContinuing state move
+  | _, _ => none
+
+/-- The defender's preference at equal entry resources. -/
+inductive TieBreak where
+  | attackPreferred
+  | even
+  | defensePreferred
+  deriving DecidableEq, Repr
+
+def TieBreak.rank : TieBreak → Int
+  | .attackPreferred => -1
+  | .even => 0
+  | .defensePreferred => 1
+
+private def TieBreak.prefers : Side → TieBreak
+  | .attack => .attackPreferred
+  | .defense => .defensePreferred
+
+def tieBreak (history : List (HistoryEntry Board pointCount)) : TieBreak :=
+  let firstPass := history.find? fun entry =>
+    match entry.move with
+    | .pass => true
+    | .play _ => false
+  match firstPass with
+  | some entry => .prefers entry.core.turn
+  | none =>
+    let firstThreat := history.find? fun entry =>
+      match entry.move with
+      | .pass => false
+      | .play point => entry.core.koBan.get point
+    match firstThreat with
+    | some entry => .prefers entry.core.turn.opponent
+    | none => .even
+
+inductive Value where
+  | dead
+  | ko (entryResources : Resources) (tieBreak : TieBreak)
+  | alive
+  deriving DecidableEq, Repr
+
+def BoardResult.toValue : BoardResult → Value
+  | .alive => .alive
+  | .dead => .dead
+
+def Value.compare : Value → Value → Ordering
+  | .dead, .dead | .alive, .alive => .eq
+  | .dead, _ | _, .alive => .lt
+  | _, .dead | .alive, _ => .gt
+  | .ko left leftTie, .ko right rightTie =>
+    match left.compare right with
+    | .eq => Ord.compare leftTie.rank rightTie.rank
+    | order => order
+
+def revisitValue (initialResources : Resources) (state : State Board pointCount)
+    (earlier : HistoryEntry Board pointCount) : Value :=
+  let cycleChange := state.resources.sub earlier.resources
+  match cycleChange.compare Resources.zero with
+  | .gt => .alive
+  | .lt => .dead
+  | .eq => .ko (initialResources.add earlier.resources) (tieBreak state.history)
+
+def Game.leaf [DecidableEq Board] (game : Game Board pointCount)
+    (initialResources : Resources) (state : State Board pointCount) : Option Value :=
+  match game.terminal state.core.board with
+  | some result => some result.toValue
+  | none => state.revisit.map (revisitValue initialResources state)
+
+private def Side.preferredValue (side : Side) (left right : Value) : Value :=
+  match side, left.compare right with
+  | .attack, .gt | .defense, .lt => right
+  | _, _ => left
+
+/-- Evaluate within a move limit. A leaf can be evaluated even at zero fuel. -/
+def Game.valueWithin [DecidableEq Board] (game : Game Board pointCount)
+    (initialResources : Resources) : Nat → State Board pointCount → Option Value
+  | 0, state => game.leaf initialResources state
+  | fuel + 1, state => do
+    if let some value := game.leaf initialResources state then
+      return value
+    let values ← (game.legalMoves state.core).mapM fun move => do
+      match ← game.advanceContinuing state move with
+      | .done result => return result.toValue
+      | .next nextState => game.valueWithin initialResources fuel nextState
+    match values with
+    | [] => none
+    | first :: rest => some (rest.foldl state.core.turn.preferredValue first)
+
+/-- An upper bound on the number of distinct observations, counting all ko-ban sets. -/
+def Game.observationBound (game : Game Board pointCount) : Nat :=
+  game.boards.length * 2 * 2 ^ pointCount
+
+def Game.solve [DecidableEq Board] (game : Game Board pointCount)
+    (initialResources : Resources) (core : Core Board pointCount) : Option Value :=
+  game.valueWithin initialResources game.observationBound (State.initial core)
+
+/-- A state is reachable from the root by a sequence of legal continuing moves. -/
+inductive Reachable [DecidableEq Board] (game : Game Board pointCount)
+    (root : Core Board pointCount) : State Board pointCount → Prop where
+  | initial : Reachable game root (State.initial root)
+  | next {before after : State Board pointCount} {move : Move pointCount}
+      (previous : Reachable game root before)
+      (transition : game.advance before move = some (.next after)) :
+      Reachable game root after
+
+end Golver.GameModel
