@@ -131,10 +131,9 @@ tsumego_cli   tsumego_web
 - コウの意味論
 - 反復処理
 - 値関数
-- 開始権
 - 探索打ち切り時の扱い
 
-現在の詳細仕様は [KO_HANDLING.md](./KO_HANDLING.md) を参照する。
+死活とコウのモデルは [詰碁のゲームモデル](./GAME_MODEL.md) を参照する。
 
 ---
 
@@ -165,8 +164,10 @@ fixture の詳細な規約は本書では扱わない。
 
 ## 9. 関連文書
 
+- [GAME_MODEL.md](./GAME_MODEL.md)
+  - 現行のゲームモデルとコウの評価
 - [KO_HANDLING.md](./KO_HANDLING.md)
-  - コウと死活意味論の仕様
+  - コウ開始権を扱う先行案
 - [PRE_SEARCH_ARCHITECTURE.md](./PRE_SEARCH_ARCHITECTURE.md)
   - 探索導入前の整理
 - [adr/0001-fixed-stones-in-play-state.md](./adr/0001-fixed-stones-in-play-state.md)
