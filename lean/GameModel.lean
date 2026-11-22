@@ -118,43 +118,39 @@ def Game.advance [DecidableEq Board] (game : Game Board pointCount)
   | none, none => game.advanceContinuing state move
   | _, _ => none
 
-/-- The first pass, or the first ko threat if the history contains no pass. -/
-inductive TieBreak where
-  | firstPass (side : Side)
-  | firstKoThreat (side : Side)
-  | none
+/-- Each consumption list follows the history from the root to the first revisit. -/
+structure TieBreak where
+  passes : List Side
+  koThreats : List Side
   deriving DecidableEq, Repr
 
-/-- Compare from the defender's perspective, giving the pass component priority. -/
-private def TieBreak.orderKey : TieBreak → Int × Int
-  | .firstPass .attack => (-1, 0)
-  | .firstPass .defense => (1, 0)
-  | .firstKoThreat .attack => (0, 1)
-  | .firstKoThreat .defense => (0, -1)
-  | .none => (0, 0)
+private def Side.defenderSign : Side → Int
+  | .attack => -1
+  | .defense => 1
+
+/-- Compare the next consumption against zero when one list has ended. -/
+private def compareConsumption (score : Side → Int) : List Side → List Side → Ordering
+  | [], [] => .eq
+  | [], right :: _ => Ord.compare 0 (score right)
+  | left :: _, [] => Ord.compare (score left) 0
+  | left :: leftRest, right :: rightRest =>
+    match Ord.compare (score left) (score right) with
+    | .eq => compareConsumption score leftRest rightRest
+    | order => order
 
 def TieBreak.compare (left right : TieBreak) : Ordering :=
-  let (leftPass, leftKo) := left.orderKey
-  let (rightPass, rightKo) := right.orderKey
-  match Ord.compare leftPass rightPass with
-  | .eq => Ord.compare leftKo rightKo
+  match compareConsumption Side.defenderSign left.passes right.passes with
+  | .eq => compareConsumption (fun side => -side.defenderSign) left.koThreats right.koThreats
   | order => order
 
 def tieBreak (history : List (HistoryEntry Board pointCount)) : TieBreak :=
-  let firstPass := history.find? fun entry =>
+  history.foldr (fun entry order =>
     match entry.move with
-    | .pass => true
-    | .play _ => false
-  match firstPass with
-  | some entry => .firstPass entry.core.turn
-  | none =>
-    let firstThreat := history.find? fun entry =>
-      match entry.move with
-      | .pass => false
-      | .play point => entry.core.koBan.get point
-    match firstThreat with
-    | some entry => .firstKoThreat entry.core.turn
-    | none => .none
+    | .pass => { order with passes := entry.core.turn :: order.passes }
+    | .play point =>
+      if entry.core.koBan.get point then
+        { order with koThreats := entry.core.turn :: order.koThreats }
+      else order) ⟨[], []⟩
 
 inductive Value where
   | dead
