@@ -2,7 +2,9 @@
 
 このリポジトリは、詰碁入力（SGF）の **検証**（領域導出）と **静的な死活の目安**（Benson 無条件活＋ヒューリスティック合成）までを含む基盤です。
 
-設計・将来像・クレート境界の整理は **[docs/DESIGN.md](docs/DESIGN.md)** を参照してください。探索ロジックを入れる前の論点は **[docs/PRE_SEARCH_ARCHITECTURE.md](docs/PRE_SEARCH_ARCHITECTURE.md)** にまとめています。
+現行の読みベース死活ソルバはコウ反復と置換表の相互作用に課題があり、**正確性保証つきの完成版ソルバ**とはまだみなしていません。今後は、ロジック上の答えを `Alive / Dead / Ko` の 3 値に限定し、時間・ノード数などの予算切れ時のみ別途 `Unknown` を返す方針で整理します。
+
+設計・将来像・クレート境界の整理は [設計](docs/DESIGN.md)、現在の形式仕様は [詰碁のゲームモデル](docs/GAME_MODEL.md) を参照してください。クラウドで実行する手順は [Codex Cloud での Rust と Lean の開発](docs/CLOUD_DEVELOPMENT.md) にあります。
 
 ## 現在の実装状況（2026-03-20）
 

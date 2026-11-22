@@ -233,8 +233,9 @@ pub fn analyze_target_life_cache_snapshot(
         .ok_or(ValidationError::TargetOnEmpty)?;
     let mut done_cache: HashMap<LifeStateKey, LifeTtDone> = HashMap::new();
     let mut in_progress: HashMap<LifeStateKey, i32> = HashMap::new();
+    let mut problem_mut = problem.clone();
     let _ = analyze_target_life_rec(
-        problem,
+        &mut problem_mut,
         defender,
         &config,
         None,
@@ -289,7 +290,7 @@ pub fn analyze_target_life_exhaustive_debug(
     }
 
     fn rec(
-        problem: &Problem,
+        problem: &mut Problem,
         defender: Color,
         config: &LifeSearchConfig,
         ko_ban: Option<Point>,
@@ -378,14 +379,10 @@ pub fn analyze_target_life_exhaustive_debug(
             for mv in moves {
                 let (sub, label) = match mv {
                     rules::PlayoutMove::Pass => {
-                        let child = Problem {
-                            board: problem.board.clone(),
-                            to_play: side.opponent(),
-                            target: problem.target,
-                            max_region_points: problem.max_region_points,
-                        };
+                        let saved_tp = problem.to_play;
+                        problem.to_play = side.opponent();
                         let r = rec(
-                            &child,
+                            problem,
                             defender,
                             config,
                             None,
@@ -396,6 +393,7 @@ pub fn analyze_target_life_exhaustive_debug(
                             max_events,
                             next_node_id,
                         )?;
+                        problem.to_play = saved_tp;
                         (r, "Pass".to_string())
                     }
                     rules::PlayoutMove::Play(p) => {
@@ -409,25 +407,27 @@ pub fn analyze_target_life_exhaustive_debug(
                         } else {
                             retake_cost
                         };
-                        let (nb, next_ko_ban) =
-                            match rules::try_play_stone(&problem.board, side, p, ko_ban) {
-                                Some(t) => t,
-                                None => continue,
-                            };
-                        if rules::is_target_captured(&nb, problem.target, defender) {
+                        let Some((delta, next_ko_ban)) =
+                            rules::apply_play(&mut problem.board, side, p, ko_ban)
+                        else {
+                            continue;
+                        };
+                        let saved_tp = problem.to_play;
+                        problem.to_play = side.opponent();
+                        let (r, label) = if rules::is_target_captured(
+                            &problem.board,
+                            problem.target,
+                            defender,
+                        ) {
+                            rules::undo_play(&mut problem.board, &delta);
+                            problem.to_play = saved_tp;
                             (
                                 cap_for_attacker_ko_retake(dead_variant(&root), is_ko_retake),
                                 format!("Play({}, {}) capture", p.x, p.y),
                             )
                         } else {
-                            let child = Problem {
-                                board: nb,
-                                to_play: side.opponent(),
-                                target: problem.target,
-                                max_region_points: problem.max_region_points,
-                            };
-                            let r = rec(
-                                &child,
+                            let inner = rec(
+                                problem,
                                 defender,
                                 config,
                                 next_ko_ban,
@@ -437,15 +437,18 @@ pub fn analyze_target_life_exhaustive_debug(
                                 logs,
                                 max_events,
                                 next_node_id,
-                            )?;
+                            );
+                            rules::undo_play(&mut problem.board, &delta);
+                            problem.to_play = saved_tp;
                             (
-                                cap_for_attacker_ko_retake(r, is_ko_retake),
+                                cap_for_attacker_ko_retake(inner?, is_ko_retake),
                                 format!(
                                     "Play({}, {}) retake={} rcost {}->{}",
                                     p.x, p.y, is_ko_retake, retake_cost, child_retake_cost
                                 ),
                             )
-                        }
+                        };
+                        (r, label)
                     }
                 };
                 let before = best.as_ref().map(|b| b.status);
@@ -494,51 +497,80 @@ pub fn analyze_target_life_exhaustive_debug(
         let mut best_move: Option<rules::PlayoutMove> = None;
         let mut any_survivor = false;
         for mv in moves {
-            let (board_after, next_ko_ban, label) = match mv {
-                rules::PlayoutMove::Pass => (problem.board.clone(), None, "Pass".to_string()),
-                rules::PlayoutMove::Play(p) => match rules::try_play_stone(&problem.board, side, p, ko_ban) {
-                    Some((nb, next_ko_ban)) => (
-                        nb,
-                        next_ko_ban,
-                        format!("Play({}, {})", p.x, p.y),
-                    ),
-                    None => continue,
-                },
-            };
             let child_retake_cost = match mv {
                 rules::PlayoutMove::Play(p) if ko_ban == Some(p) => retake_cost + 1,
                 _ => retake_cost,
             };
-            if rules::is_target_captured(&board_after, problem.target, defender) {
-                push_log(
-                    logs,
-                    max_events,
-                    format!("EVAL node#{} [{}] => skip(target captured)", node_id, label),
-                );
-                continue;
-            }
-            any_survivor = true;
-            let child = Problem {
-                board: board_after,
-                to_play: side.opponent(),
-                target: problem.target,
-                max_region_points: problem.max_region_points,
-            };
-            let sub = rec(
-                &child,
-                defender,
-                config,
-                next_ko_ban,
-                child_retake_cost,
-                done_cache,
-                in_progress,
-                logs,
-                max_events,
-                next_node_id,
-            )?;
-            let sub = match mv {
-                rules::PlayoutMove::Play(p) => cap_for_defender_ko_retake(sub, ko_ban == Some(p)),
-                rules::PlayoutMove::Pass => sub,
+            let (sub, label) = match mv {
+                rules::PlayoutMove::Pass => {
+                    if rules::is_target_captured(&problem.board, problem.target, defender) {
+                        push_log(
+                            logs,
+                            max_events,
+                            format!("EVAL node#{} [Pass] => skip(target captured)", node_id),
+                        );
+                        continue;
+                    }
+                    any_survivor = true;
+                    let saved_tp = problem.to_play;
+                    problem.to_play = side.opponent();
+                    let r = rec(
+                        problem,
+                        defender,
+                        config,
+                        None,
+                        child_retake_cost,
+                        done_cache,
+                        in_progress,
+                        logs,
+                        max_events,
+                        next_node_id,
+                    );
+                    problem.to_play = saved_tp;
+                    (
+                        cap_for_defender_ko_retake(r?, false),
+                        "Pass".to_string(),
+                    )
+                }
+                rules::PlayoutMove::Play(p) => {
+                    let Some((delta, next_ko_ban)) =
+                        rules::apply_play(&mut problem.board, side, p, ko_ban)
+                    else {
+                        continue;
+                    };
+                    let label = format!("Play({}, {})", p.x, p.y);
+                    let saved_tp = problem.to_play;
+                    problem.to_play = side.opponent();
+                    if rules::is_target_captured(&problem.board, problem.target, defender) {
+                        rules::undo_play(&mut problem.board, &delta);
+                        problem.to_play = saved_tp;
+                        push_log(
+                            logs,
+                            max_events,
+                            format!("EVAL node#{} [{}] => skip(target captured)", node_id, label),
+                        );
+                        continue;
+                    }
+                    any_survivor = true;
+                    let r = rec(
+                        problem,
+                        defender,
+                        config,
+                        next_ko_ban,
+                        child_retake_cost,
+                        done_cache,
+                        in_progress,
+                        logs,
+                        max_events,
+                        next_node_id,
+                    );
+                    rules::undo_play(&mut problem.board, &delta);
+                    problem.to_play = saved_tp;
+                    (
+                        cap_for_defender_ko_retake(r?, ko_ban == Some(p)),
+                        label,
+                    )
+                }
             };
             let before = best.as_ref().map(|b| b.status);
             let picked = pick_max_for_defender(best.clone(), sub.clone());
@@ -586,8 +618,9 @@ pub fn analyze_target_life_exhaustive_debug(
         Ok(out)
     }
 
+    let mut problem_mut = problem.clone();
     let final_analysis = rec(
-        problem,
+        &mut problem_mut,
         defender,
         &config,
         None,
@@ -675,14 +708,14 @@ pub fn analyze_target_life_trace_candidates_at(
         };
         let sub = match mv {
             rules::PlayoutMove::Pass => {
-                let child = Problem {
+                let mut child = Problem {
                     board: cur.board.clone(),
                     to_play: side.opponent(),
                     target: cur.target,
                     max_region_points: cur.max_region_points,
                 };
                 analyze_target_life_rec(
-                    &child,
+                    &mut child,
                     defender,
                     &config,
                     None,
@@ -702,14 +735,14 @@ pub fn analyze_target_life_trace_candidates_at(
                     let h = analyze_static_heuristic(&cur)?;
                     dead_variant(&compose_from_benson_heuristic(&b, &h))
                 } else {
-                    let child = Problem {
+                    let mut child = Problem {
                         board: nb,
                         to_play: side.opponent(),
                         target: cur.target,
                         max_region_points: cur.max_region_points,
                     };
                     analyze_target_life_rec(
-                        &child,
+                        &mut child,
                         defender,
                         &config,
                         next_ko_ban,
@@ -808,14 +841,14 @@ pub fn analyze_target_life_candidates_after_forced_path(
         };
         let sub = match mv {
             rules::PlayoutMove::Pass => {
-                let child = Problem {
+                let mut child = Problem {
                     board: cur.board.clone(),
                     to_play: side.opponent(),
                     target: cur.target,
                     max_region_points: cur.max_region_points,
                 };
                 analyze_target_life_rec(
-                    &child,
+                    &mut child,
                     defender,
                     &config,
                     None,
@@ -835,14 +868,14 @@ pub fn analyze_target_life_candidates_after_forced_path(
                     let h = analyze_static_heuristic(&cur)?;
                     dead_variant(&compose_from_benson_heuristic(&b, &h))
                 } else {
-                    let child = Problem {
+                    let mut child = Problem {
                         board: nb,
                         to_play: side.opponent(),
                         target: cur.target,
                         max_region_points: cur.max_region_points,
                     };
                     analyze_target_life_rec(
-                        &child,
+                        &mut child,
                         defender,
                         &config,
                         next_ko_ban,
@@ -949,14 +982,14 @@ pub fn analyze_target_life_decision_after_forced_path(
         };
         let sub = match mv {
             rules::PlayoutMove::Pass => {
-                let child = Problem {
+                let mut child = Problem {
                     board: cur.board.clone(),
                     to_play: side.opponent(),
                     target: cur.target,
                     max_region_points: cur.max_region_points,
                 };
                 analyze_target_life_rec(
-                    &child,
+                    &mut child,
                     defender,
                     &config,
                     None,
@@ -976,14 +1009,14 @@ pub fn analyze_target_life_decision_after_forced_path(
                     let h = analyze_static_heuristic(&cur)?;
                     dead_variant(&compose_from_benson_heuristic(&b, &h))
                 } else {
-                    let child = Problem {
+                    let mut child = Problem {
                         board: nb,
                         to_play: side.opponent(),
                         target: cur.target,
                         max_region_points: cur.max_region_points,
                     };
                     analyze_target_life_rec(
-                        &child,
+                        &mut child,
                         defender,
                         &config,
                         next_ko_ban,
@@ -1057,8 +1090,9 @@ pub fn analyze_target_life_with_config(
     let mut done_cache: HashMap<LifeStateKey, LifeTtDone> = HashMap::new();
     let mut in_progress: HashMap<LifeStateKey, i32> = HashMap::new();
 
+    let mut problem_mut = problem.clone();
     analyze_target_life_rec(
-        problem,
+        &mut problem_mut,
         defender,
         &config,
         None,
@@ -1080,8 +1114,9 @@ pub fn analyze_target_life_with_config_trace(
         .ok_or(ValidationError::TargetOnEmpty)?;
     let mut done_cache: HashMap<LifeStateKey, LifeTtDone> = HashMap::new();
     let mut in_progress: HashMap<LifeStateKey, i32> = HashMap::new();
+    let mut problem_mut = problem.clone();
     let analysis = analyze_target_life_rec(
-        problem,
+        &mut problem_mut,
         defender,
         &config,
         None,
@@ -1225,7 +1260,7 @@ impl LifeStateKey {
 }
 
 fn analyze_target_life_rec(
-    problem: &Problem,
+    problem: &mut Problem,
     defender: Color,
     config: &LifeSearchConfig,
     ko_ban: Option<Point>,
@@ -1258,26 +1293,22 @@ fn analyze_target_life_rec(
             // Attacker: minimize defender outcome.
             let mut best: Option<LifeAnalysis> = None;
             let mut best_move: Option<rules::PlayoutMove> = None;
-            let mut attacker_pass_child: Option<Problem> = None;
             for mv in moves {
                 let sub = match mv {
                     rules::PlayoutMove::Pass => {
-                        let child = Problem {
-                            board: problem.board.clone(),
-                            to_play: side.opponent(),
-                            target: problem.target,
-                            max_region_points: problem.max_region_points,
-                        };
-                        attacker_pass_child = Some(child.clone());
-                        analyze_target_life_rec(
-                            &child,
+                        let saved_tp = problem.to_play;
+                        problem.to_play = side.opponent();
+                        let r = analyze_target_life_rec(
+                            problem,
                             defender,
                             config,
                             None,
                             retake_cost,
                             done_cache,
                             in_progress,
-                        )?
+                        )?;
+                        problem.to_play = saved_tp;
+                        r
                     }
                     rules::PlayoutMove::Play(p) => {
                         let is_ko_retake = ko_ban == Some(p);
@@ -1290,30 +1321,30 @@ fn analyze_target_life_rec(
                         } else {
                             retake_cost
                         };
-                        let (nb, next_ko_ban) =
-                            match rules::try_play_stone(&problem.board, side, p, ko_ban) {
-                                Some(t) => t,
-                                None => continue,
-                            };
-                        if rules::is_target_captured(&nb, problem.target, defender) {
+                        let Some((delta, next_ko_ban)) =
+                            rules::apply_play(&mut problem.board, side, p, ko_ban)
+                        else {
+                            continue;
+                        };
+                        let saved_tp = problem.to_play;
+                        problem.to_play = side.opponent();
+                        if rules::is_target_captured(&problem.board, problem.target, defender) {
+                            rules::undo_play(&mut problem.board, &delta);
+                            problem.to_play = saved_tp;
                             cap_for_attacker_ko_retake(dead_variant(&root), is_ko_retake)
                         } else {
-                            let child = Problem {
-                                board: nb,
-                                to_play: side.opponent(),
-                                target: problem.target,
-                                max_region_points: problem.max_region_points,
-                            };
-                            analyze_target_life_rec(
-                                &child,
+                            let inner_r = analyze_target_life_rec(
+                                problem,
                                 defender,
                                 config,
                                 next_ko_ban,
                                 child_retake_cost,
                                 done_cache,
                                 in_progress,
-                            )
-                            .map(|r| cap_for_attacker_ko_retake(r, is_ko_retake))?
+                            );
+                            rules::undo_play(&mut problem.board, &delta);
+                            problem.to_play = saved_tp;
+                            cap_for_attacker_ko_retake(inner_r?, is_ko_retake)
                         }
                     }
                 };
@@ -1329,19 +1360,20 @@ fn analyze_target_life_rec(
             }
             let mut out = best.unwrap_or(root);
             if out.status == LifeStatus::Ko {
-                if let Some(pass_child) = attacker_pass_child.as_ref() {
-                    let defender_can_keep_ko_or_alive =
-                        defender_non_pass_can_keep_ko_or_alive_after_attacker_pass(
-                            pass_child,
-                            defender,
-                            config,
-                            retake_cost,
-                            done_cache,
-                            in_progress,
-                        )?;
-                    if !defender_can_keep_ko_or_alive {
-                        out = dead_variant(&out);
-                    }
+                let saved_tp = problem.to_play;
+                problem.to_play = side.opponent();
+                let defender_can_keep_ko_or_alive =
+                    defender_non_pass_can_keep_ko_or_alive_after_attacker_pass(
+                        problem,
+                        defender,
+                        config,
+                        retake_cost,
+                        done_cache,
+                        in_progress,
+                    )?;
+                problem.to_play = saved_tp;
+                if !defender_can_keep_ko_or_alive {
+                    out = dead_variant(&out);
                 }
             }
             return Ok((out, best_move));
@@ -1353,43 +1385,57 @@ fn analyze_target_life_rec(
         let mut any_survivor = false;
 
         for mv in moves {
-            let (board_after, next_ko_ban) = match mv {
-                rules::PlayoutMove::Pass => (problem.board.clone(), None),
-                rules::PlayoutMove::Play(p) => {
-                    match rules::try_play_stone(&problem.board, side, p, ko_ban) {
-                        Some((nb, next_ko_ban)) => (nb, next_ko_ban),
-                        None => continue,
-                    }
-                }
-            };
             let child_retake_cost = match mv {
                 rules::PlayoutMove::Play(p) if ko_ban == Some(p) => retake_cost + 1,
                 _ => retake_cost,
             };
-            if rules::is_target_captured(&board_after, problem.target, defender) {
-                continue;
-            }
-            any_survivor = true;
-            let child = Problem {
-                board: board_after,
-                to_play: side.opponent(),
-                target: problem.target,
-                max_region_points: problem.max_region_points,
-            };
-            let sub = analyze_target_life_rec(
-                &child,
-                defender,
-                config,
-                next_ko_ban,
-                child_retake_cost,
-                done_cache,
-                in_progress,
-            )?;
             let sub = match mv {
-                rules::PlayoutMove::Play(p) => {
-                    cap_for_defender_ko_retake(sub, ko_ban == Some(p))
+                rules::PlayoutMove::Pass => {
+                    if rules::is_target_captured(&problem.board, problem.target, defender) {
+                        continue;
+                    }
+                    any_survivor = true;
+                    let saved_tp = problem.to_play;
+                    problem.to_play = side.opponent();
+                    let r = analyze_target_life_rec(
+                        problem,
+                        defender,
+                        config,
+                        None,
+                        child_retake_cost,
+                        done_cache,
+                        in_progress,
+                    );
+                    problem.to_play = saved_tp;
+                    cap_for_defender_ko_retake(r?, false)
                 }
-                rules::PlayoutMove::Pass => sub,
+                rules::PlayoutMove::Play(p) => {
+                    let Some((delta, next_ko_ban)) =
+                        rules::apply_play(&mut problem.board, side, p, ko_ban)
+                    else {
+                        continue;
+                    };
+                    let saved_tp = problem.to_play;
+                    problem.to_play = side.opponent();
+                    if rules::is_target_captured(&problem.board, problem.target, defender) {
+                        rules::undo_play(&mut problem.board, &delta);
+                        problem.to_play = saved_tp;
+                        continue;
+                    }
+                    any_survivor = true;
+                    let r = analyze_target_life_rec(
+                        problem,
+                        defender,
+                        config,
+                        next_ko_ban,
+                        child_retake_cost,
+                        done_cache,
+                        in_progress,
+                    );
+                    rules::undo_play(&mut problem.board, &delta);
+                    problem.to_play = saved_tp;
+                    cap_for_defender_ko_retake(r?, ko_ban == Some(p))
+                }
             };
             let picked = pick_max_for_defender(best.clone(), sub.clone());
             if best.as_ref() != Some(&picked) {
@@ -1432,7 +1478,7 @@ fn analyze_target_life_rec(
 }
 
 fn defender_non_pass_can_keep_ko_or_alive_after_attacker_pass(
-    pass_child: &Problem,
+    pass_child: &mut Problem,
     defender: Color,
     config: &LifeSearchConfig,
     retake_cost: i32,
@@ -1445,30 +1491,29 @@ fn defender_non_pass_can_keep_ko_or_alive_after_attacker_pass(
             rules::PlayoutMove::Pass => continue,
             rules::PlayoutMove::Play(p) => p,
         };
-        let Some((board_after, next_ko_ban)) =
-            rules::try_play_stone(&pass_child.board, pass_child.to_play, p, None)
+        let Some((delta, next_ko_ban)) =
+            rules::apply_play(&mut pass_child.board, pass_child.to_play, p, None)
         else {
             continue;
         };
-        if rules::is_target_captured(&board_after, pass_child.target, defender) {
+        if rules::is_target_captured(&pass_child.board, pass_child.target, defender) {
+            rules::undo_play(&mut pass_child.board, &delta);
             continue;
         }
-        let child = Problem {
-            board: board_after,
-            to_play: pass_child.to_play.opponent(),
-            target: pass_child.target,
-            max_region_points: pass_child.max_region_points,
-        };
+        let saved_tp = pass_child.to_play;
+        pass_child.to_play = pass_child.to_play.opponent();
         let sub = analyze_target_life_rec(
-            &child,
+            pass_child,
             defender,
             config,
             next_ko_ban,
             retake_cost,
             done_cache,
             in_progress,
-        )?;
-        let sub = cap_for_defender_ko_retake(sub, false);
+        );
+        rules::undo_play(&mut pass_child.board, &delta);
+        pass_child.to_play = saved_tp;
+        let sub = cap_for_defender_ko_retake(sub?, false);
         if matches!(sub.status, LifeStatus::Ko | LifeStatus::Alive) {
             return Ok(true);
         }
@@ -1674,6 +1719,49 @@ fn target_chain(problem: &Problem) -> Result<(Color, HashSet<Point>), Validation
     Ok((color, chain))
 }
 
+fn collect_chain(board: &Board, start: Point, color: Color) -> HashSet<Point> {
+    let mut chain = HashSet::new();
+    let mut q = VecDeque::new();
+    chain.insert(start);
+    q.push_back(start);
+
+    while let Some(p) = q.pop_front() {
+        for n in p.neighbors() {
+            if !board.in_bounds(n) || chain.contains(&n) {
+                continue;
+            }
+            if board.cell(n).and_then(|c| c).map(|s| s.color) == Some(color) {
+                chain.insert(n);
+                q.push_back(n);
+            }
+        }
+    }
+
+    chain
+}
+
+fn collect_all_chains(board: &Board, color: Color) -> Vec<HashSet<Point>> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for y in 0..board.size {
+        for x in 0..board.size {
+            let p = Point::new(x, y);
+            if seen.contains(&p) {
+                continue;
+            }
+            if board.cell(p).and_then(|c| c).map(|s| s.color) != Some(color) {
+                continue;
+            }
+            let c = collect_chain(board, p, color);
+            for q in &c {
+                seen.insert(*q);
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn analyze_by_benson(board: &Board, target: Point, color: Color) -> (bool, usize) {
     let all_chains = collect_all_chains(board, color);
     let all_regions = collect_enclosed_regions(board, color);
@@ -1769,27 +1857,6 @@ fn region_is_surrounded_by_alive_chains(
     touches_alive
 }
 
-fn collect_chain(board: &Board, start: Point, color: Color) -> HashSet<Point> {
-    let mut chain = HashSet::new();
-    let mut q = VecDeque::new();
-    chain.insert(start);
-    q.push_back(start);
-
-    while let Some(p) = q.pop_front() {
-        for n in p.neighbors() {
-            if !board.in_bounds(n) || chain.contains(&n) {
-                continue;
-            }
-            if board.cell(n).and_then(|c| c).map(|s| s.color) == Some(color) {
-                chain.insert(n);
-                q.push_back(n);
-            }
-        }
-    }
-
-    chain
-}
-
 fn collect_liberties(board: &Board, chain: &HashSet<Point>) -> HashSet<Point> {
     let mut libs = HashSet::new();
     for &p in chain {
@@ -1821,28 +1888,6 @@ fn count_true_eye_regions(board: &Board, chain: &HashSet<Point>, color: Color) -
     }
 
     eyes
-}
-
-fn collect_all_chains(board: &Board, color: Color) -> Vec<HashSet<Point>> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for y in 0..board.size {
-        for x in 0..board.size {
-            let p = Point::new(x, y);
-            if seen.contains(&p) {
-                continue;
-            }
-            if board.cell(p).and_then(|c| c).map(|s| s.color) != Some(color) {
-                continue;
-            }
-            let c = collect_chain(board, p, color);
-            for q in &c {
-                seen.insert(*q);
-            }
-            out.push(c);
-        }
-    }
-    out
 }
 
 fn collect_enclosed_regions(board: &Board, color: Color) -> Vec<HashSet<Point>> {

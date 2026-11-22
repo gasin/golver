@@ -63,29 +63,11 @@ pub fn try_play_stone(
     board: &Board,
     to_play: Color,
     p: Point,
-    _ko_ban: Option<Point>,
+    ko_ban: Option<Point>,
 ) -> Option<(Board, Option<Point>)> {
-    if !board.in_bounds(p) || board.cell(p) != Some(None) {
-        return None;
-    }
     let mut b = board.clone();
-    b.set(
-        p,
-        Some(Stone {
-            color: to_play,
-            fixed: false,
-        }),
-    );
-    let captured = remove_captured_opponent_groups(&mut b, to_play.opponent());
-    let chain = collect_chain(&b, p, to_play);
-    if collect_liberties(&b, &chain).is_empty() {
-        return None;
-    }
-    let next_ko_ban = match captured.as_slice() {
-        [captured_p] if can_play_ignoring_ko(&b, to_play.opponent(), *captured_p) => Some(*captured_p),
-        _ => None,
-    };
-    Some((b, next_ko_ban))
+    let (_, ko) = apply_play(&mut b, to_play, p, ko_ban)?;
+    Some((b, ko))
 }
 
 fn can_play_ignoring_ko(board: &Board, to_play: Color, p: Point) -> bool {
@@ -100,7 +82,7 @@ fn can_play_ignoring_ko(board: &Board, to_play: Color, p: Point) -> bool {
             fixed: false,
         }),
     );
-    remove_captured_opponent_groups(&mut b, to_play.opponent());
+    let _ = remove_captured_opponent_groups(&mut b, to_play.opponent());
     let chain = collect_chain(&b, p, to_play);
     !collect_liberties(&b, &chain).is_empty()
 }
@@ -139,9 +121,68 @@ fn collect_liberties(board: &Board, chain: &HashSet<Point>) -> HashSet<Point> {
     libs
 }
 
+/// 1 手の着手を元に戻すのに必要な情報（盤は [`apply_play`] / [`undo_play`] で差分更新する）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayDelta {
+    pub at: Point,
+    pub placed: Stone,
+    /// 取り除いた石（着手前の状態）
+    pub captures: Vec<(Point, Stone)>,
+}
+
+/// 合法なら盤を更新し、取り消し用の [`PlayDelta`] と次手番用の `ko_ban` を返す。不合法なら盤は不変。
+pub fn apply_play(
+    board: &mut Board,
+    to_play: Color,
+    p: Point,
+    _ko_ban: Option<Point>,
+) -> Option<(PlayDelta, Option<Point>)> {
+    if !board.in_bounds(p) || board.cell(p) != Some(None) {
+        return None;
+    }
+    let placed = Stone {
+        color: to_play,
+        fixed: false,
+    };
+    board.set(p, Some(placed));
+    let captures = remove_captured_opponent_groups(board, to_play.opponent());
+    let chain = collect_chain(board, p, to_play);
+    if collect_liberties(board, &chain).is_empty() {
+        undo_play(
+            board,
+            &PlayDelta {
+                at: p,
+                placed,
+                captures,
+            },
+        );
+        return None;
+    }
+    let next_ko_ban = match captures.as_slice() {
+        [(cp, _)] if can_play_ignoring_ko(board, to_play.opponent(), *cp) => Some(*cp),
+        _ => None,
+    };
+    Some((
+        PlayDelta {
+            at: p,
+            placed,
+            captures,
+        },
+        next_ko_ban,
+    ))
+}
+
+/// [`apply_play`] の逆操作。
+pub fn undo_play(board: &mut Board, delta: &PlayDelta) {
+    board.set(delta.at, None);
+    for &(p, st) in &delta.captures {
+        board.set(p, Some(st));
+    }
+}
+
 /// Remove opponent groups with zero liberties; skip any group containing a fixed stone.
-/// 取り除いた各交点を返す（単純コウ用に「ちょうど 1 石」の判定に使う）。
-fn remove_captured_opponent_groups(board: &mut Board, opponent: Color) -> Vec<Point> {
+/// 取り除いた各交点と着手前の石を返す（単純コウ用に「ちょうど 1 石」の判定に使う）。
+fn remove_captured_opponent_groups(board: &mut Board, opponent: Color) -> Vec<(Point, Stone)> {
     let size = board.size;
     let mut seen = HashSet::new();
     let mut to_clear: Vec<Point> = Vec::new();
@@ -174,10 +215,16 @@ fn remove_captured_opponent_groups(board: &mut Board, opponent: Color) -> Vec<Po
         }
     }
 
+    let mut recorded = Vec::with_capacity(to_clear.len());
+    for &p in &to_clear {
+        if let Some(st) = board.cell(p).and_then(|c| c) {
+            recorded.push((p, st));
+        }
+    }
     for &p in &to_clear {
         board.set(p, None);
     }
-    to_clear
+    recorded
 }
 
 /// True if `target` is empty or occupied by a stone of a color other than `defender`.
