@@ -118,21 +118,27 @@ def Game.advance [DecidableEq Board] (game : Game Board pointCount)
   | none, none => game.advanceContinuing state move
   | _, _ => none
 
-/-- The defender's preference at equal entry resources. -/
+/-- The first pass, or the first ko threat if the history contains no pass. -/
 inductive TieBreak where
-  | attackPreferred
-  | even
-  | defensePreferred
+  | firstPass (side : Side)
+  | firstKoThreat (side : Side)
+  | none
   deriving DecidableEq, Repr
 
-def TieBreak.rank : TieBreak → Int
-  | .attackPreferred => -1
-  | .even => 0
-  | .defensePreferred => 1
+/-- Compare from the defender's perspective, giving the pass component priority. -/
+private def TieBreak.orderKey : TieBreak → Int × Int
+  | .firstPass .attack => (-1, 0)
+  | .firstPass .defense => (1, 0)
+  | .firstKoThreat .attack => (0, 1)
+  | .firstKoThreat .defense => (0, -1)
+  | .none => (0, 0)
 
-private def TieBreak.prefers : Side → TieBreak
-  | .attack => .attackPreferred
-  | .defense => .defensePreferred
+def TieBreak.compare (left right : TieBreak) : Ordering :=
+  let (leftPass, leftKo) := left.orderKey
+  let (rightPass, rightKo) := right.orderKey
+  match Ord.compare leftPass rightPass with
+  | .eq => Ord.compare leftKo rightKo
+  | order => order
 
 def tieBreak (history : List (HistoryEntry Board pointCount)) : TieBreak :=
   let firstPass := history.find? fun entry =>
@@ -140,15 +146,15 @@ def tieBreak (history : List (HistoryEntry Board pointCount)) : TieBreak :=
     | .pass => true
     | .play _ => false
   match firstPass with
-  | some entry => .prefers entry.core.turn
+  | some entry => .firstPass entry.core.turn
   | none =>
     let firstThreat := history.find? fun entry =>
       match entry.move with
       | .pass => false
       | .play point => entry.core.koBan.get point
     match firstThreat with
-    | some entry => .prefers entry.core.turn.opponent
-    | none => .even
+    | some entry => .firstKoThreat entry.core.turn
+    | none => .none
 
 inductive Value where
   | dead
@@ -166,7 +172,7 @@ def Value.compare : Value → Value → Ordering
   | _, .dead | .alive, _ => .gt
   | .ko left leftTie, .ko right rightTie =>
     match left.compare right with
-    | .eq => Ord.compare leftTie.rank rightTie.rank
+    | .eq => leftTie.compare rightTie
     | order => order
 
 def revisitValue (initialResources : Resources) (state : State Board pointCount)

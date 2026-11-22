@@ -78,7 +78,8 @@ H' = H ++ [(c, v, m)]
 ```text
 Value = Dead | Ko(r, u) | Alive
 r ∈ R
-u ∈ {−1, 0, +1}
+TieBreak = FirstPass(P) | FirstKoThreat(P) | None
+u ∈ TieBreak
 
 seen(H) = {cᵢ | 0 ≤ i < length(H)}
 ```
@@ -115,23 +116,35 @@ repeatValueₑ(s, j) =
 
 同じ周期を繰り返したとき、非ゼロの差分は同じ向きに累積する。双方が周期内で同じだけ資源を消費した場合も差分はゼロである。ゼロの場合の `Ko` には、周期入り時点の資源差 `e + vⱼ` を記録する。
 
-`tieBreak(H)` は `0 ≤ i < n` の全着手を対象とする。周期に入る前の手も含め、最初の再訪に至る手までを数える。守りを `+1`、攻めを `−1` とする関数を `sign(t)` とする。
+`tieBreak(H)` は `0 ≤ i < n` の全着手を対象とする。周期に入る前の手も含め、最初の再訪に至る手までを数える。該当する着手の種類と、その手を打った側を記録する。
 
 ```text
 passIndex = 最小の i で mᵢ = Pass となるもの。なければ none
 koIndex   = 最小の i で mᵢ = Play(p) かつ p ∈ Kᵢ となるもの。なければ none
 
 tieBreak(H) =
-   sign(tᵢ)   if passIndex = some(i)
-  −sign(tᵢ)   if passIndex = none かつ koIndex = some(i)
-   0          otherwise
+  FirstPass(tᵢ)      if passIndex = some(i)
+  FirstKoThreat(tᵢ)  if passIndex = none かつ koIndex = some(i)
+  None               otherwise
 ```
 
 パスがあれば最初にパスした側が優位になる。パスが一度もなければ最初にコウ材を使った側が劣位になる。この値は `Ko` の優劣にだけ使う。
 
 ## 順序と局面の値
 
-`lift : BoardResult → Value` は、盤面の結果を同名の値に写す。守り視点で `Dead < Ko(r, u) < Alive` とする。`Ko(r, u)` 同士は `(r.pass, r.ko, u)` の辞書式順序で比較する。周期入り時点の資源差が同じ場合に、着手順の比較値 `u` を使う。
+`lift : BoardResult → Value` は、盤面の結果を同名の値に写す。守り視点で `Dead < Ko(r, u) < Alive` とする。`Ko(r, u)` 同士では、まず周期入り時点の資源差 `(r.pass, r.ko)` を辞書式順序で比べ、同点なら `u` を比較する。
+
+`u` の比較もパスを優先する。守りから見た比較用の組は次のとおり。
+
+| `u` | 比較用の組 |
+| --- | --- |
+| `FirstPass(defense)` | `(+1, 0)` |
+| `FirstKoThreat(attack)` | `(0, +1)` |
+| `None` | `(0, 0)` |
+| `FirstKoThreat(defense)` | `(0, −1)` |
+| `FirstPass(attack)` | `(−1, 0)` |
+
+この組を辞書式に比較する。たとえば、周期入り時点の資源差が同じなら、守りが先にパスした手順は、攻めが先にコウ材を使った手順より守りに有利である。
 
 ```text
 childValueₑ(Done(result)) = lift(result)
@@ -143,7 +156,7 @@ Vₑ(s) =
   min { childValueₑ(advance(s, m)) | m ∈ Legal(c) }            if leafₑ(s) = none and t = attack
 ```
 
-`Vₑ(s₀)` の構成子が問題の分類を与える。`Ko` の比較値が正でも負でも分類は `Ko` である。セキに相当する局面も、共通の合法手と評価規則から値が決まる。
+`Vₑ(s₀)` の構成子が問題の分類を与える。`Ko` の比較結果にかかわらず、分類は `Ko` である。セキに相当する局面も、共通の合法手と評価規則から値が決まる。
 
 各側の戦略は、着手を続ける自分の手番の状態ごとに `Legal(c)` の手を一つ選ぶ関数とする。両者の戦略と開始状態が与えられれば、選ばれた手を `advance` でたどった手順の値が定まる。
 
