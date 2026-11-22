@@ -92,6 +92,10 @@ def Core.resourceChange (core : Core Board pointCount) (move : Move pointCount) 
   | .play point, .defense => if core.koBan.get point then ⟨0, -1⟩ else Resources.zero
   | .play point, .attack => if core.koBan.get point then ⟨0, 1⟩ else Resources.zero
 
+private def Game.koBans [DecidableEq Board] (game : Game Board pointCount)
+    (before after : Board) (turn : Side) : Vector Bool pointCount :=
+  Vector.ofFn fun point => decide (game.place after turn point = some before)
+
 inductive AdvanceResult (Board : Type) (pointCount : Nat) where
   | done (result : BoardResult)
   | next (state : State Board pointCount)
@@ -104,8 +108,7 @@ private def Game.advanceContinuing [DecidableEq Board] (game : Game Board pointC
   if let some result := game.terminal board then
     return .done result
   let turn := state.core.turn.opponent
-  let koBan := Vector.ofFn fun point =>
-    decide (game.place board turn point = some state.core.board)
+  let koBan := game.koBans state.core.board board turn
   let resources := state.resources.add (state.core.resourceChange move)
   let history := state.history ++ [⟨state.core, state.resources, move⟩]
   return .next ⟨⟨board, turn, koBan⟩, resources, history⟩
@@ -179,35 +182,65 @@ def revisitValue (initialResources : Resources) (state : State Board pointCount)
   | .lt => .dead
   | .eq => .ko (initialResources.add earlier.resources) (tieBreak state.history)
 
-def Game.leaf [DecidableEq Board] (game : Game Board pointCount)
-    (initialResources : Resources) (state : State Board pointCount) : Option Value :=
-  match game.terminal state.core.board with
-  | some result => some result.toValue
-  | none => state.revisit.map (revisitValue initialResources state)
-
 private def Side.preferredValue (side : Side) (left right : Value) : Value :=
   match side, left.compare right with
   | .attack, .gt | .defense, .lt => right
   | _, _ => left
 
-/-- Evaluate within a move limit. A leaf can be evaluated even at zero fuel. -/
-def Game.valueWithin [DecidableEq Board] (game : Game Board pointCount)
-    (initialResources : Resources) : Nat → State Board pointCount → Option Value
-  | 0, state => game.leaf initialResources state
-  | fuel + 1, state => do
-    if let some value := game.leaf initialResources state then
-      return value
-    let values ← (game.legalMoves state.core).mapM fun move => do
-      match ← game.advanceContinuing state move with
-      | .done result => return result.toValue
-      | .next nextState => game.valueWithin initialResources fuel nextState
-    match values with
-    | [] => none
-    | first :: rest => some (rest.foldl state.core.turn.preferredValue first)
+private def State.twoPassRevisit [DecidableEq Board] (state : State Board pointCount) : Bool :=
+  match state.history.reverse with
+  | ⟨_, _, .pass⟩ :: ⟨earlier, _, .pass⟩ :: _ => decide (earlier = state.core)
+  | _ => false
+
+private def Game.valueWithPassRevisit [DecidableEq Board] (game : Game Board pointCount)
+    (initialResources : Resources) (onPassRevisit : Board → Option Value) :
+    Nat → State Board pointCount → Option Value
+  | fuel, state => do
+    if let some result := game.terminal state.core.board then
+      return result.toValue
+    if let some earlier := state.revisit then
+      if state.twoPassRevisit then
+        onPassRevisit state.core.board
+      else
+        some (revisitValue initialResources state earlier)
+    else
+      match fuel with
+      | 0 => none
+      | remaining + 1 => do
+        let values ← (game.legalMoves state.core).mapM fun move => do
+          match ← game.advanceContinuing state move with
+          | .done result => return result.toValue
+          | .next nextState =>
+            game.valueWithPassRevisit initialResources onPassRevisit remaining nextState
+        match values with
+        | [] => none
+        | first :: rest => some (rest.foldl state.core.turn.preferredValue first)
 
 /-- An upper bound on the number of distinct observations, counting all ko-ban sets. -/
 def Game.observationBound (game : Game Board pointCount) : Nat :=
   game.boards.length * 2 * 2 ^ pointCount
+
+/-- Give the attacker the first board move in a fresh search of the agreed board. -/
+private def Game.afterPassRevisit [DecidableEq Board] (game : Game Board pointCount)
+    (initialResources : Resources) (board : Board) : Option Value := do
+  let start := State.initial ⟨board, .attack, game.koBans board board .attack⟩
+  let openings := (game.legalMoves start.core).filter fun move => move != .pass
+  let values ← openings.mapM fun move => do
+    match ← game.advanceContinuing start move with
+    | .done result => return result.toValue
+    | .next next =>
+      game.valueWithPassRevisit initialResources (fun _ => some .alive) (game.observationBound - 1) next
+  let neutral := Value.ko Resources.zero ⟨[], []⟩
+  return if values.any (fun value => value.compare neutral == .lt) then .dead else .alive
+
+/-- Evaluate within a move limit. The separate pass adjudication has its own observation bound. -/
+def Game.valueWithin [DecidableEq Board] (game : Game Board pointCount)
+    (initialResources : Resources) : Nat → State Board pointCount → Option Value :=
+  game.valueWithPassRevisit initialResources (game.afterPassRevisit initialResources)
+
+def Game.leaf [DecidableEq Board] (game : Game Board pointCount)
+    (initialResources : Resources) (state : State Board pointCount) : Option Value :=
+  game.valueWithin initialResources 0 state
 
 def Game.solve [DecidableEq Board] (game : Game Board pointCount)
     (initialResources : Resources) (core : Core Board pointCount) : Option Value :=
