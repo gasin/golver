@@ -28,6 +28,16 @@
           <button type="button" id="solve" class="primary" disabled>死活を計算</button>
           <output id="result" aria-live="polite"></output>
         </div>
+        <section id="trace" class="trace" aria-labelledby="trace-heading" hidden>
+          <h3 id="trace-heading">最善手順</h3>
+          <p id="trace-reason" class="muted"></p>
+          <div class="actions">
+            <button type="button" id="previous">前の手</button>
+            <button type="button" id="next">次の手</button>
+            <span id="trace-position" aria-live="polite"></span>
+          </div>
+          <ol id="trace-moves" class="trace-moves"></ol>
+        </section>
       </section>
 
       <section class="panel" aria-labelledby="sgf-heading">

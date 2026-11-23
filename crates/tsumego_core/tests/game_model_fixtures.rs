@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 use tsumego_core::solver::game_model::{
-    solve, solve_after, BoardResult, Game, Move, Position, Resources, Side, TieBreak, Value,
+    solve_after, solve_with_trace, BoardResult, Game, Move, Position, Resources, Side, TieBreak,
+    Value,
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
@@ -200,6 +201,17 @@ fn matches_lean_game_model_fixtures() {
             for point in root.ko_bans {
                 position.ko_bans[point] = true;
             }
+            let line =
+                solve_with_trace(&game, &position, root.initial_resources.into(), usize::MAX)
+                    .unwrap_or_else(|error| panic!("{} / {}: {error}", fixture.name, root.name));
+            let replay = solve_after(
+                &game,
+                &position,
+                root.initial_resources.into(),
+                &Vec::from(line.moves),
+            )
+            .unwrap();
+            assert_eq!(line.value, replay, "{} / {}", fixture.name, root.name);
             assert!(root.checks.iter().any(|check| check.path.is_empty()));
             for check in root.checks {
                 let path: Vec<_> = check
@@ -209,7 +221,7 @@ fn matches_lean_game_model_fixtures() {
                     .collect();
                 let context = format!("{} / {} / {path:?}", fixture.name, root.name);
                 let actual = if path.is_empty() {
-                    solve(&game, &position, root.initial_resources.into())
+                    Ok(line.value.clone())
                 } else {
                     solve_after(&game, &position, root.initial_resources.into(), &path)
                 };

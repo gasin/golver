@@ -14,12 +14,19 @@ const save = document.querySelector('#save');
 const download = document.querySelector('#download');
 const result = document.querySelector('#result');
 const notice = document.querySelector('#notice');
+const tracePanel = document.querySelector('#trace');
+const traceReason = document.querySelector('#trace-reason');
+const tracePosition = document.querySelector('#trace-position');
+const traceMoves = document.querySelector('#trace-moves');
+const previous = document.querySelector('#previous');
+const next = document.querySelector('#next');
 
 let current = null;
 let points = null;
 let savedId = null;
 let busy = false;
 let requestId = 0;
+let viewedMove = 0;
 
 function savedProblems() {
   try {
@@ -78,21 +85,29 @@ function render(preview) {
   current = preview;
   points = preview.move_points === null ? null : new Set(preview.move_points);
   sgfInput.value = preview.sgf;
-  board.replaceChildren();
-  board.style.setProperty('--size', preview.size);
-  turn.textContent = preview.turn === 'B' ? '黒番' : '白番';
+  viewedMove = 0;
   result.textContent = preview.result ?? '';
-  for (const [i, stone] of preview.board.entries()) {
-    const x = i % preview.size;
-    const y = Math.floor(i / preview.size);
+  renderBoard();
+  renderTrace();
+}
+
+function renderBoard() {
+  const step = viewedMove === 0 ? null : current.trace.steps[viewedMove - 1];
+  const snapshot = step ? step.board : current.board;
+  board.replaceChildren();
+  board.style.setProperty('--size', current.size);
+  turn.textContent = step ? `${viewedMove}手目 ${moveLabel(step)} の後` : (current.turn === 'B' ? '黒番' : '白番');
+  for (const [i, stone] of snapshot.entries()) {
+    const x = i % current.size;
+    const y = Math.floor(i / current.size);
     const name = String.fromCharCode(97 + x, 97 + y);
     const point = document.createElement('button');
     point.type = 'button';
     point.className = 'point';
     if (x === 0) point.classList.add('edge-left');
-    if (x === preview.size - 1) point.classList.add('edge-right');
+    if (x === current.size - 1) point.classList.add('edge-right');
     if (y === 0) point.classList.add('edge-top');
-    if (y === preview.size - 1) point.classList.add('edge-bottom');
+    if (y === current.size - 1) point.classList.add('edge-bottom');
     point.setAttribute('aria-label', name);
     function mark() {
       point.setAttribute('aria-pressed', String(points?.has(name) ?? false));
@@ -100,17 +115,78 @@ function render(preview) {
       if (points?.has(name)) addMark(point, 'move-point');
     }
     if (stone) addMark(point, 'stone ' + (stone.color === 'B' ? 'black' : 'white') + (stone.fixed ? ' fixed' : ''));
-    if (name === preview.target) addMark(point, 'target');
-    mark();
+    if (name === current.target && (!step || stone)) addMark(point, 'target');
+    if (step) {
+      point.disabled = true;
+      if (name === step.point) addMark(point, 'last-move');
+    } else {
+      mark();
+    }
     point.addEventListener('click', () => {
       if (busy || sgfInput.value !== current.sgf) return;
       points ??= new Set();
       if (!points.delete(name)) points.add(name);
       mark();
-      result.textContent = '';
+      clearTrace();
     });
     board.append(point);
   }
+}
+
+function moveLabel(step) {
+  return `${step.color === 'B' ? '黒' : '白'} ${step.point ?? 'パス'}`;
+}
+
+function renderTrace() {
+  const trace = current.trace;
+  tracePanel.hidden = !trace;
+  if (!trace) return;
+  traceReason.textContent = trace.reason === 'board'
+    ? (current.result === 'Dead' ? '対象の連を捕獲して確定' : '対象の連の無条件生が確定')
+    : trace.reason === 'passes' ? '双方のパス後に、攻め側の仕掛けを評価して確定'
+    : `${trace.first_seen_at === 0 ? '初期局面' : `${trace.first_seen_at}手目の局面`}と同じ探索状態に戻ったため確定`;
+  const labels = ['初期局面', ...trace.steps.map((step, i) => `${i + 1} ${moveLabel(step)}`)];
+  traceMoves.replaceChildren(...labels.map((label, index) => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', () => showMove(index));
+    item.append(button);
+    return item;
+  }));
+  updateTracePosition();
+}
+
+function showMove(index) {
+  if (busy || !current?.trace || index < 0 || index > current.trace.steps.length) return;
+  viewedMove = index;
+  renderBoard();
+  updateTracePosition();
+}
+
+function updateTracePosition() {
+  const count = current.trace.steps.length;
+  const step = viewedMove === 0 ? null : current.trace.steps[viewedMove - 1];
+  tracePosition.textContent = step ? `${viewedMove} / ${count}手 ${moveLabel(step)}` : `初期局面（全${count}手）`;
+  previous.disabled = viewedMove === 0;
+  next.disabled = viewedMove === count;
+  Array.from(traceMoves.querySelectorAll('button')).forEach((button, index) => {
+    if (index === viewedMove) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  });
+}
+
+function clearTrace() {
+  if (current?.trace) {
+    current.trace = null;
+    if (viewedMove > 0) {
+      viewedMove = 0;
+      renderBoard();
+    }
+  }
+  tracePanel.hidden = true;
+  result.textContent = '';
 }
 
 function addMark(point, style) {
@@ -155,9 +231,11 @@ function selectExample(value) {
 }
 
 example.addEventListener('change', () => selectExample(example.value));
+previous.addEventListener('click', () => showMove(viewedMove - 1));
+next.addEventListener('click', () => showMove(viewedMove + 1));
 sgfInput.addEventListener('input', () => {
   example.value = 'paste';
-  result.textContent = '';
+  clearTrace();
   updateControls();
 });
 load.addEventListener('click', () => run(async () => {

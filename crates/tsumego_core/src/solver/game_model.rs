@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::cmp::Ordering;
+use std::collections::VecDeque;
 use std::iter;
 
 use thiserror::Error;
@@ -13,7 +14,7 @@ pub enum Side {
 }
 
 impl Side {
-    fn opponent(self) -> Self {
+    pub fn opponent(self) -> Self {
         match self {
             Self::Attack => Self::Defense,
             Self::Defense => Self::Attack,
@@ -166,6 +167,38 @@ impl From<BoardResult> for Value {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TraceEnd {
+    Board,
+    Repetition { first_seen_at: usize },
+    PassAdjudication,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SearchLine {
+    pub value: Value,
+    pub moves: VecDeque<Move>,
+    pub end: TraceEnd,
+}
+
+impl SearchLine {
+    fn leaf(value: Value, end: TraceEnd) -> Self {
+        Self {
+            value,
+            end,
+            moves: VecDeque::new(),
+        }
+    }
+
+    fn is_preferred_to(&self, other: &Self, turn: Side) -> bool {
+        match self.value.cmp(&other.value) {
+            Ordering::Less => turn == Side::Attack,
+            Ordering::Greater => turn == Side::Defense,
+            Ordering::Equal => self.moves.len() < other.moves.len(),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum SolveError {
     #[error("expected {expected} ko-ban entries, got {actual}")]
@@ -201,6 +234,7 @@ struct Search<'g, G> {
     game: &'g G,
     initial_resources: Resources,
     remaining_moves: Cell<Option<usize>>,
+    trace: bool,
 }
 
 impl<G: Game> Search<'_, G> {
@@ -269,9 +303,9 @@ impl<G: Game> Search<'_, G> {
         resources: Resources,
         history: &[HistoryEntry<G::Board>],
         mode: Mode,
-    ) -> Result<Option<Value>, SolveError> {
+    ) -> Result<Option<SearchLine>, SolveError> {
         if let Some(result) = self.game.terminal(&position.board) {
-            return Ok(Some(result.into()));
+            return Ok(Some(SearchLine::leaf(result.into(), TraceEnd::Board)));
         }
         let Some(earlier) = history.iter().position(|entry| entry.position == *position) else {
             return Ok(None);
@@ -282,7 +316,7 @@ impl<G: Game> Search<'_, G> {
                 Mode::Normal => self.after_pass_revisit(&position.board)?,
                 Mode::PassAdjudication => Value::Alive,
             };
-            return Ok(Some(value));
+            return Ok(Some(SearchLine::leaf(value, TraceEnd::PassAdjudication)));
         }
         let entry_resources = history[earlier].resources;
         let outcome = match resources.sub(entry_resources)?.cmp(&Resources::default()) {
@@ -305,7 +339,12 @@ impl<G: Game> Search<'_, G> {
                 }
             }
         };
-        Ok(Some(outcome))
+        Ok(Some(SearchLine::leaf(
+            outcome,
+            TraceEnd::Repetition {
+                first_seen_at: earlier,
+            },
+        )))
     }
 
     fn after_pass_revisit(&self, board: &G::Board) -> Result<Value, SolveError> {
@@ -328,7 +367,7 @@ impl<G: Game> Search<'_, G> {
                 &mut history,
                 Mode::PassAdjudication,
             )?;
-            if value < neutral {
+            if value.value < neutral {
                 return Ok(Value::Dead);
             }
         }
@@ -343,13 +382,13 @@ impl<G: Game> Search<'_, G> {
         board: G::Board,
         history: &mut Vec<HistoryEntry<G::Board>>,
         mode: Mode,
-    ) -> Result<Value, SolveError> {
+    ) -> Result<SearchLine, SolveError> {
         if let Some(remaining) = self.remaining_moves.get() {
             let remaining = remaining.checked_sub(1).ok_or(SolveError::BudgetExceeded)?;
             self.remaining_moves.set(Some(remaining));
         }
-        match self.advance(position, resources, played, board)? {
-            Advance::Done(result) => Ok(result.into()),
+        let mut line = match self.advance(position, resources, played, board)? {
+            Advance::Done(result) => SearchLine::leaf(result.into(), TraceEnd::Board),
             Advance::Next(next, updated) => {
                 history.push(HistoryEntry {
                     position: position.clone(),
@@ -358,9 +397,13 @@ impl<G: Game> Search<'_, G> {
                 });
                 let value = self.value(&next, updated, history, mode);
                 history.pop();
-                value
+                value?
             }
+        };
+        if self.trace && matches!(mode, Mode::Normal) {
+            line.moves.push_front(played);
         }
+        Ok(line)
     }
 
     fn value(
@@ -369,7 +412,7 @@ impl<G: Game> Search<'_, G> {
         resources: Resources,
         history: &mut Vec<HistoryEntry<G::Board>>,
         mode: Mode,
-    ) -> Result<Value, SolveError> {
+    ) -> Result<SearchLine, SolveError> {
         if let Some(value) = self.leaf(position, resources, history, mode)? {
             return Ok(value);
         }
@@ -383,10 +426,9 @@ impl<G: Game> Search<'_, G> {
         )?;
         for (played, board) in self.plays(position) {
             let value = self.child_value(position, resources, played, board, history, mode)?;
-            best = match position.turn {
-                Side::Attack => best.min(value),
-                Side::Defense => best.max(value),
-            };
+            if value.is_preferred_to(&best, position.turn) {
+                best = value;
+            }
         }
         Ok(best)
     }
@@ -408,7 +450,7 @@ pub fn solve_after<G: Game>(
     initial_resources: Resources,
     path: &[Move],
 ) -> Result<Value, SolveError> {
-    solve_from(game, root, initial_resources, path, None)
+    solve_from(game, root, initial_resources, path, None, false).map(|line| line.value)
 }
 
 /// Evaluates the root within a shared move budget, including pass adjudication.
@@ -418,7 +460,18 @@ pub fn solve_with_budget<G: Game>(
     initial_resources: Resources,
     move_budget: usize,
 ) -> Result<Value, SolveError> {
-    solve_from(game, root, initial_resources, &[], Some(move_budget))
+    solve_from(game, root, initial_resources, &[], Some(move_budget), false).map(|line| line.value)
+}
+
+/// Returns a principal variation under the same budget and evaluation as `solve_with_budget`.
+/// Among moves with equal values, prefer the shortest continuation.
+pub fn solve_with_trace<G: Game>(
+    game: &G,
+    root: &Position<G::Board>,
+    initial_resources: Resources,
+    move_budget: usize,
+) -> Result<SearchLine, SolveError> {
+    solve_from(game, root, initial_resources, &[], Some(move_budget), true)
 }
 
 fn solve_from<G: Game>(
@@ -427,7 +480,8 @@ fn solve_from<G: Game>(
     initial_resources: Resources,
     path: &[Move],
     move_budget: Option<usize>,
-) -> Result<Value, SolveError> {
+    trace: bool,
+) -> Result<SearchLine, SolveError> {
     if root.ko_bans.len() != game.point_count() {
         return Err(SolveError::InvalidKoBans {
             expected: game.point_count(),
@@ -438,6 +492,7 @@ fn solve_from<G: Game>(
         game,
         initial_resources,
         remaining_moves: Cell::new(move_budget),
+        trace,
     };
     let mut position = root.clone();
     let mut resources = Resources::default();
@@ -455,7 +510,7 @@ fn solve_from<G: Game>(
             Advance::Done(result) => {
                 return match path.get(index + 1) {
                     Some(&extra) => Err(SolveError::MoveAfterLeaf(extra)),
-                    None => Ok(result.into()),
+                    None => Ok(SearchLine::leaf(result.into(), TraceEnd::Board)),
                 };
             }
             Advance::Next(next, updated) => {

@@ -65,6 +65,8 @@ cargo run -p tsumego_web
 
 [静的プレビューを開く](https://golver-sgf-preview.fuzzywhale19.chatgpt.site/) と、Rust ソルバが WebAssembly としてブラウザ内で動きます。サイトは所有者限定で、スマホからは同じ ChatGPT アカウントで開きます。最初から一手で取る例と一手で二眼を作る例を選べます。SGF を貼り付けて着手範囲を指定したり、保存した問題をそのブラウザで開き直したりできます。別の端末に渡す場合は SGF をダウンロードします。
 
+死活を計算すると、最善手順と判定の根拠が表示されます。「前の手」「次の手」や手順のボタンで盤面を確認できます。結果が同じ手順の間では、手数の短い方を表示します。
+
 静的ファイルを再生成するには、Rust 1.94.0 の `wasm32-unknown-unknown` ターゲットと `wasm-bindgen` CLI 0.2.108 を用意し、リポジトリのルートから `bash web/build-static-preview.sh` を実行します。出力は `web/dist-static/` です。
 
 ### サーバー版を Codespaces で使う

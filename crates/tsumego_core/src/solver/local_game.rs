@@ -89,13 +89,21 @@ impl<'a> LocalGame<'a> {
         initial_resources: Resources,
         move_budget: usize,
     ) -> Result<Value, SolveError> {
+        game_model::solve_with_budget(
+            self,
+            &self.initial_position(),
+            initial_resources,
+            move_budget,
+        )
+    }
+
+    pub fn initial_position(&self) -> Position<Board> {
         let turn = if self.problem.to_play == self.defender {
             Side::Defense
         } else {
             Side::Attack
         };
-        let root = Position::initial(self.problem.board.clone(), turn, self.point_count());
-        game_model::solve_with_budget(self, &root, initial_resources, move_budget)
+        Position::initial(self.problem.board.clone(), turn, self.point_count())
     }
 }
 
