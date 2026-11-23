@@ -16,7 +16,9 @@ elan toolchain install "$(cat lean-toolchain)"
 ```sh
 cargo +1.94.0 test --workspace --locked
 lean -DwarningAsError=true lean/LifeDeathCore.lean
-lean -DwarningAsError=true lean/GameModel.lean
+model_build=$(mktemp -d)
+lean -DwarningAsError=true -o "$model_build/GameModel.olean" lean/GameModel.lean
+LEAN_PATH="$model_build" lean -DwarningAsError=true --run lean/GameModelFixtures.lean
 ```
 
 セットアップで各コマンドが通ったことを確認し、利用範囲を `Only me` に設定してから `Publish` を選ぶ。スマホでは Codex の Cloud からその環境を選ぶ。同じクラウドタスクは PC からも開ける。作業結果をリポジトリに残すときは、差分を確認してからコミットする。

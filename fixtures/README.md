@@ -8,6 +8,7 @@
 | パス | 用途 |
 |------|------|
 | **`sgf/`** | SGF ケース（`cases/<slug>/case.toml` + `problem.sgf`）。数百〜数千件になっても `cases/` 下にサブディレクトリを増やす。 |
+| **[`game_model/`](game_model/README.md)** | Lean と Rust の探索が同じ値を返すか確認するための遷移と期待値。 |
 | （将来例）`benchmarks/` | 性能計測専用（巨大 SGF など） |
 | （将来例）`regression/` | バグ再現用の最小ケース |
 

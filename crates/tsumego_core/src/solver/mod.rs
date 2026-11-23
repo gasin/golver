@@ -8,6 +8,7 @@
 //! - [`static_life`]: lower-level functions for Benson vs heuristic separately.
 //! - [`rules`]: move/capture/suicide for 1-ply search (internal).
 
+pub mod game_model;
 pub mod rules;
 pub mod static_life;
 
