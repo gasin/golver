@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use tsumego_core::solver::game_model::{BoardResult, Game, Resources, Side, SolveError};
+use tsumego_core::solver::game_model::{
+    solve_with_report, BoardResult, Game, Move, Resources, Side, SolveError, Value,
+};
 use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
 use tsumego_core::{analyze_target_life, validate_v1};
 use tsumego_sgf::{
@@ -43,6 +45,45 @@ fn validate_region_after_parse() {
     assert_eq!(p.board.size, 5);
     let r = validate_v1(p).unwrap();
     assert!(!r.region.points.is_empty());
+}
+
+#[test]
+fn reports_budget_and_reuses_pass_adjudication_in_four_line_ko() {
+    let sgf = "(;SZ[4]PL[W]AB[aa][bb][ac][bc][bd]AW[da][cb][db][cc][cd]TR[bb]MA[da][cb][db][cc][cd]XQ[aa][ab][ac][ad][ba][bb][bc][bd][ca])";
+    let (problem, points) = parse_sgf_with_move_points(sgf, 361).unwrap();
+    let points = points.unwrap();
+    let game = LocalGame::new(&problem, &points).unwrap();
+    let root = game.initial_position();
+    let solve = |budget| solve_with_report(&game, &root, Resources::default(), budget);
+
+    let partial = solve(DEFAULT_MOVE_BUDGET);
+    assert_eq!(partial.result, Err(SolveError::BudgetExceeded));
+    assert_eq!(partial.stats.total_moves(), DEFAULT_MOVE_BUDGET);
+    assert!(partial.stats.normal_moves > 0 && partial.stats.pass_adjudication_moves > 0);
+
+    let complete = solve(20_000);
+    assert!(complete.stats.pass_cache_hits > 0);
+    let line = complete.result.unwrap();
+    assert!(
+        matches!(line.value, Value::Ko { entry_resources, .. } if entry_resources == Resources::default())
+    );
+    let ba = points
+        .iter()
+        .position(|point| point.to_sgf() == "ba")
+        .unwrap();
+    let ca = points
+        .iter()
+        .position(|point| point.to_sgf() == "ca")
+        .unwrap();
+    assert_eq!(
+        line.moves,
+        [
+            Move::Play(ba),
+            Move::Play(ca),
+            Move::Play(ba),
+            Move::Play(ca)
+        ]
+    );
 }
 
 #[test]

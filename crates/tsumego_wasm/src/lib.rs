@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use tsumego_core::solver::game_model::{
-    self, Game, Move, Resources, SearchLine, SolveError, TraceEnd,
+    self, Game, Move, Resources, SearchLine, SearchStats, SolveError, TraceEnd,
 };
 use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
@@ -23,6 +23,26 @@ struct Preview {
     sgf: String,
     result: Option<&'static str>,
     trace: Option<Trace>,
+    search_work: Option<SearchWork>,
+}
+
+#[derive(Serialize)]
+struct SearchWork {
+    evaluations: usize,
+    normal: usize,
+    pass_adjudication: usize,
+    limit: usize,
+}
+
+impl From<SearchStats> for SearchWork {
+    fn from(stats: SearchStats) -> Self {
+        Self {
+            evaluations: stats.total_moves(),
+            normal: stats.normal_moves,
+            pass_adjudication: stats.pass_adjudication_moves,
+            limit: DEFAULT_MOVE_BUDGET,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -185,6 +205,7 @@ impl Preview {
         points: Option<&[Point]>,
         result: Option<&'static str>,
         trace: Option<Trace>,
+        search_work: Option<SearchWork>,
     ) -> Self {
         Self {
             size: problem.board.size,
@@ -195,6 +216,7 @@ impl Preview {
             sgf: problem_with_move_points_to_sgf(problem, points),
             result,
             trace,
+            search_work,
         }
     }
 }
@@ -237,20 +259,23 @@ fn evaluate_preview(
     points: Option<&[Point]>,
     calculate: bool,
 ) -> Result<String, String> {
-    let (result, trace) = if calculate {
+    let (result, trace, search_work) = if calculate {
         let points = points.ok_or("着手範囲を指定してください")?;
         let game = LocalGame::new(problem, points).map_err(|e| e.to_string())?;
-        match game_model::solve_with_trace(
+        let report = game_model::solve_with_report(
             &game,
             &game.initial_position(),
             Resources::default(),
             DEFAULT_MOVE_BUDGET,
-        ) {
+        );
+        let work = Some(report.stats.into());
+        match report.result {
             Ok(line) => (
                 Some(line.value.status_name()),
                 Some(Trace::replay(&game, problem, points, line)?),
+                work,
             ),
-            Err(SolveError::BudgetExceeded) => (Some("Unknown"), None),
+            Err(SolveError::BudgetExceeded) => (Some("Unknown"), None, work),
             Err(error) => return Err(error.to_string()),
         }
     } else {
@@ -258,7 +283,8 @@ fn evaluate_preview(
         {
             return Err("着手点が盤の外にあります".into());
         }
-        (None, None)
+        (None, None, None)
     };
-    serde_json::to_string(&Preview::new(problem, points, result, trace)).map_err(|e| e.to_string())
+    serde_json::to_string(&Preview::new(problem, points, result, trace, search_work))
+        .map_err(|e| e.to_string())
 }

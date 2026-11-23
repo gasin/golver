@@ -1,6 +1,6 @@
 //! Reference search for the history-based game model in `lean/GameModel.lean`.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::iter;
@@ -149,6 +149,17 @@ pub enum Value {
 }
 
 impl Value {
+    const NEUTRAL_KO: Self = Self::Ko {
+        entry_resources: Resources {
+            passes: 0,
+            ko_threats: 0,
+        },
+        tie_break: TieBreak {
+            passes: Vec::new(),
+            ko_threats: Vec::new(),
+        },
+    };
+
     pub fn status_name(&self) -> &'static str {
         match self {
             Self::Dead => "Dead",
@@ -213,6 +224,27 @@ pub enum SolveError {
     BudgetExceeded,
 }
 
+/// Evaluated moves, including passes, counted against the search budget.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SearchStats {
+    pub normal_moves: usize,
+    pub pass_adjudication_moves: usize,
+    pub pass_adjudications: usize,
+    pub pass_cache_hits: usize,
+}
+
+impl SearchStats {
+    pub fn total_moves(self) -> usize {
+        self.normal_moves + self.pass_adjudication_moves
+    }
+}
+
+#[derive(Debug)]
+pub struct SearchReport {
+    pub result: Result<SearchLine, SolveError>,
+    pub stats: SearchStats,
+}
+
 struct HistoryEntry<B> {
     position: Position<B>,
     resources: Resources,
@@ -230,10 +262,12 @@ enum Advance<B> {
     Next(Position<B>, Resources),
 }
 
-struct Search<'g, G> {
+struct Search<'g, G: Game> {
     game: &'g G,
     initial_resources: Resources,
-    remaining_moves: Cell<Option<usize>>,
+    move_budget: Option<usize>,
+    stats: Cell<SearchStats>,
+    pass_results: RefCell<Vec<(G::Board, BoardResult)>>,
     trace: bool,
 }
 
@@ -348,14 +382,31 @@ impl<G: Game> Search<'_, G> {
     }
 
     fn after_pass_revisit(&self, board: &G::Board) -> Result<Value, SolveError> {
+        let mut stats = self.stats.get();
+        // Each adjudication starts from this board and a fresh history. The game and
+        // the initial resource difference are fixed for the lifetime of this search.
+        if let Some((_, result)) = self
+            .pass_results
+            .borrow()
+            .iter()
+            .find(|(seen, _)| seen == board)
+        {
+            stats.pass_cache_hits += 1;
+            self.stats.set(stats);
+            return Ok((*result).into());
+        }
+        stats.pass_adjudications += 1;
+        self.stats.set(stats);
+        let result = self.adjudicate_pass_board(board)?;
+        self.pass_results.borrow_mut().push((board.clone(), result));
+        Ok(result.into())
+    }
+
+    fn adjudicate_pass_board(&self, board: &G::Board) -> Result<BoardResult, SolveError> {
         let start = Position {
             board: board.clone(),
             turn: Side::Attack,
             ko_bans: self.ko_bans(board, board, Side::Attack),
-        };
-        let neutral = Value::Ko {
-            entry_resources: Resources::default(),
-            tie_break: TieBreak::default(),
         };
         let mut history = Vec::new();
         for (played, board) in self.plays(&start) {
@@ -367,11 +418,11 @@ impl<G: Game> Search<'_, G> {
                 &mut history,
                 Mode::PassAdjudication,
             )?;
-            if value.value < neutral {
-                return Ok(Value::Dead);
+            if value.value < Value::NEUTRAL_KO {
+                return Ok(BoardResult::Dead);
             }
         }
-        Ok(Value::Alive)
+        Ok(BoardResult::Alive)
     }
 
     fn child_value(
@@ -383,10 +434,18 @@ impl<G: Game> Search<'_, G> {
         history: &mut Vec<HistoryEntry<G::Board>>,
         mode: Mode,
     ) -> Result<SearchLine, SolveError> {
-        if let Some(remaining) = self.remaining_moves.get() {
-            let remaining = remaining.checked_sub(1).ok_or(SolveError::BudgetExceeded)?;
-            self.remaining_moves.set(Some(remaining));
+        let mut stats = self.stats.get();
+        if self
+            .move_budget
+            .is_some_and(|budget| stats.total_moves() >= budget)
+        {
+            return Err(SolveError::BudgetExceeded);
         }
+        match mode {
+            Mode::Normal => stats.normal_moves += 1,
+            Mode::PassAdjudication => stats.pass_adjudication_moves += 1,
+        }
+        self.stats.set(stats);
         let mut line = match self.advance(position, resources, played, board)? {
             Advance::Done(result) => SearchLine::leaf(result.into(), TraceEnd::Board),
             Advance::Next(next, updated) => {
@@ -424,7 +483,17 @@ impl<G: Game> Search<'_, G> {
             history,
             mode,
         )?;
-        for (played, board) in self.plays(position) {
+        // Pass adjudication only asks whether the result is below neutral.
+        let decided = |value: &Value| match (mode, position.turn) {
+            (Mode::Normal, _) => false,
+            (Mode::PassAdjudication, Side::Attack) => value < &Value::NEUTRAL_KO,
+            (Mode::PassAdjudication, Side::Defense) => value >= &Value::NEUTRAL_KO,
+        };
+        let mut plays = self.plays(position);
+        while !decided(&best.value) {
+            let Some((played, board)) = plays.next() else {
+                break;
+            };
             let value = self.child_value(position, resources, played, board, history, mode)?;
             if value.is_preferred_to(&best, position.turn) {
                 best = value;
@@ -450,7 +519,9 @@ pub fn solve_after<G: Game>(
     initial_resources: Resources,
     path: &[Move],
 ) -> Result<Value, SolveError> {
-    solve_from(game, root, initial_resources, path, None, false).map(|line| line.value)
+    solve_from(game, root, initial_resources, path, None, false)
+        .result
+        .map(|line| line.value)
 }
 
 /// Evaluates the root within a shared move budget, including pass adjudication.
@@ -460,7 +531,9 @@ pub fn solve_with_budget<G: Game>(
     initial_resources: Resources,
     move_budget: usize,
 ) -> Result<Value, SolveError> {
-    solve_from(game, root, initial_resources, &[], Some(move_budget), false).map(|line| line.value)
+    solve_from(game, root, initial_resources, &[], Some(move_budget), false)
+        .result
+        .map(|line| line.value)
 }
 
 /// Returns a principal variation under the same budget and evaluation as `solve_with_budget`.
@@ -471,6 +544,16 @@ pub fn solve_with_trace<G: Game>(
     initial_resources: Resources,
     move_budget: usize,
 ) -> Result<SearchLine, SolveError> {
+    solve_with_report(game, root, initial_resources, move_budget).result
+}
+
+/// Returns the selected line and the observed work, even when the budget is exhausted.
+pub fn solve_with_report<G: Game>(
+    game: &G,
+    root: &Position<G::Board>,
+    initial_resources: Resources,
+    move_budget: usize,
+) -> SearchReport {
     solve_from(game, root, initial_resources, &[], Some(move_budget), true)
 }
 
@@ -481,48 +564,64 @@ fn solve_from<G: Game>(
     path: &[Move],
     move_budget: Option<usize>,
     trace: bool,
-) -> Result<SearchLine, SolveError> {
-    if root.ko_bans.len() != game.point_count() {
-        return Err(SolveError::InvalidKoBans {
-            expected: game.point_count(),
-            actual: root.ko_bans.len(),
-        });
-    }
+) -> SearchReport {
     let search = Search {
         game,
         initial_resources,
-        remaining_moves: Cell::new(move_budget),
+        move_budget,
+        stats: Cell::new(SearchStats::default()),
+        pass_results: RefCell::new(Vec::new()),
         trace,
     };
-    let mut position = root.clone();
-    let mut resources = Resources::default();
-    let mut history: Vec<HistoryEntry<G::Board>> = Vec::new();
-    for (index, &played) in path.iter().enumerate() {
-        if game.terminal(&position.board).is_some()
-            || history.iter().any(|entry| entry.position == position)
-        {
-            return Err(SolveError::MoveAfterLeaf(played));
-        }
-        let board = search
-            .board_after(&position, played)
-            .ok_or(SolveError::IllegalMove(played))?;
-        match search.advance(&position, resources, played, board)? {
-            Advance::Done(result) => {
-                return match path.get(index + 1) {
-                    Some(&extra) => Err(SolveError::MoveAfterLeaf(extra)),
-                    None => Ok(SearchLine::leaf(result.into(), TraceEnd::Board)),
-                };
-            }
-            Advance::Next(next, updated) => {
-                history.push(HistoryEntry {
-                    position,
-                    resources,
-                    played,
-                });
-                position = next;
-                resources = updated;
-            }
-        }
+    let result = search.continuation(root, path);
+    SearchReport {
+        result,
+        stats: search.stats.get(),
     }
-    search.value(&position, resources, &mut history, Mode::Normal)
+}
+
+impl<G: Game> Search<'_, G> {
+    fn continuation(
+        &self,
+        root: &Position<G::Board>,
+        path: &[Move],
+    ) -> Result<SearchLine, SolveError> {
+        if root.ko_bans.len() != self.game.point_count() {
+            return Err(SolveError::InvalidKoBans {
+                expected: self.game.point_count(),
+                actual: root.ko_bans.len(),
+            });
+        }
+        let mut position = root.clone();
+        let mut resources = Resources::default();
+        let mut history: Vec<HistoryEntry<G::Board>> = Vec::new();
+        for (index, &played) in path.iter().enumerate() {
+            if self.game.terminal(&position.board).is_some()
+                || history.iter().any(|entry| entry.position == position)
+            {
+                return Err(SolveError::MoveAfterLeaf(played));
+            }
+            let board = self
+                .board_after(&position, played)
+                .ok_or(SolveError::IllegalMove(played))?;
+            match self.advance(&position, resources, played, board)? {
+                Advance::Done(result) => {
+                    return match path.get(index + 1) {
+                        Some(&extra) => Err(SolveError::MoveAfterLeaf(extra)),
+                        None => Ok(SearchLine::leaf(result.into(), TraceEnd::Board)),
+                    };
+                }
+                Advance::Next(next, updated) => {
+                    history.push(HistoryEntry {
+                        position,
+                        resources,
+                        played,
+                    });
+                    position = next;
+                    resources = updated;
+                }
+            }
+        }
+        self.value(&position, resources, &mut history, Mode::Normal)
+    }
 }

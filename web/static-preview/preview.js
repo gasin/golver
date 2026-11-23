@@ -19,6 +19,7 @@ const load = document.querySelector('#load');
 const save = document.querySelector('#save');
 const download = document.querySelector('#download');
 const result = document.querySelector('#result');
+const searchCount = document.querySelector('#search-count');
 const notice = document.querySelector('#notice');
 const tracePanel = document.querySelector('#trace');
 const traceReason = document.querySelector('#trace-reason');
@@ -33,6 +34,7 @@ let savedId = null;
 let busy = false;
 let requestId = 0;
 let viewedMove = 0;
+const numberFormat = new Intl.NumberFormat('ja-JP');
 
 function savedProblems() {
   try {
@@ -104,8 +106,20 @@ function render(preview) {
   toPlay.value = preview.turn;
   viewedMove = 0;
   result.textContent = preview.result ?? '';
+  renderSearchCount(preview.search_work, preview.result);
   renderBoard();
   renderTrace();
+}
+
+function renderSearchCount(work, status) {
+  searchCount.hidden = !work;
+  searchCount.textContent = '';
+  if (!work) return;
+  const number = value => numberFormat.format(value);
+  const count = status === 'Unknown'
+    ? `${number(work.evaluations)}回／上限 ${number(work.limit)}回`
+    : `${number(work.evaluations)}回`;
+  searchCount.textContent = `探索回数 ${count}（通常 ${number(work.normal)}回、連続パス判定 ${number(work.pass_adjudication)}回）`;
 }
 
 function renderBoard() {
@@ -259,6 +273,7 @@ function clearTrace() {
   }
   tracePanel.hidden = true;
   result.textContent = '';
+  renderSearchCount();
 }
 
 function addMark(point, style) {
@@ -338,6 +353,7 @@ load.addEventListener('click', () => run(async () => {
   example.value = 'paste';
 }));
 solve.addEventListener('click', () => run(async () => {
+  renderSearchCount();
   result.textContent = '計算中…';
   try { render(await requestBoard(true)); }
   catch (error) { result.textContent = ''; throw error; }
