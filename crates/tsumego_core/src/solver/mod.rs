@@ -9,6 +9,7 @@
 //! - [`rules`]: move/capture/suicide for 1-ply search (internal).
 
 pub mod game_model;
+pub mod local_game;
 pub mod rules;
 pub mod static_life;
 

@@ -23,6 +23,7 @@ export interface ProblemDraft {
   fixed: [number, number][];
   to_play: string;
   target: [number, number];
+  move_points?: [number, number][];
   max_region_points: number;
   expect_load: string;
   expect_validate: string;
@@ -80,6 +81,16 @@ export async function previewDraft(draft: ProblemDraft): Promise<PreviewResponse
     throw new Error(t || `preview failed: ${res.status}`);
   }
   return res.json() as Promise<PreviewResponse>;
+}
+
+export async function importSgf(sgf: string, maxRegionPoints: number): Promise<ProblemDraft> {
+  const res = await fetch("/api/import-sgf", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sgf, max_region_points: maxRegionPoints }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<ProblemDraft>;
 }
 
 export async function fetchExpectOptions(): Promise<ExpectOptionsResponse> {

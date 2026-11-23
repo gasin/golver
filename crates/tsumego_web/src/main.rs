@@ -12,10 +12,16 @@ use draft::{draft_to_problem, format_case_toml, load_case_folder, ProblemDraft};
 use serde::Deserialize;
 use serde::Serialize;
 use tower_http::services::{ServeDir, ServeFile};
+use tsumego_core::solver::game_model::{Resources, SolveError};
+use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
 use tsumego_core::{
     analyze_target_life_with_config, format_problem, validate_v1, LifeSearchConfig, LifeStatus,
+    Point, Problem,
 };
-use tsumego_sgf::{load_problem, load_sgf_fixture_cases, parse_sgf_to_problem, problem_to_sgf};
+use tsumego_sgf::{
+    load_problem_with_move_points, load_sgf_fixture_cases, parse_sgf_with_move_points,
+    problem_with_move_points_to_sgf,
+};
 
 #[derive(Clone)]
 struct AppState {
@@ -128,20 +134,14 @@ fn preview_from_sgf_str(
     max_region_points: usize,
     life_cfg: LifeSearchConfig,
 ) -> PreviewResponse {
-    match parse_sgf_to_problem(sgf, max_region_points) {
-        Ok(problem) => {
-            let validate = match validate_v1(problem.clone()) {
-                Ok(_) => "ok".to_string(),
-                Err(e) => e.stable_tag().to_string(),
-            };
-            let actual_life = match analyze_target_life_with_config(&problem, life_cfg) {
-                Ok(a) => life_status_name(a.status).to_string(),
-                Err(e) => e.stable_tag().to_string(),
-            };
+    match parse_sgf_with_move_points(sgf, max_region_points) {
+        Ok((problem, move_points)) => {
+            let (actual_validate, actual_life) =
+                evaluate_problem(&problem, move_points.as_deref(), life_cfg);
             PreviewResponse {
                 actual_load: "ok".into(),
-                actual_validate: validate,
-                actual_life: actual_life,
+                actual_validate,
+                actual_life,
                 board_text: Some(format_problem(&problem)),
                 generated_sgf: None,
             }
@@ -154,6 +154,35 @@ fn preview_from_sgf_str(
             generated_sgf: None,
         },
     }
+}
+
+fn evaluate_problem(
+    problem: &Problem,
+    move_points: Option<&[Point]>,
+    life_cfg: LifeSearchConfig,
+) -> (String, String) {
+    if let Some(points) = move_points {
+        let game = match LocalGame::new(problem, points) {
+            Ok(game) => game,
+            Err(error) => return (error.stable_tag().into(), "-".into()),
+        };
+        let status = match game.solve(Resources::default(), DEFAULT_MOVE_BUDGET) {
+            Ok(value) => value.status_name().to_string(),
+            Err(SolveError::BudgetExceeded) => "Unknown".into(),
+            Err(error) => error.to_string(),
+        };
+        return ("ok".into(), status);
+    }
+
+    let validation = match validate_v1(problem.clone()) {
+        Ok(_) => "ok",
+        Err(e) => e.stable_tag(),
+    };
+    let status = match analyze_target_life_with_config(problem, life_cfg) {
+        Ok(a) => life_status_name(a.status),
+        Err(e) => e.stable_tag(),
+    };
+    (validation.into(), status.into())
 }
 
 #[tokio::main]
@@ -170,6 +199,7 @@ async fn main() {
         .route("/cases/{id}", get(case_detail))
         .route("/preview", post(preview_sgf))
         .route("/preview-draft", post(preview_draft))
+        .route("/import-sgf", post(import_sgf))
         .route("/expect-options", get(expect_options))
         .route("/fixtures/cases/{slug}", put(save_fixture_case))
         .with_state(state);
@@ -179,8 +209,10 @@ async fn main() {
     let dist = web_dist_path();
     let index_html = dist.join("index.html");
     if index_html.is_file() {
-        let fallback = ServeFile::new(index_html);
-        app = app.fallback_service(ServeDir::new(&dist).not_found_service(fallback));
+        let index = ServeFile::new(index_html);
+        app = app
+            .route_service("/editor", index.clone())
+            .fallback_service(ServeDir::new(&dist).not_found_service(index));
         println!("tsumego_web: serving static UI from {}", dist.display());
     } else {
         eprintln!(
@@ -195,9 +227,7 @@ async fn main() {
     if !fixture_write_allowed() {
         println!("hint: TSUMEGO_ALLOW_FIXTURE_WRITE=1 to enable PUT /api/fixtures/cases/{{slug}}");
     }
-    println!(
-        "hint: TSUMEGO_LIFE_FULL_BOARD_MOVES=1 → enumerate whole board"
-    );
+    println!("hint: TSUMEGO_LIFE_FULL_BOARD_MOVES=1 → enumerate whole board");
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
 }
@@ -240,16 +270,10 @@ async fn case_detail(
     let sgf_path = state.fixture_sgf_root.join(&c.file);
 
     let (actual_load, actual_validate, actual_life, board_text) =
-        match load_problem(&sgf_path, c.max_region_points) {
-            Ok(problem) => {
-                let validate = match validate_v1(problem.clone()) {
-                    Ok(_) => "ok".to_string(),
-                    Err(e) => e.stable_tag().to_string(),
-                };
-                let actual_life = match analyze_target_life_with_config(&problem, state.life_search) {
-                    Ok(a) => life_status_name(a.status).to_string(),
-                    Err(e) => e.stable_tag().to_string(),
-                };
+        match load_problem_with_move_points(&sgf_path, c.max_region_points) {
+            Ok((problem, move_points)) => {
+                let (validate, actual_life) =
+                    evaluate_problem(&problem, move_points.as_deref(), state.life_search);
                 (
                     "ok".to_string(),
                     validate,
@@ -314,12 +338,25 @@ async fn preview_draft(
 ) -> impl IntoResponse {
     match draft_to_problem(&draft) {
         Ok(problem) => {
-            let sgf = problem_to_sgf(&problem);
+            let points = draft.move_points();
+            if let Some(points) = &points {
+                if let Err(error) = LocalGame::new(&problem, points) {
+                    return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
+                }
+            }
+            let sgf = problem_with_move_points_to_sgf(&problem, points.as_deref());
             let mut r = preview_from_sgf_str(&sgf, draft.max_region_points, state.life_search);
             r.generated_sgf = Some(sgf);
             Json(r).into_response()
         }
         Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
+    }
+}
+
+async fn import_sgf(Json(body): Json<PreviewSgfBody>) -> impl IntoResponse {
+    match draft::import_sgf(&body.sgf, body.max_region_points) {
+        Ok(draft) => Json(draft).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error).into_response(),
     }
 }
 
@@ -345,6 +382,8 @@ async fn expect_options() -> impl IntoResponse {
             "PlayerMissing",
             "TargetMultiple",
             "InvalidCoordinate",
+            "DuplicateMovePoint",
+            "InitialChainWithoutLiberties",
         ],
         life_tags: &["-", "Alive", "Ko", "Dead", "Unsettled"],
     })
@@ -370,7 +409,13 @@ async fn save_fixture_case(
         Ok(p) => p,
         Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
     };
-    let sgf = problem_to_sgf(&problem);
+    let points = draft.move_points();
+    if let Some(points) = &points {
+        if let Err(error) = LocalGame::new(&problem, points) {
+            return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
+        }
+    }
+    let sgf = problem_with_move_points_to_sgf(&problem, points.as_deref());
     let case_dir = state.fixture_sgf_root.join("cases").join(&slug);
     if let Err(e) = std::fs::create_dir_all(&case_dir) {
         return (

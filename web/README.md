@@ -2,7 +2,7 @@
 
 `tsumego_web`（Rust / Axum）の **fixture ビューア** 用フロントエンドです。
 
-バックエンドは `load_problem` → `validate_v1` → `analyze_target_life` と CLI と同じ経路でケースを評価します。`actual_load` / `actual_validate` は各 `stable_tag`（または成功時 `ok`）、`actual_life` は `Alive` / `Dead` / `Unsettled`（失敗時は検証タグや `-`）。仕様の正は **[`docs/DESIGN.md`](../docs/DESIGN.md)**。
+SGF に着手点 `XQ` があるケースは、CLI と同じ履歴ベースのソルバで評価します。結果は `Alive`、`Dead`、`Ko` のいずれかです。探索上限（着手の評価1,000回）に達した場合は `Unknown` を表示します。`XQ` がない既存のケースは従来の解析を使います。 [ゲームモデル](../docs/GAME_MODEL.md)
 
 ## 開発
 
@@ -29,14 +29,21 @@
 `PUT /api/fixtures/cases/{slug}` は既定で無効です。保存ボタンを使うときはバックエンドを次のように起動します。
 
 ```bash
-set TSUMEGO_ALLOW_FIXTURE_WRITE=1
-cargo run -p tsumego_web
+TSUMEGO_ALLOW_FIXTURE_WRITE=1 cargo run -p tsumego_web
 ```
 
 （PowerShell: `$env:TSUMEGO_ALLOW_FIXTURE_WRITE=1`）
 
 - `slug` は `a-z` / `0-9` / `_` のみ。
 - 書き込み先: `fixtures/sgf/cases/<slug>/problem.sgf` と `case.toml`。
+
+エディタの初期盤面は、黒が `ab` に打つと白の対象石が取れる例です。「サーバでプレビュー」で `Dead` を確認し、slug を入力して保存します。手元の SGF は「SGF を貼り付け」から読み込めます。「着手点 (XQ)」を選んで盤上の交点をクリックすると、そこが着手領域に加わります。保存したケースは一覧から開けます。
+
+`XQ[ab][bb]` はこのリポジトリ独自の SGF プロパティで、着手を許す交点を列挙します。`TR` は守り側の対象の代表点、`PL` は初手です。保存した SGF は CLI でも評価できます。
+
+```bash
+cargo run -p tsumego_cli -- solve --sgf fixtures/sgf/cases/one_move_capture/problem.sgf
+```
 
 ## 本番ビルド（Rust から静的配信）
 

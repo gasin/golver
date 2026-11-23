@@ -1,5 +1,6 @@
 //! Reference search for the history-based game model in `lean/GameModel.lean`.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::iter;
 
@@ -146,6 +147,16 @@ pub enum Value {
     Alive,
 }
 
+impl Value {
+    pub fn status_name(&self) -> &'static str {
+        match self {
+            Self::Dead => "Dead",
+            Self::Ko { .. } => "Ko",
+            Self::Alive => "Alive",
+        }
+    }
+}
+
 impl From<BoardResult> for Value {
     fn from(result: BoardResult) -> Self {
         match result {
@@ -165,6 +176,8 @@ pub enum SolveError {
     MoveAfterLeaf(Move),
     #[error("resource difference exceeds the supported integer range")]
     ResourceOverflow,
+    #[error("search move budget exhausted")]
+    BudgetExceeded,
 }
 
 struct HistoryEntry<B> {
@@ -187,6 +200,7 @@ enum Advance<B> {
 struct Search<'g, G> {
     game: &'g G,
     initial_resources: Resources,
+    remaining_moves: Cell<Option<usize>>,
 }
 
 impl<G: Game> Search<'_, G> {
@@ -330,6 +344,10 @@ impl<G: Game> Search<'_, G> {
         history: &mut Vec<HistoryEntry<G::Board>>,
         mode: Mode,
     ) -> Result<Value, SolveError> {
+        if let Some(remaining) = self.remaining_moves.get() {
+            let remaining = remaining.checked_sub(1).ok_or(SolveError::BudgetExceeded)?;
+            self.remaining_moves.set(Some(remaining));
+        }
         match self.advance(position, resources, played, board)? {
             Advance::Done(result) => Ok(result.into()),
             Advance::Next(next, updated) => {
@@ -390,6 +408,26 @@ pub fn solve_after<G: Game>(
     initial_resources: Resources,
     path: &[Move],
 ) -> Result<Value, SolveError> {
+    solve_from(game, root, initial_resources, path, None)
+}
+
+/// Evaluates the root within a shared move budget, including pass adjudication.
+pub fn solve_with_budget<G: Game>(
+    game: &G,
+    root: &Position<G::Board>,
+    initial_resources: Resources,
+    move_budget: usize,
+) -> Result<Value, SolveError> {
+    solve_from(game, root, initial_resources, &[], Some(move_budget))
+}
+
+fn solve_from<G: Game>(
+    game: &G,
+    root: &Position<G::Board>,
+    initial_resources: Resources,
+    path: &[Move],
+    move_budget: Option<usize>,
+) -> Result<Value, SolveError> {
     if root.ko_bans.len() != game.point_count() {
         return Err(SolveError::InvalidKoBans {
             expected: game.point_count(),
@@ -399,6 +437,7 @@ pub fn solve_after<G: Game>(
     let search = Search {
         game,
         initial_resources,
+        remaining_moves: Cell::new(move_budget),
     };
     let mut position = root.clone();
     let mut resources = Resources::default();

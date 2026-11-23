@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 
 use clap::Parser;
+use tsumego_core::solver::game_model::{Resources, SolveError};
+use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
 use tsumego_core::{
     analyze_target_life_cache_snapshot, analyze_target_life_candidates_after_forced_path,
     analyze_target_life_decision_after_forced_path, analyze_target_life_exhaustive_debug,
@@ -10,7 +12,7 @@ use tsumego_core::{
     analyze_target_life_with_config_trace, validate_v1,
     LifeSearchConfig, LifeStatus, TraceMove, TracePolicy,
 };
-use tsumego_sgf::load_problem;
+use tsumego_sgf::load_problem_with_move_points;
 
 #[derive(Parser)]
 #[command(name = "tsumego_cli")]
@@ -36,7 +38,7 @@ enum Cmd {
         #[command(flatten)]
         args: SgfArgs,
     },
-    /// Load, validate, then run solver (`analyze_target_life_with_config`). Prints `Alive` | `Ko` | `Dead` | `Unsettled`.
+    /// Solve an SGF. An explicit XQ move domain selects the history-based solver.
     Solve {
         #[command(flatten)]
         args: SgfArgs,
@@ -110,18 +112,24 @@ fn main() {
                 sgf,
                 max_region_points,
             } = args;
-            match load_problem(&sgf, max_region_points) {
+            match load_problem_with_move_points(&sgf, max_region_points) {
                 Err(e) => {
                     eprintln!("LoadProblemError: {}", e);
                     std::process::exit(1);
                 }
-                Ok(problem) => match validate_v1(problem) {
-                    Err(e) => {
-                        eprintln!("ValidationError: {}", e);
+                Ok((problem, move_points)) => {
+                    let result = match move_points {
+                        Some(points) => LocalGame::new(&problem, &points)
+                            .map(|_| ())
+                            .map_err(|e| e.to_string()),
+                        None => validate_v1(problem).map(|_| ()).map_err(|e| e.to_string()),
+                    };
+                    if let Err(error) = result {
+                        eprintln!("ValidationError: {error}");
                         std::process::exit(1);
                     }
-                    Ok(_) => println!("Ok"),
-                },
+                    println!("Ok");
+                }
             }
         }
         Cmd::Solve {
@@ -139,13 +147,40 @@ fn main() {
                 sgf,
                 max_region_points,
             } = args;
-            let problem = match load_problem(&sgf, max_region_points) {
+            let (problem, move_points) = match load_problem_with_move_points(&sgf, max_region_points) {
                 Err(e) => {
                     eprintln!("LoadProblemError: {}", e);
                     std::process::exit(1);
                 }
                 Ok(p) => p,
             };
+            if let Some(points) = move_points {
+                if full_board_moves
+                    || tt_omit_moves_left
+                    || show_trace
+                    || show_trace_candidates_at.is_some()
+                    || show_branch_after.is_some()
+                    || show_branch_debug
+                    || show_cache
+                    || show_all_debug
+                {
+                    eprintln!("Legacy solver flags are unavailable for SGF with an XQ move domain");
+                    std::process::exit(1);
+                }
+                let game = LocalGame::new(&problem, &points).unwrap_or_else(|error| {
+                    eprintln!("ValidationError: {error}");
+                    std::process::exit(1);
+                });
+                match game.solve(Resources::default(), DEFAULT_MOVE_BUDGET) {
+                    Ok(value) => println!("{}", value.status_name()),
+                    Err(SolveError::BudgetExceeded) => println!("Unknown"),
+                    Err(error) => {
+                        eprintln!("SolveError: {error}");
+                        std::process::exit(1);
+                    }
+                }
+                return;
+            }
             if let Err(e) = validate_v1(problem.clone()) {
                 eprintln!("ValidationError: {}", e);
                 std::process::exit(1);

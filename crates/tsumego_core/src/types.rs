@@ -61,7 +61,7 @@ pub struct Stone {
 }
 
 /// Rectangular board. Index: row-major, cell = board.cell(y, x) or index y * size + x.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Board {
     pub size: u8,
     cells: Vec<Option<Stone>>,

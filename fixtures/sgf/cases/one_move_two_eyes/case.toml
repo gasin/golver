@@ -1,0 +1,7 @@
+max_region_points = 400
+note = "黒 cb が空領域を bb と db の二眼に分ける。"
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "Alive"

@@ -287,6 +287,15 @@ button.tool.active {
   opacity: 0.9;
 }
 
+.go-move-point-mark {
+  position: absolute;
+  inset: 1px;
+  border: 2px dashed #185545;
+  box-shadow: 0 0 0 1px #fff;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
 .row.flex.gap {
   display: flex;
   align-items: center;

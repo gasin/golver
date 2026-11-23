@@ -1,13 +1,18 @@
 //! `fixtures/sgf/cases/*/case.toml` の `expect.validate` / `expect.life` と SGF スモーク。
 //!
-//! `life` は `analyze_target_life` の [`LifeStatus`](tsumego_core::solver::LifeStatus) を
-//! `Debug` 表記（`Alive` / `Dead` / `Unsettled` / `Ko`）で突き合わせる。`"-"` は照合しない。
+//! `XQ` 付きのケースは履歴ベースのソルバ、既存ケースは `analyze_target_life` で評価する。
+//! `expect.life` が `"-"` のケースは死活を照合しない。
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use tsumego_core::solver::game_model::{BoardResult, Game, Resources, Side, SolveError};
+use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
 use tsumego_core::{analyze_target_life, validate_v1};
-use tsumego_sgf::{load_problem, load_sgf_fixture_cases, parse_sgf_to_problem};
+use tsumego_sgf::{
+    load_problem_with_move_points, load_sgf_fixture_cases, parse_sgf_to_problem,
+    parse_sgf_with_move_points, problem_with_move_points_to_sgf,
+};
 
 fn sgf_fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sgf")
@@ -41,15 +46,51 @@ fn validate_region_after_parse() {
 }
 
 #[test]
+fn explicit_one_move_problems_reach_a_board_terminal() {
+    for (slug, side, expected) in [
+        ("one_move_capture", Side::Attack, BoardResult::Dead),
+        ("one_move_two_eyes", Side::Defense, BoardResult::Alive),
+    ] {
+        let path = fixture_path(&format!("cases/{slug}/problem.sgf"));
+        let (problem, points) = load_problem_with_move_points(&path, 400).unwrap();
+        let points = points.unwrap();
+        let saved = problem_with_move_points_to_sgf(&problem, Some(&points));
+        let (restored, restored_points) = parse_sgf_with_move_points(&saved, 400).unwrap();
+        assert_eq!(restored.board, problem.board);
+        assert_eq!(restored.target, problem.target);
+        assert_eq!(restored.to_play, problem.to_play);
+        assert_eq!(restored_points.as_deref(), Some(points.as_slice()));
+        let game = LocalGame::new(&problem, &points).unwrap();
+        assert_eq!(game.point_count(), 1);
+        assert_eq!(game.terminal(&problem.board), None);
+        let after = game.place(&problem.board, side, 0).unwrap();
+        assert_eq!(game.terminal(&after), Some(expected));
+        assert_eq!(
+            game.solve(Resources::default(), 0),
+            Err(SolveError::BudgetExceeded)
+        );
+    }
+}
+
+#[test]
+fn two_adjacent_empty_regions_do_not_certify_life() {
+    let sgf = "(;SZ[5]PL[W]AB[ca][cb][cc][cd][ce]TR[cc]XQ[ba][bb][bc][bd][be][da][db][dc][dd][de])";
+    let (problem, points) = parse_sgf_with_move_points(sgf, 400).unwrap();
+    let points = points.unwrap();
+    let game = LocalGame::new(&problem, &points).unwrap();
+    assert_eq!(game.terminal(&problem.board), None);
+}
+
+#[test]
 fn cases_manifest_validate_and_life() {
     let root = sgf_fixture_root();
     let cases = load_sgf_fixture_cases(&root).expect("load fixture cases");
     let n = cases.len();
     for (i, c) in cases.into_iter().enumerate() {
         let t0 = Instant::now();
-        let p = load_problem(&fixture_path(&c.file), c.max_region_points);
+        let p = load_problem_with_move_points(&fixture_path(&c.file), c.max_region_points);
         match p {
-            Ok(problem) => {
+            Ok((problem, move_points)) => {
                 assert_eq!(
                     c.expected_load, "ok",
                     "case {} expected load={} but got ok",
@@ -63,6 +104,23 @@ fn cases_manifest_validate_and_life() {
                         c.slug,
                         t0.elapsed()
                     );
+                    continue;
+                }
+                if let Some(points) = move_points {
+                    match LocalGame::new(&problem, &points) {
+                        Ok(game) => {
+                            assert_eq!(c.expected_validate, "ok", "case {}", c.slug);
+                            if c.expected_life != "-" {
+                                let value = game
+                                    .solve(Resources::default(), DEFAULT_MOVE_BUDGET)
+                                    .unwrap();
+                                assert_eq!(c.expected_life, value.status_name(), "case {}", c.slug);
+                            }
+                        }
+                        Err(error) => {
+                            assert_eq!(c.expected_validate, error.stable_tag(), "case {}", c.slug)
+                        }
+                    }
                     continue;
                 }
                 let validate_result = validate_v1(problem.clone());
