@@ -63,6 +63,12 @@ cargo run -p tsumego_web
 
 ## スマホで非公開プレビューする
 
+[静的プレビューを開く](https://golver-sgf-preview.fuzzywhale19.chatgpt.site/) と、Rust ソルバが WebAssembly としてブラウザ内で動きます。サイトは所有者限定で、スマホからは同じ ChatGPT アカウントで開きます。最初から一手で取る例と一手で二眼を作る例を選べます。SGF を貼り付けて着手範囲を指定したり、保存した問題をそのブラウザで開き直したりできます。別の端末に渡す場合は SGF をダウンロードします。
+
+静的ファイルを再生成するには、Rust 1.94.0 の `wasm32-unknown-unknown` ターゲットと `wasm-bindgen` CLI 0.2.108 を用意し、リポジトリのルートから `bash web/build-static-preview.sh` を実行します。出力は `web/dist-static/` です。
+
+### サーバー版を Codespaces で使う
+
 1. [作業ブランチ](https://github.com/gasin/golver/tree/codex/game-model-ko-resources) の **Code → Codespaces** から Codespace を作成します。初回はビルドが自動で走り、作成後や再開時に Web サーバーが起動します。
 2. プレビューが自動で開かない場合は **Ports** の **golver プレビュー**（`3000`）をブラウザで開きます。公開範囲は **Private** のまま使います。
 3. 同じ GitHub アカウントで、スマホからその URL を開きます。**エディタ**に進むと、SGF の登録と死活計算を試せます。

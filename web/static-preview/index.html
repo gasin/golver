@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SGF の詰碁をブラウザ内で計算できます。">
+  <title>golver 詰碁プレビュー</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./preview.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>golver <span>詰碁プレビュー</span></h1>
+      <label class="field" for="example">問題を選ぶ</label>
+      <select id="example"></select>
+    </header>
+
+    <div class="layout">
+      <section class="panel" aria-labelledby="board-heading">
+        <h2 id="board-heading">盤面</h2>
+        <p id="turn" class="muted"></p>
+        <div class="board-scroll" tabindex="0" aria-label="碁盤" role="region">
+          <div id="board" class="board"></div>
+        </div>
+        <p class="muted">交点をタップして着手点を指定できます。青い印が生存対象です。</p>
+        <div class="actions">
+          <button type="button" id="solve" class="primary" disabled>死活を計算</button>
+          <output id="result" aria-live="polite"></output>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="sgf-heading">
+        <h2 id="sgf-heading">SGF</h2>
+        <label class="field" for="sgf">SGF を貼り付け</label>
+        <textarea id="sgf" rows="5" spellcheck="false" autocapitalize="off"></textarea>
+        <div class="actions">
+          <button type="button" id="load" disabled>盤面に読み込む</button>
+          <button type="button" id="save" disabled>このブラウザに保存</button>
+          <button type="button" id="download" disabled>SGF をダウンロード</button>
+        </div>
+        <p id="notice" class="notice" role="status"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

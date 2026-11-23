@@ -2,6 +2,7 @@
 /target_cli_tmp/
 /web/node_modules/
 /web/dist/
+/web/dist-static/
 /tla/states/
 /tla/*.out
 /tla/*.old
