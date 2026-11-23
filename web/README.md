@@ -63,13 +63,8 @@ cargo run -p tsumego_web
 
 ## スマホで非公開プレビューする
 
-GitHub Codespaces で `codex/game-model-ko-resources` ブランチを開き、リポジトリのルートで次を実行します。
+1. [作業ブランチ](https://github.com/gasin/golver/tree/codex/game-model-ko-resources) の **Code → Codespaces** から Codespace を作成します。初回はビルドが自動で走り、作成後や再開時に Web サーバーが起動します。
+2. プレビューが自動で開かない場合は **Ports** の **golver プレビュー**（`3000`）をブラウザで開きます。公開範囲は **Private** のまま使います。
+3. 同じ GitHub アカウントで、スマホからその URL を開きます。**エディタ**に進むと、SGF の登録と死活計算を試せます。
 
-```bash
-rustup toolchain install 1.94.0 --profile minimal
-npm --prefix web ci
-npm --prefix web run build
-TSUMEGO_ALLOW_FIXTURE_WRITE=1 cargo +1.94.0 run --locked -p tsumego_web
-```
-
-Codespaces の **Ports** で `3000` を転送し、公開範囲を **Private** にします。Codespace を起動したまま、同じ GitHub アカウントでスマホから転送先 URL を開きます。URL に `/editor` を付けると SGF の登録画面が開きます。保存先は Codespace の作業ツリーです。 [GitHub のポート転送手順](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
+URL は Codespace の起動中に使えます。停止したら [Codespaces の一覧](https://github.com/codespaces) から再開します。すでに作成済みの環境に設定を反映する場合は、VS Code のメニューから **Rebuild Container** を選びます。登録した SGF は Codespace の作業ツリーに保存されます。 [GitHub のポート転送手順](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
