@@ -60,3 +60,16 @@ cargo run -p tsumego_web
 ```
 
 **http://127.0.0.1:3000** で UI と API が同一オリジンになります（`web/dist` を配信）。
+
+## スマホで非公開プレビューする
+
+GitHub Codespaces で `codex/game-model-ko-resources` ブランチを開き、リポジトリのルートで次を実行します。
+
+```bash
+rustup toolchain install 1.94.0 --profile minimal
+npm --prefix web ci
+npm --prefix web run build
+TSUMEGO_ALLOW_FIXTURE_WRITE=1 cargo +1.94.0 run --locked -p tsumego_web
+```
+
+Codespaces の **Ports** で `3000` を転送し、公開範囲を **Private** にします。Codespace を起動したまま、同じ GitHub アカウントでスマホから転送先 URL を開きます。URL に `/editor` を付けると SGF の登録画面が開きます。保存先は Codespace の作業ツリーです。 [GitHub のポート転送手順](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)

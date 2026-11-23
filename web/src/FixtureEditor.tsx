@@ -293,65 +293,67 @@ export function FixtureEditor() {
           <p className="muted small">
             {draft.move_points ? `着手点 ${draft.move_points.length} 箇所` : "着手点未指定（旧ソルバ）"}
           </p>
-          <div
-            className="go-board"
-            style={
-              {
-                "--gb-n": sz,
-                "--gb-step": "34px",
-                "--gb-pad": "22px",
-              } as CSSProperties
-            }
-          >
-            <div className="go-board__grid" aria-hidden />
-            <div className="go-board__points">
-              {Array.from({ length: sz * sz }, (_, i) => {
-                const x = i % sz;
-                const y = Math.floor(i / sz);
-                const b = draft.black.some(([bx, by]) => bx === x && by === y);
-                const w = draft.white.some(([wx, wy]) => wx === x && wy === y);
-                const f = isFixed(draft, x, y);
-                const tr = draft.target[0] === x && draft.target[1] === y;
-                const inDomain = draft.move_points?.some(([px, py]) => px === x && py === y) ?? false;
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    className={
-                      "go-intersection" + (tr ? " go-intersection--target" : "")
-                    }
-                    style={
-                      {
-                        "--gx": x,
-                        "--gy": y,
-                      } as CSSProperties
-                    }
-                    title={`${x},${y}`}
-                    aria-label={`${String.fromCharCode(97 + x, 97 + y)}${inDomain ? " 着手点" : ""}`}
-                    aria-pressed={tool === "move_point" ? inDomain : undefined}
-                    onClick={() => onCell(x, y)}
-                  >
-                    {b ? (
-                      <span
-                        className={
-                          "go-stone go-stone--black" +
-                          (f ? " go-stone--fixed" : "")
-                        }
-                      />
-                    ) : null}
-                    {w ? (
-                      <span
-                        className={
-                          "go-stone go-stone--white" +
-                          (f ? " go-stone--fixed" : "")
-                        }
-                      />
-                    ) : null}
-                    {tr ? <span className="go-target-mark" aria-hidden /> : null}
-                    {inDomain ? <span className="go-move-point-mark" aria-hidden /> : null}
-                  </button>
-                );
-              })}
+          <div className="go-board-scroll" role="region" aria-label="碁盤" tabIndex={0}>
+            <div
+              className="go-board"
+              style={
+                {
+                  "--gb-n": sz,
+                  "--gb-step": "34px",
+                  "--gb-pad": "22px",
+                } as CSSProperties
+              }
+            >
+              <div className="go-board__grid" aria-hidden />
+              <div className="go-board__points">
+                {Array.from({ length: sz * sz }, (_, i) => {
+                  const x = i % sz;
+                  const y = Math.floor(i / sz);
+                  const b = draft.black.some(([bx, by]) => bx === x && by === y);
+                  const w = draft.white.some(([wx, wy]) => wx === x && wy === y);
+                  const f = isFixed(draft, x, y);
+                  const tr = draft.target[0] === x && draft.target[1] === y;
+                  const inDomain = draft.move_points?.some(([px, py]) => px === x && py === y) ?? false;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      className={
+                        "go-intersection" + (tr ? " go-intersection--target" : "")
+                      }
+                      style={
+                        {
+                          "--gx": x,
+                          "--gy": y,
+                        } as CSSProperties
+                      }
+                      title={`${x},${y}`}
+                      aria-label={`${String.fromCharCode(97 + x, 97 + y)}${inDomain ? " 着手点" : ""}`}
+                      aria-pressed={tool === "move_point" ? inDomain : undefined}
+                      onClick={() => onCell(x, y)}
+                    >
+                      {b ? (
+                        <span
+                          className={
+                            "go-stone go-stone--black" +
+                            (f ? " go-stone--fixed" : "")
+                          }
+                        />
+                      ) : null}
+                      {w ? (
+                        <span
+                          className={
+                            "go-stone go-stone--white" +
+                            (f ? " go-stone--fixed" : "")
+                          }
+                        />
+                      ) : null}
+                      {tr ? <span className="go-target-mark" aria-hidden /> : null}
+                      {inDomain ? <span className="go-move-point-mark" aria-hidden /> : null}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
