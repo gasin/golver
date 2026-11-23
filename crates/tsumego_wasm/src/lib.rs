@@ -2,10 +2,12 @@ use serde::{Deserialize, Serialize};
 use tsumego_core::solver::game_model::{
     self, Game, Move, Resources, SearchLine, SearchStats, SolveError, TraceEnd,
 };
-use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
+use tsumego_core::solver::local_game::LocalGame;
 use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_sgf_with_move_points, problem_with_move_points_to_sgf};
 use wasm_bindgen::prelude::*;
+
+const PREVIEW_MOVE_BUDGET: usize = 100_000;
 
 #[derive(Serialize)]
 struct Intersection {
@@ -40,7 +42,7 @@ impl From<SearchStats> for SearchWork {
             evaluations: stats.total_moves(),
             normal: stats.normal_moves,
             pass_adjudication: stats.pass_adjudication_moves,
-            limit: DEFAULT_MOVE_BUDGET,
+            limit: PREVIEW_MOVE_BUDGET,
         }
     }
 }
@@ -266,7 +268,7 @@ fn evaluate_preview(
             &game,
             &game.initial_position(),
             Resources::default(),
-            DEFAULT_MOVE_BUDGET,
+            PREVIEW_MOVE_BUDGET,
         );
         let work = Some(report.stats.into());
         match report.result {
