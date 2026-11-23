@@ -1,9 +1,9 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tsumego_core::solver::game_model::{
     self, Game, Move, Resources, SearchLine, SolveError, TraceEnd,
 };
 use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
-use tsumego_core::{Board, Point, Problem};
+use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_sgf_with_move_points, problem_with_move_points_to_sgf};
 use wasm_bindgen::prelude::*;
 
@@ -23,6 +23,90 @@ struct Preview {
     sgf: String,
     result: Option<&'static str>,
     trace: Option<Trace>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+enum SetupColor {
+    B,
+    W,
+}
+
+impl From<SetupColor> for Color {
+    fn from(color: SetupColor) -> Self {
+        match color {
+            SetupColor::B => Color::Black,
+            SetupColor::W => Color::White,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct SetupStone {
+    color: SetupColor,
+    fixed: bool,
+}
+
+#[derive(Deserialize)]
+struct Setup {
+    size: u8,
+    board: Vec<Option<SetupStone>>,
+    target: Option<String>,
+    turn: SetupColor,
+    move_points: Option<Vec<String>>,
+}
+
+fn setup_point(name: &str) -> Result<Point, String> {
+    match name.as_bytes() {
+        [x @ b'a'..=b's', y @ b'a'..=b's'] => Ok(Point::new(x - b'a', y - b'a')),
+        _ => Err(format!("交点の指定が無効です ({name})")),
+    }
+}
+
+fn compute_setup(input: &str, calculate: bool) -> Result<String, String> {
+    let setup: Setup = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let width = usize::from(setup.size);
+    if !(1..=19).contains(&width) || setup.board.len() != width * width {
+        return Err("盤サイズが無効です".into());
+    }
+    let target = setup_point(
+        setup
+            .target
+            .as_deref()
+            .ok_or("対象の石を指定してください")?,
+    )?;
+    let mut board = Board::new(setup.size);
+    for (index, stone) in setup.board.into_iter().enumerate() {
+        if let Some(stone) = stone {
+            let point = Point::new((index % width) as u8, (index / width) as u8);
+            board.set(
+                point,
+                Some(Stone {
+                    color: stone.color.into(),
+                    fixed: stone.fixed,
+                }),
+            );
+        }
+    }
+    let points = setup
+        .move_points
+        .map(|points| {
+            points
+                .iter()
+                .map(|name| setup_point(name))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    let problem = Problem {
+        board,
+        to_play: setup.turn.into(),
+        target,
+        max_region_points: 361,
+    };
+    if !calculate {
+        LocalGame::new(&problem, points.as_deref().unwrap_or_default())
+            .map_err(|e| e.to_string())?;
+    }
+    evaluate_preview(&problem, points.as_deref(), calculate)
 }
 
 fn board_cells(board: &Board) -> Vec<Option<Intersection>> {
@@ -125,6 +209,11 @@ pub fn preview_sgf(
         .map_err(|error| JsValue::from_str(&error))
 }
 
+#[wasm_bindgen]
+pub fn preview_setup(input: &str, calculate: bool) -> Result<String, JsValue> {
+    compute_setup(input, calculate).map_err(|error| JsValue::from_str(&error))
+}
+
 fn compute_preview(
     sgf: &str,
     move_points: Option<&str>,
@@ -140,9 +229,17 @@ fn compute_preview(
                 .collect(),
         );
     }
+    evaluate_preview(&problem, points.as_deref(), calculate)
+}
+
+fn evaluate_preview(
+    problem: &Problem,
+    points: Option<&[Point]>,
+    calculate: bool,
+) -> Result<String, String> {
     let (result, trace) = if calculate {
-        let points = points.as_deref().ok_or("着手範囲を指定してください")?;
-        let game = LocalGame::new(&problem, points).map_err(|e| e.to_string())?;
+        let points = points.ok_or("着手範囲を指定してください")?;
+        let game = LocalGame::new(problem, points).map_err(|e| e.to_string())?;
         match game_model::solve_with_trace(
             &game,
             &game.initial_position(),
@@ -151,21 +248,17 @@ fn compute_preview(
         ) {
             Ok(line) => (
                 Some(line.value.status_name()),
-                Some(Trace::replay(&game, &problem, points, line)?),
+                Some(Trace::replay(&game, problem, points, line)?),
             ),
             Err(SolveError::BudgetExceeded) => (Some("Unknown"), None),
             Err(error) => return Err(error.to_string()),
         }
     } else {
-        if points
-            .iter()
-            .flatten()
-            .any(|&point| !problem.board.in_bounds(point))
+        if points.is_some_and(|points| points.iter().any(|&point| !problem.board.in_bounds(point)))
         {
             return Err("着手点が盤の外にあります".into());
         }
         (None, None)
     };
-    serde_json::to_string(&Preview::new(&problem, points.as_deref(), result, trace))
-        .map_err(|e| e.to_string())
+    serde_json::to_string(&Preview::new(problem, points, result, trace)).map_err(|e| e.to_string())
 }

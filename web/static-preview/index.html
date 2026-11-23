@@ -13,17 +13,34 @@
     <header>
       <h1>golver <span>詰碁プレビュー</span></h1>
       <label class="field" for="example">問題を選ぶ</label>
-      <select id="example"></select>
+      <div class="actions">
+        <select id="example"></select>
+        <button type="button" id="new-problem">新規作成</button>
+      </div>
     </header>
 
     <div class="layout">
       <section class="panel" aria-labelledby="board-heading">
         <h2 id="board-heading">盤面</h2>
+        <div class="editor-options">
+          <label>盤サイズ <select id="board-size"></select></label>
+          <label>初手 <select id="to-play"><option value="B">黒</option><option value="W">白</option></select></label>
+          <label>編集ツール
+            <select id="tool">
+              <option value="B">黒石</option>
+              <option value="W">白石</option>
+              <option value="erase">石を消す</option>
+              <option value="target">生存対象</option>
+              <option value="fixed">固定石</option>
+              <option value="moves" selected>着手点</option>
+            </select>
+          </label>
+        </div>
         <p id="turn" class="muted"></p>
         <div class="board-scroll" tabindex="0" aria-label="碁盤" role="region">
           <div id="board" class="board"></div>
         </div>
-        <p class="muted">交点をタップして着手点を指定できます。青い印が生存対象です。</p>
+        <p id="edit-note" class="muted" aria-live="polite"></p>
         <div class="actions">
           <button type="button" id="solve" class="primary" disabled>死活を計算</button>
           <output id="result" aria-live="polite"></output>
@@ -41,15 +58,19 @@
       </section>
 
       <section class="panel" aria-labelledby="sgf-heading">
-        <h2 id="sgf-heading">SGF</h2>
+        <h2 id="sgf-heading">問題登録と SGF</h2>
+        <label class="field" for="problem-title">問題名</label>
+        <input id="problem-title" type="text" maxlength="80" placeholder="例　一手で取る">
+        <div class="actions">
+          <button type="button" id="save" class="primary" disabled>このブラウザに登録</button>
+          <button type="button" id="download" disabled>SGF をダウンロード</button>
+        </div>
+        <p id="notice" class="notice" role="status"></p>
         <label class="field" for="sgf">SGF を貼り付け</label>
         <textarea id="sgf" rows="5" spellcheck="false" autocapitalize="off"></textarea>
         <div class="actions">
           <button type="button" id="load" disabled>盤面に読み込む</button>
-          <button type="button" id="save" disabled>このブラウザに保存</button>
-          <button type="button" id="download" disabled>SGF をダウンロード</button>
         </div>
-        <p id="notice" class="notice" role="status"></p>
       </section>
     </div>
   </main>
