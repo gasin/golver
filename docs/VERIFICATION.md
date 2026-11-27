@@ -117,12 +117,14 @@ python3 scripts/compare-search.py "$GOTOOLS_DATA_DIR/runs/baseline/details.tsv" 
                                  "$GOTOOLS_DATA_DIR/runs/candidate/details.tsv"
 ```
 
-**Gitへの混入防止。** 変換・計測は Git の作業ツリー内を保存先にすると停止する。生成する SGF と計測用の一時 SGF に `gotools-` を付ける。`.gitignore` は任意の階層の `gotools-*.sgf`、`gotools-private/`、`golver-private-data/`、配布 ZIP とデータファイルを除外する。対応する pre-commit フックは強制追加されたファイルや、改名されていても GoTools の識別子を持つ局面・詳細 TSV をステージ上の内容で検出する。通常の CI ではこの検査と自作データのテストを実行し、GoTools 本体は取得しない。 [Git 除外設定](../.gitignore) · [フック](../.githooks/pre-commit)
+**Gitへの混入防止。** 変換・計測は Git の作業ツリー内を保存先にすると停止する。生成する SGF と計測用の一時 SGF に `gotools-` を付ける。`.gitignore` はこの接頭辞を持つ SGF・盤面画像・TSV と、専用ディレクトリ、配布 ZIP、原本データを除外する。pre-commit はステージされたパスとファイルの内容を検査する。pre-push は送信対象の各コミットを検査するため、途中のコミットに含まれて後から消されたデータも検出する。CI はステージ相当の検査と自作データのテストを実行する。 [Git 除外設定](../.gitignore) · [pre-commit](../.githooks/pre-commit) · [pre-push](../.githooks/pre-push)
 
-新たに clone した環境でフックを有効にするには、既定のフックを使用していれば次のコマンドでリンクを置く。既存の pre-commit フックがある場合はそこから `python3 scripts/gotools_private.py --check-index` を呼ぶ。
+新たに clone した環境で既定のフックを使う場合は、次のコマンドでリンクを置く。既存のフックがある場合は `.githooks/` の対応する検査を呼ぶように組み込む。pre-push の検査には Git が標準入力に渡す送信予定の ref とコミットが必要。
 
 ```sh
-ln -s "$(git rev-parse --show-toplevel)/.githooks/pre-commit" "$(git rev-parse --git-path hooks/pre-commit)"
+for hook in pre-commit pre-push; do
+  ln -s "$(git rev-parse --show-toplevel)/.githooks/$hook" "$(git rev-parse --git-path "hooks/$hook")"
+done
 ```
 
 ### Wasm

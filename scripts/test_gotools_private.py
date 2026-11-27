@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check external data storage, ordinary Git ignores, and force-added staged artifacts."""
+"""Check private paths and the Git hooks with synthetic files."""
 
 import gzip
 import io
@@ -72,8 +72,10 @@ class PrivateDataTest(unittest.TestCase):
 
     def test_staging_and_ignore(self):
         (self.repo / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+        self.git("add", ".gitignore")
         for name in ("sub/gotools-private/p.sgf", "golver-private-data/dummy",
-                     "x/gotools-custom.sgf", "input/ld40000.zip", "input/d9999p.gz"):
+                     "x/gotools-custom.sgf", "input/ld40000.zip", "input/d9999p.gz",
+                     "sub/golver-private-gotools/p.sgf"):
             self.assertEqual(self.git("check-ignore", "-q", "--", name, check=False).returncode, 0)
         self.assertNotEqual(self.git("check-ignore", "-q", "test.sgf", check=False).returncode, 0)
         public = self.repo / "ordinary.sgf"
@@ -105,11 +107,11 @@ class PrivateDataTest(unittest.TestCase):
         self.assertIn(b"unstage", failed.stderr)
         self.assertEqual(self.git("rev-parse", "HEAD").stdout, previous)
 
-    def test_copied_pdf_and_png_outside_private_directory(self):
+    def test_copied_visualizations_and_tsv_outside_private_directory(self):
         (self.repo / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
         docs = self.repo / "docs"
         docs.mkdir()
-        for extension in ("pdf", "png"):
+        for extension in ("pdf", "png", "svg", "tsv"):
             with self.subTest(extension=extension):
                 diagram = docs / f"gotools-ten-boards.{extension}"
                 diagram.write_bytes(b"synthetic")
@@ -119,6 +121,34 @@ class PrivateDataTest(unittest.TestCase):
                 self.git("rm", "--cached", "-q", "--", str(diagram))
                 self.assertNotEqual(self.git("check-ignore", "-q", f"docs/ordinary.{extension}",
                                              check=False).returncode, 0)
+
+    def test_pre_push_checks_commits_even_when_the_tip_is_clean(self):
+        remote = self.work / "remote.git"
+        subprocess.run(["git", "init", "--bare", "-q", remote], check=True)
+        self.git("config", "core.hooksPath", str(ROOT / ".githooks"))
+        self.git("config", "user.name", "test")
+        self.git("config", "user.email", "test@example.test")
+        (self.repo / "scripts").mkdir()
+        (self.repo / "scripts/gotools_private.py").symlink_to(ROOT / "scripts/gotools_private.py")
+        self.git("commit", "--allow-empty", "-qm", "valid")
+        self.git("remote", "add", "origin", str(remote))
+        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        prior = self.git("ls-remote", "origin", "refs/heads/main").stdout
+
+        (self.repo / "renamed.sgf").write_text("(;FF[4]AP[" + "golver-private-gotools:1])")
+        self.git("add", "renamed.sgf")
+        # Simulate an earlier commit that was made without the hooks installed.
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "private input")
+        self.git("rm", "-q", "renamed.sgf")
+        self.git("commit", "-qm", "remove private input")
+        self.assertEqual(self.check_staged().returncode, 0)
+        for branch in ("main", "fresh"):
+            with self.subTest(branch=branch):
+                failed = self.git("push", "origin", f"HEAD:refs/heads/{branch}", check=False)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn(b"GoTools private data in outgoing commit", failed.stderr)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/main").stdout, prior)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/fresh").stdout, b"")
 
     def test_recognizes_renamed_private_outputs(self):
         archive = io.BytesIO()
