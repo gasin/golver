@@ -8,9 +8,10 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo_root/target}"
 
 case "${1:-}" in
     build)
+        rustup toolchain install
         npm --prefix web ci --no-audit --no-fund
         npm --prefix web run build
-        cargo +1.94.0 build --locked -p tsumego_web
+        cargo build --locked -p tsumego_web
         ;;
     start)
         preview_dir="$CARGO_TARGET_DIR/golver-preview"

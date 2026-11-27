@@ -1,0 +1,8 @@
+[scenarios.black_target_white_first]
+first_pass_revisit = { status = "Ko", pass_difference = 1, ko_threat_difference = 0, passes = ["B"], ko_threats = ["W", "B"] }
+infinite_pass = { status = "Ko", pass_difference = 1, ko_threat_difference = 0, passes = ["B"], ko_threats = ["W", "B"] }
+
+[scenarios.black_target_black_first]
+to_play = "B"
+first_pass_revisit = { status = "Alive" }
+infinite_pass = { status = "Alive" }

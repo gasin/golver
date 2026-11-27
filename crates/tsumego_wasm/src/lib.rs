@@ -1,13 +1,14 @@
 use serde::{Deserialize, Serialize};
 use tsumego_core::solver::game_model::{
-    self, Game, Move, Resources, SearchLine, SearchStats, SolveError, TraceEnd,
+    Game, Move, PassConsumption, Resources, SearchLine, SearchStats, Side, SolveError, TraceEnd,
+    Value,
 };
 use tsumego_core::solver::local_game::LocalGame;
 use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_sgf_with_move_points, problem_with_move_points_to_sgf};
 use wasm_bindgen::prelude::*;
 
-const PREVIEW_MOVE_BUDGET: usize = 100_000;
+const PREVIEW_MOVE_BUDGET: usize = 1_000_000;
 
 #[derive(Serialize)]
 struct Intersection {
@@ -24,8 +25,55 @@ struct Preview {
     move_points: Option<Vec<String>>,
     sgf: String,
     result: Option<&'static str>,
+    ko: Option<KoClassification>,
     trace: Option<Trace>,
     search_work: Option<SearchWork>,
+}
+
+#[derive(Serialize)]
+struct KoClassification {
+    pass_difference: i64,
+    ko_threat_difference: i64,
+    passes: Vec<PassStep>,
+    ko_threats: Vec<&'static str>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum PassStep {
+    Once(&'static str),
+    Infinite { repeat: [&'static str; 2] },
+}
+
+impl KoClassification {
+    fn from_value(value: &Value, defender: Color) -> Option<Self> {
+        let Value::Ko {
+            entry_resources,
+            tie_break,
+        } = value
+        else {
+            return None;
+        };
+        let color = |side| match side {
+            Side::Attack => defender.opponent().as_str(),
+            Side::Defense => defender.as_str(),
+        };
+        Some(Self {
+            pass_difference: entry_resources.passes,
+            ko_threat_difference: entry_resources.ko_threats,
+            passes: tie_break
+                .passes
+                .iter()
+                .map(|pass| match *pass {
+                    PassConsumption::Once(side) => PassStep::Once(color(side)),
+                    PassConsumption::Infinite(side) => PassStep::Infinite {
+                        repeat: [color(side), color(side.opponent())],
+                    },
+                })
+                .collect(),
+            ko_threats: tie_break.ko_threats.iter().copied().map(color).collect(),
+        })
+    }
 }
 
 #[derive(Serialize)]
@@ -156,6 +204,7 @@ struct Trace {
     steps: Vec<TraceStep>,
     reason: &'static str,
     first_seen_at: Option<usize>,
+    infinite_passes: Vec<usize>,
 }
 
 impl Trace {
@@ -197,6 +246,7 @@ impl Trace {
             steps,
             reason,
             first_seen_at,
+            infinite_passes: line.infinite_passes,
         })
     }
 }
@@ -206,6 +256,7 @@ impl Preview {
         problem: &Problem,
         points: Option<&[Point]>,
         result: Option<&'static str>,
+        ko: Option<KoClassification>,
         trace: Option<Trace>,
         search_work: Option<SearchWork>,
     ) -> Self {
@@ -217,6 +268,7 @@ impl Preview {
             move_points: points.map(|points| points.iter().map(|point| point.to_sgf()).collect()),
             sgf: problem_with_move_points_to_sgf(problem, points),
             result,
+            ko,
             trace,
             search_work,
         }
@@ -261,23 +313,24 @@ fn evaluate_preview(
     points: Option<&[Point]>,
     calculate: bool,
 ) -> Result<String, String> {
-    let (result, trace, search_work) = if calculate {
+    let (result, ko, trace, search_work) = if calculate {
         let points = points.ok_or("着手範囲を指定してください")?;
         let game = LocalGame::new(problem, points).map_err(|e| e.to_string())?;
-        let report = game_model::solve_with_report(
-            &game,
-            &game.initial_position(),
-            Resources::default(),
-            PREVIEW_MOVE_BUDGET,
-        );
+        let root = game.initial_position();
+        let report = game.solve_with_report(Resources::default(), PREVIEW_MOVE_BUDGET);
+        let defender = match root.turn {
+            Side::Attack => problem.to_play.opponent(),
+            Side::Defense => problem.to_play,
+        };
         let work = Some(report.stats.into());
         match report.result {
             Ok(line) => (
                 Some(line.value.status_name()),
+                KoClassification::from_value(&line.value, defender),
                 Some(Trace::replay(&game, problem, points, line)?),
                 work,
             ),
-            Err(SolveError::BudgetExceeded) => (Some("Unknown"), None, work),
+            Err(SolveError::BudgetExceeded) => (Some("Unknown"), None, None, work),
             Err(error) => return Err(error.to_string()),
         }
     } else {
@@ -285,8 +338,15 @@ fn evaluate_preview(
         {
             return Err("着手点が盤の外にあります".into());
         }
-        (None, None, None)
+        (None, None, None, None)
     };
-    serde_json::to_string(&Preview::new(problem, points, result, trace, search_work))
-        .map_err(|e| e.to_string())
+    serde_json::to_string(&Preview::new(
+        problem,
+        points,
+        result,
+        ko,
+        trace,
+        search_work,
+    ))
+    .map_err(|e| e.to_string())
 }

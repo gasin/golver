@@ -782,6 +782,9 @@ dependencies = [
 name = "tsumego_integration"
 version = "0.1.0"
 dependencies = [
+ "clap",
+ "serde",
+ "toml",
  "tsumego_core",
  "tsumego_sgf",
 ]

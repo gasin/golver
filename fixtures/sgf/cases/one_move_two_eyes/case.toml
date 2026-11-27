@@ -1,4 +1,5 @@
 max_region_points = 400
+static_preview = false
 note = "黒 cb が空領域を bb と db の二眼に分ける。"
 
 [expect]

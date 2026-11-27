@@ -12,6 +12,7 @@ pub mod game_model;
 pub mod local_game;
 pub mod rules;
 pub mod static_life;
+mod terminal_proofs;
 
 pub use static_life::{
     analyze_static_heuristic, analyze_static_unconditional_life, analyze_target_life,

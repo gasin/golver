@@ -54,14 +54,14 @@ impl Point {
 }
 
 /// A stone on the board; may be fixed (uncapturable).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Stone {
     pub color: Color,
     pub fixed: bool,
 }
 
 /// Rectangular board. Index: row-major, cell = board.cell(y, x) or index y * size + x.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Board {
     pub size: u8,
     cells: Vec<Option<Stone>>,

@@ -21,9 +21,9 @@
         "koBans": [1],
         "initialResources": {"passes": 0, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
-          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
+          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
           {"path": [1, 0], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
           {"path": [null, 1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}}
@@ -36,9 +36,9 @@
         "koBans": [0],
         "initialResources": {"passes": 0, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["attack", "defense"], "passes": [], "status": "ko"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
-          {"path": [0], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["attack", "defense"], "passes": [], "status": "ko"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["attack", "defense"], "passes": [], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["attack", "defense"], "passes": [], "status": "ko"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [0], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["attack", "defense"], "passes": [], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["attack", "defense"], "passes": [], "status": "ko"}},
           {"path": [0, 1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["attack", "defense"], "passes": [], "status": "ko"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
           {"path": [null, 4], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}}
@@ -70,9 +70,9 @@
         "koBans": [1],
         "initialResources": {"passes": 0, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
-          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
+          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
           {"path": [1, 0], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
           {"path": [null, 2], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
@@ -88,9 +88,9 @@
         "koBans": [1],
         "initialResources": {"passes": -1, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
-          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
+          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
           {"path": [1, 0], "expected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
           {"path": [null, 2], "expected": {"entryResources": {"koThreats": 0, "passes": -1}, "koThreats": ["defense", "attack"], "passes": ["defense", "attack"], "status": "ko"}},
@@ -129,9 +129,9 @@
         "koBans": [],
         "initialResources": {"passes": 0, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 1, "passes": 1}, "koThreats": ["attack", "attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 1}, "koThreats": ["attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}},
-          {"path": [1], "expected": {"entryResources": {"koThreats": 1, "passes": 1}, "koThreats": ["attack", "attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 1, "passes": 1}, "koThreats": ["attack", "attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 1, "passes": 1}, "koThreats": ["attack", "attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 1}, "koThreats": ["attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 1}, "koThreats": ["attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}},
+          {"path": [1], "expected": {"entryResources": {"koThreats": 1, "passes": 1}, "koThreats": ["attack", "attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 1, "passes": 1}, "koThreats": ["attack", "attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
           {"path": [null, 5], "expected": {"entryResources": {"koThreats": 0, "passes": 1}, "koThreats": ["attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}},
           {"path": [1, 0, null, 5], "expected": {"entryResources": {"koThreats": 1, "passes": 1}, "koThreats": ["attack", "attack", "defense"], "passes": ["defense", "defense", "attack"], "status": "ko"}},
@@ -177,10 +177,10 @@
         "koBans": [],
         "initialResources": {"passes": 0, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
-          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
-          {"path": [2], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [2], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
           {"path": [null, 2, 1, 0, 1], "expected": {"entryResources": {"koThreats": 0, "passes": 1}, "koThreats": ["attack", "defense"], "passes": ["defense"], "status": "ko"}},
           {"path": [1, null, null, 0, null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": ["attack", "defense", "defense", "attack"], "status": "ko"}}
@@ -193,10 +193,10 @@
         "koBans": [],
         "initialResources": {"passes": 0, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
-          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
-          {"path": [2], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [2], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
           {"path": [2, 1, 0, 1], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["attack", "defense"], "passes": [], "status": "ko"}}
         ]
@@ -205,6 +205,7 @@
   },
   {
     "name": "bent_four_in_the_corner",
+    "slowLeanInfinite": true,
     "boardCount": 103,
     "pointCount": 21,
     "placements": [
@@ -506,10 +507,10 @@
         "koBans": [],
         "initialResources": {"passes": 0, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
-          {"path": [3], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
-          {"path": [6], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
+          {"path": [3], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "alive"}},
+          {"path": [6], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": ["defense", "attack"], "passes": [], "status": "ko"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}}
         ]
       },
@@ -520,11 +521,391 @@
         "koBans": [],
         "initialResources": {"passes": 0, "koThreats": 0},
         "checks": [
-          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
-          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
-          {"path": [3], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
-          {"path": [6], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
+          {"path": [], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
+          {"path": [null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
+          {"path": [3], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
+          {"path": [6], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}, "infiniteExpected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}},
           {"path": [null, null], "expected": {"entryResources": {"koThreats": 0, "passes": 0}, "koThreats": [], "passes": [], "status": "dead"}}
+        ]
+      }
+    ]
+  },
+  {
+    "name": "infinite_pass_before_ko",
+    "boardCount": 5,
+    "pointCount": 3,
+    "placements": [
+      {
+        "board": 0,
+        "side": "attack",
+        "point": 0,
+        "next": 1
+      },
+      {
+        "board": 1,
+        "side": "defense",
+        "point": 1,
+        "next": 2
+      },
+      {
+        "board": 2,
+        "side": "attack",
+        "point": 0,
+        "next": 1
+      },
+      {
+        "board": 1,
+        "side": "attack",
+        "point": 2,
+        "next": 3
+      },
+      {
+        "board": 2,
+        "side": "defense",
+        "point": 2,
+        "next": 4
+      }
+    ],
+    "terminals": [
+      {
+        "board": 3,
+        "result": "dead"
+      },
+      {
+        "board": 4,
+        "result": "alive"
+      }
+    ],
+    "roots": [
+      {
+        "name": "attacker_can_wait",
+        "board": 0,
+        "side": "attack",
+        "koBans": [],
+        "initialResources": {
+          "passes": 0,
+          "koThreats": 0
+        },
+        "checks": [
+          {
+            "path": [],
+            "expected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            },
+            "infiniteExpected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [
+                {
+                  "repeat": [
+                    "attack",
+                    "defense"
+                  ]
+                }
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            }
+          },
+          {
+            "path": [
+              null
+            ],
+            "expected": {
+              "status": "alive",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [],
+              "koThreats": []
+            },
+            "infiniteExpected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [
+                {
+                  "repeat": [
+                    "attack",
+                    "defense"
+                  ]
+                }
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            }
+          },
+          {
+            "path": [
+              null,
+              null
+            ],
+            "expected": {
+              "status": "alive",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [],
+              "koThreats": []
+            },
+            "infiniteExpected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [
+                {
+                  "repeat": [
+                    "attack",
+                    "defense"
+                  ]
+                }
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            }
+          },
+          {
+            "path": [
+              0
+            ],
+            "expected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            },
+            "infiniteExpected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "one_pass_after_the_limit",
+        "board": 0,
+        "side": "defense",
+        "koBans": [],
+        "initialResources": {
+          "passes": 0,
+          "koThreats": 0
+        },
+        "checks": [
+          {
+            "path": [],
+            "expected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 1,
+                "koThreats": 0
+              },
+              "passes": [
+                "defense"
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            },
+            "infiniteExpected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 1,
+                "koThreats": 0
+              },
+              "passes": [
+                {
+                  "repeat": [
+                    "defense",
+                    "attack"
+                  ]
+                },
+                "defense"
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            }
+          },
+          {
+            "path": [
+              null
+            ],
+            "expected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 1,
+                "koThreats": 0
+              },
+              "passes": [
+                "defense"
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            },
+            "infiniteExpected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 1,
+                "koThreats": 0
+              },
+              "passes": [
+                {
+                  "repeat": [
+                    "defense",
+                    "attack"
+                  ]
+                },
+                "defense"
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            }
+          },
+          {
+            "path": [
+              null,
+              null
+            ],
+            "expected": {
+              "status": "alive",
+              "entryResources": {
+                "passes": 0,
+                "koThreats": 0
+              },
+              "passes": [],
+              "koThreats": []
+            },
+            "infiniteExpected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 1,
+                "koThreats": 0
+              },
+              "passes": [
+                {
+                  "repeat": [
+                    "defense",
+                    "attack"
+                  ]
+                },
+                "defense"
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            }
+          },
+          {
+            "path": [
+              null,
+              0
+            ],
+            "expected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 1,
+                "koThreats": 0
+              },
+              "passes": [
+                "defense"
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            },
+            "infiniteExpected": {
+              "status": "ko",
+              "entryResources": {
+                "passes": 1,
+                "koThreats": 0
+              },
+              "passes": [
+                "defense"
+              ],
+              "koThreats": [
+                "attack",
+                "defense"
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "omega_exit_order",
+    "boardCount": 5,
+    "pointCount": 2,
+    "placements": [
+      {"board": 0, "side": "attack", "point": 0, "next": 1},
+      {"board": 0, "side": "defense", "point": 0, "next": 2},
+      {"board": 1, "side": "attack", "point": 0, "next": 4},
+      {"board": 1, "side": "defense", "point": 0, "next": 3},
+      {"board": 1, "side": "defense", "point": 1, "next": 0},
+      {"board": 2, "side": "attack", "point": 0, "next": 0},
+      {"board": 3, "side": "attack", "point": 0, "next": 1},
+      {"board": 3, "side": "defense", "point": 0, "next": 2}
+    ],
+    "terminals": [{"board": 4, "result": "dead"}],
+    "roots": [
+      {
+        "name": "attacker_chooses_the_first_interval",
+        "board": 0,
+        "side": "attack",
+        "koBans": [],
+        "initialResources": {"passes": 0, "koThreats": 0},
+        "checks": [
+          {"path": [], "expected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": ["attack", "attack", "defense", "defense"], "status": "ko"}, "infiniteExpected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": [{"repeat": ["attack", "defense"]}, "attack", {"repeat": ["attack", "defense"]}, "defense"], "status": "ko"}},
+          {"path": [null], "expected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": ["attack", "attack", "defense", "defense"], "status": "ko"}, "infiniteExpected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": [{"repeat": ["attack", "defense"]}, "attack", {"repeat": ["attack", "defense"]}, "defense"], "status": "ko"}},
+          {"path": [0], "expected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": ["attack", "defense"], "status": "ko"}, "infiniteExpected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": ["attack", {"repeat": ["defense", "attack"]}, {"repeat": ["attack", "defense"]}, "defense"], "status": "ko"}},
+          {"path": [null, null], "expected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": [], "status": "dead"}, "infiniteExpected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": [{"repeat": ["attack", "defense"]}, "attack", {"repeat": ["attack", "defense"]}, "defense"], "status": "ko"}},
+          {"path": [null, 0, null, null, null, null, 0, null], "infiniteExpected": {"entryResources": {"passes": 0, "koThreats": 0}, "koThreats": [], "passes": ["attack", "attack", {"repeat": ["defense", "attack"]}, "defense", "defense"], "status": "ko"}}
         ]
       }
     ]

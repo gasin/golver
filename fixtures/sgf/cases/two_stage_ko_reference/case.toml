@@ -1,0 +1,14 @@
+max_region_points = 361
+note = "二段コウ。5路盤で黒先、黒 eb が生存対象。"
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "-"
+
+[expect.preview]
+status = "Ko"
+pass_difference = 0
+ko_threat_difference = 0
+passes = ["B", "W"]
+ko_threats = ["W", "B"]

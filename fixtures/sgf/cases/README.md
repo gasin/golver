@@ -6,16 +6,16 @@
 
 ```toml
 max_region_points = 400
+note = "任意の説明"
 
 [expect]
 load = "ok"
 validate = "ok"
 life = "Dead"
-
-note = "任意の説明"
 ```
 
 - **`life`**: 死活の期待ラベル（**`Alive`** / **`Dead`** / **`Unsettled`** / **`Ko`** / **`-`**）。**`-`** はテストで照合しないことを意味する。
+- **`[expect.preview]`** は静的プレビューの初期局面の期待。`status` と、`Ko` の場合は資源差・消費順を置く。 [静的プレビューの照合規約](../README.md#静的プレビューとベンチマーク)
 
 ## `problem.sgf`
 

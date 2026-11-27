@@ -3,6 +3,16 @@
 /web/node_modules/
 /web/dist/
 /web/dist-static/
-/tla/states/
-/tla/*.out
-/tla/*.old
+
+/scripts/__pycache__/
+
+# Local GoTools research inputs and derived positions
+golver-private-data/
+gotools-private/
+gotools-*.sgf
+gotools-*.pdf
+gotools-*.png
+gotools-batch.tsv
+ld40000.zip
+d[0-9][0-9][0-9][0-9]p
+d[0-9][0-9][0-9][0-9]p.gz

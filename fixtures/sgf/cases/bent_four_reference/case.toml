@@ -1,0 +1,7 @@
+max_region_points = 361
+note = "日本棋院の死活例7-1。外側の黒を固定し、白の連を判定。"
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "-"

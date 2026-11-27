@@ -181,7 +181,8 @@ pub fn analyze_static_unconditional_life(
     let (color, chain) = target_chain(problem)?;
     let board = &problem.board;
     let liberties = collect_liberties(board, &chain);
-    let (unconditional_alive, vital_region_count) = analyze_by_benson(board, problem.target, color);
+    let (unconditional_alive, vital_region_count) =
+        analyze_by_benson(board, problem.target, color, &liberties);
 
     Ok(BensonAnalysis {
         unconditional_alive,
@@ -1762,7 +1763,15 @@ fn collect_all_chains(board: &Board, color: Color) -> Vec<HashSet<Point>> {
     out
 }
 
-fn analyze_by_benson(board: &Board, target: Point, color: Color) -> (bool, usize) {
+pub(super) fn analyze_by_benson(
+    board: &Board,
+    target: Point,
+    color: Color,
+    target_liberties: &HashSet<Point>,
+) -> (bool, usize) {
+    if !has_two_vital_region_candidates(board, color, target_liberties) {
+        return (false, 0);
+    }
     let all_chains = collect_all_chains(board, color);
     let all_regions = collect_enclosed_regions(board, color);
     let chain_id_by_point = build_chain_id_by_point(&all_chains);
@@ -1793,7 +1802,7 @@ fn analyze_by_benson(board: &Board, target: Point, color: Color) -> (bool, usize
         for &cid in &alive_chain_ids {
             let vital = region_ids
                 .iter()
-                .filter(|&&rid| region_adjacent_chain(&all_regions[rid], &all_chains[cid]))
+                .filter(|&&rid| region_is_vital_for_chain(&all_regions[rid], &all_chains[cid]))
                 .count();
             if vital >= 2 {
                 next_alive.insert(cid);
@@ -1813,9 +1822,52 @@ fn analyze_by_benson(board: &Board, target: Point, color: Color) -> (bool, usize
     }
     let eye_count = region_ids
         .iter()
-        .filter(|&&rid| region_adjacent_chain(&all_regions[rid], &all_chains[target_cid]))
+        .filter(|&&rid| region_is_vital_for_chain(&all_regions[rid], &all_chains[target_cid]))
         .count();
     (true, eye_count)
+}
+
+fn has_two_vital_region_candidates(
+    board: &Board,
+    color: Color,
+    liberties: &HashSet<Point>,
+) -> bool {
+    if liberties.len() < 2 {
+        return false;
+    }
+    let mut seen = HashSet::new();
+    let mut pending = Vec::new();
+    let mut candidates = 0;
+    // A vital empty region consists entirely of liberties of this chain.
+    // A component of liberties that opens onto other empties cannot be vital.
+    for &start in liberties {
+        if !seen.insert(start) {
+            continue;
+        }
+        let mut enclosed = true;
+        pending.push(start);
+        while let Some(point) = pending.pop() {
+            for neighbor in point.neighbors() {
+                match board.cell(neighbor) {
+                    Some(None) if liberties.contains(&neighbor) => {
+                        if seen.insert(neighbor) {
+                            pending.push(neighbor);
+                        }
+                    }
+                    Some(None) => enclosed = false,
+                    Some(Some(stone)) if stone.color != color => enclosed = false,
+                    _ => {}
+                }
+            }
+        }
+        if enclosed {
+            candidates += 1;
+            if candidates == 2 {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn build_chain_id_by_point(chains: &[HashSet<Point>]) -> HashMap<Point, usize> {
@@ -1926,15 +1978,10 @@ fn is_enclosed_by_color(board: &Board, region: &HashSet<Point>, color: Color) ->
     true
 }
 
-fn region_adjacent_chain(region: &HashSet<Point>, chain: &HashSet<Point>) -> bool {
-    for &p in region {
-        for n in p.neighbors() {
-            if chain.contains(&n) {
-                return true;
-            }
-        }
-    }
-    false
+fn region_is_vital_for_chain(region: &HashSet<Point>, chain: &HashSet<Point>) -> bool {
+    region
+        .iter()
+        .all(|point| point.neighbors().into_iter().any(|neighbor| chain.contains(&neighbor)))
 }
 
 fn collect_empty_region(board: &Board, start: Point, seen: &mut HashSet<Point>) -> HashSet<Point> {
@@ -2185,6 +2232,7 @@ mod tests {
     fn edge_counts_as_wall_for_benson_enclosure() {
         let mut board = Board::new(5);
         for p in [
+            Point::new(1, 0),
             Point::new(0, 1),
             Point::new(1, 1),
             Point::new(2, 1),
@@ -2205,6 +2253,34 @@ mod tests {
         let a = analyze_target_life(&problem).unwrap();
         assert!(a.unconditional_alive);
         assert_eq!(a.status, LifeStatus::Alive);
+    }
+
+    #[test]
+    fn open_exterior_is_not_a_second_vital_region() {
+        let target = Point::new(1, 1);
+        let mut board = Board::new(3);
+        for (x, y) in [(0, 1), (1, 0), (1, 1)] {
+            board.set(Point::new(x, y), Some(b()));
+        }
+        let problem = Problem {
+            board,
+            to_play: Color::White,
+            target,
+            max_region_points: 9,
+        };
+        assert!(
+            !analyze_static_unconditional_life(&problem)
+                .unwrap()
+                .unconditional_alive
+        );
+
+        let mut board = problem.board;
+        // With Black passing, White can fill the outside liberties while
+        // keeping the opposite corner empty, then capture at the eye.
+        for (x, y) in [(2, 0), (2, 1), (0, 2), (1, 2), (0, 0)] {
+            rules::apply_play_without_ko(&mut board, Color::White, Point::new(x, y)).unwrap();
+        }
+        assert_eq!(board.cell(target), Some(None));
     }
 
     #[test]

@@ -101,7 +101,7 @@ inductive AdvanceResult (Board : Type) (pointCount : Nat) where
   | next (state : State Board pointCount)
 
 /-- The caller has checked that the current state can continue. -/
-private def Game.advanceContinuing [DecidableEq Board] (game : Game Board pointCount)
+def Game.advanceContinuing [DecidableEq Board] (game : Game Board pointCount)
     (state : State Board pointCount) (move : Move pointCount) :
     Option (AdvanceResult Board pointCount) := do
   let board ← game.boardAfter state.core move
@@ -127,12 +127,12 @@ structure TieBreak where
   koThreats : List Side
   deriving DecidableEq, Repr
 
-private def Side.defenderSign : Side → Int
+def Side.defenderSign : Side → Int
   | .attack => -1
   | .defense => 1
 
 /-- Compare the next consumption against zero when one list has ended. -/
-private def compareConsumption (score : Side → Int) : List Side → List Side → Ordering
+def compareConsumption (score : Side → Int) : List Side → List Side → Ordering
   | [], [] => .eq
   | [], right :: _ => Ord.compare 0 (score right)
   | left :: _, [] => Ord.compare (score left) 0
@@ -238,7 +238,7 @@ private def Game.passOpeningValue [DecidableEq Board] (game : Game Board pointCo
 private def neutralKo : Value := .ko Resources.zero ⟨[], []⟩
 
 /-- Give the attacker the first board move in a fresh search of the agreed board. -/
-private def Game.afterPassRevisit [DecidableEq Board] (game : Game Board pointCount)
+def Game.afterPassRevisit [DecidableEq Board] (game : Game Board pointCount)
     (initialResources : Resources) (board : Board) : Option Value := do
   let values ← (game.passOpenings board).mapM (game.passOpeningValue initialResources board)
   return if values.any (fun value => value.compare neutralKo == .lt) then .dead else .alive
@@ -391,11 +391,11 @@ private theorem length_koBanVectors (points : Nat) :
   | succ points prior =>
     simp [koBanVectors, prior, Nat.pow_succ, Nat.mul_two]
 
-private def Game.observations (game : Game Board pointCount) : List (Core Board pointCount) :=
+def Game.observations (game : Game Board pointCount) : List (Core Board pointCount) :=
   game.boards.flatMap fun board =>
     (koBanVectors pointCount).flatMap fun ban => [⟨board, .attack, ban⟩, ⟨board, .defense, ban⟩]
 
-private theorem Game.mem_observations (game : Game Board pointCount)
+theorem Game.mem_observations (game : Game Board pointCount)
     (c : Core Board pointCount) : c ∈ game.observations := by
   apply List.mem_flatMap.mpr
   refine ⟨c.board, game.covers c.board, List.mem_flatMap.mpr ?_⟩
@@ -562,7 +562,7 @@ private theorem Game.passOpeningValues_total [DecidableEq Board]
     mapM_option_total (game.passOpeningValue e board) (game.passOpenings board) childrenTotal
   exact ⟨values, evaluated⟩
 
-private theorem Game.afterPassRevisit_total [DecidableEq Board] (game : Game Board pointCount)
+theorem Game.afterPassRevisit_total [DecidableEq Board] (game : Game Board pointCount)
     (e : Resources) (board : Board) : ∃ value, game.afterPassRevisit e board = some value := by
   obtain ⟨values, evaluated⟩ := game.passOpeningValues_total e board
   simp [Game.afterPassRevisit, evaluated]
@@ -1021,7 +1021,7 @@ private theorem Game.passOpening_force_iff [DecidableEq Board] (game : Game Boar
         (by simpa [Game.passOpeningValue, step] using evaluated)
       simpa [Game.passOpeningCanForce, step] using result
 
-private theorem Game.afterPassRevisit_spec [DecidableEq Board] (game : Game Board pointCount)
+theorem Game.afterPassRevisit_spec [DecidableEq Board] (game : Game Board pointCount)
     (e : Resources) (board : Board) :
     (game.afterPassRevisit e board = some .dead ↔ game.CanForceAfterPasses e board) ∧
     (game.afterPassRevisit e board = some .alive ↔ ¬ game.CanForceAfterPasses e board) := by

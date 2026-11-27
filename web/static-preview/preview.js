@@ -1,6 +1,7 @@
-const defaults = [
+import { editorSetup } from './setup.js';
+
+let defaults = [
   { title: '一手で取る', url: './examples/one_move_capture.sgf' },
-  { title: '一手で二眼を作る', url: './examples/one_move_two_eyes.sgf' },
 ];
 const storageKey = 'golver.saved-sgf.v1';
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
@@ -19,12 +20,17 @@ const load = document.querySelector('#load');
 const save = document.querySelector('#save');
 const download = document.querySelector('#download');
 const result = document.querySelector('#result');
+const koClassification = document.querySelector('#ko-classification');
+const koValues = document.querySelector('#ko-values');
 const searchCount = document.querySelector('#search-count');
 const notice = document.querySelector('#notice');
 const tracePanel = document.querySelector('#trace');
 const traceReason = document.querySelector('#trace-reason');
 const tracePosition = document.querySelector('#trace-position');
 const traceMoves = document.querySelector('#trace-moves');
+const fixtureTable = document.querySelector('#fixture-table');
+const fixtureRows = document.querySelector('#fixture-rows');
+const fixtureStatus = document.querySelector('#fixture-status');
 const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
 
@@ -35,6 +41,7 @@ let busy = false;
 let requestId = 0;
 let viewedMove = 0;
 const numberFormat = new Intl.NumberFormat('ja-JP');
+const differenceFormat = new Intl.NumberFormat('ja-JP', { signDisplay: 'exceptZero' });
 
 function savedProblems() {
   try {
@@ -47,11 +54,83 @@ function savedProblems() {
 }
 
 function updateExamples(value) {
-  const options = defaults.map(({ title }, index) => new Option(title, String(index)));
+  const options = defaults.map((fixture, index) => new Option(
+    fixture.turn ? `${fixture.title}（${fixtureLabel(fixture)}）` : fixture.title, String(index),
+  ));
   for (const entry of savedProblems()) options.push(new Option(entry.title, entry.id));
   options.push(new Option('編集中の盤面', 'draft'), new Option('貼り付けた SGF', 'paste'));
   example.replaceChildren(...options);
   example.value = value;
+}
+
+function stoneColor(value) {
+  return value === 'B' ? '黒' : '白';
+}
+
+function fixtureLabel(fixture) {
+  return `${stoneColor(fixture.turn)}先・対象 ${stoneColor(fixture.target_color)} ${fixture.target}`;
+}
+
+function formatConsumption(steps) {
+  return steps.map(step => typeof step === 'string'
+    ? stoneColor(step)
+    : `（${step.repeat.map(stoneColor).join(' → ')}）∞`).join(' → ') || 'なし';
+}
+
+function koDetails(ko) {
+  const details = document.createElement('dl');
+  details.className = 'ko-details';
+  details.setAttribute('aria-label', 'コウの種別');
+  for (const [label, value] of [
+    ['パス差', differenceFormat.format(ko.pass_difference)],
+    ['コウ材差', differenceFormat.format(ko.ko_threat_difference)],
+    ['パス順', formatConsumption(ko.passes)],
+    ['コウ材順', formatConsumption(ko.ko_threats)],
+  ]) {
+    const pair = document.createElement('div');
+    const term = document.createElement('dt');
+    const description = document.createElement('dd');
+    term.textContent = label;
+    description.textContent = value;
+    pair.append(term, description);
+    details.append(pair);
+  }
+  return details;
+}
+
+function renderResult(status, ko) {
+  result.textContent = status ?? '';
+  koClassification.hidden = status !== 'Ko' || !ko;
+  koValues.replaceChildren(...(koClassification.hidden ? [] : [koDetails(ko)]));
+}
+
+function renderFixtureResults(fixtures) {
+  const appendText = (row, value) => { row.insertCell().textContent = value; };
+  fixtureRows.replaceChildren();
+  for (const [index, fixture] of fixtures.entries()) {
+    const row = fixtureRows.insertRow();
+    const name = document.createElement('button');
+    name.type = 'button';
+    name.className = 'fixture-link';
+    name.textContent = fixture.title;
+    name.addEventListener('click', async () => {
+      if (busy) return;
+      example.value = String(index);
+      await selectExample(example.value);
+      document.querySelector('#board-heading').scrollIntoView({ block: 'start' });
+    });
+    const meta = document.createElement('span');
+    meta.className = 'fixture-meta muted';
+    meta.textContent = fixtureLabel(fixture);
+    row.insertCell().append(name, meta);
+    const status = row.insertCell();
+    status.textContent = fixture.result === 'Unknown' ? '未確定' : fixture.result;
+    if (fixture.result === 'Ko' && fixture.ko) status.append(koDetails(fixture.ko));
+    appendText(row, numberFormat.format(fixture.search_work.evaluations));
+  }
+  const limit = numberFormat.format(fixtures[0].search_work.limit);
+  fixtureStatus.textContent = `このビルドでの計測値。上限 ${limit} 手。「未確定」は上限到達です。`;
+  fixtureTable.hidden = false;
 }
 
 function updateControls() {
@@ -80,7 +159,8 @@ function announce(message, error = false) {
 function requestPreview(input) {
   const id = ++requestId;
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => finish(new Error('計算に時間がかかっています')), 30000);
+    const timeoutMs = input.calculate ? 120_000 : 30_000;
+    const timeout = setTimeout(() => finish(new Error('計算に時間がかかっています')), timeoutMs);
     function finish(error, preview) {
       clearTimeout(timeout);
       worker.removeEventListener('message', onMessage);
@@ -105,7 +185,7 @@ function render(preview) {
   boardSize.value = String(preview.size);
   toPlay.value = preview.turn;
   viewedMove = 0;
-  result.textContent = preview.result ?? '';
+  renderResult(preview.result, preview.ko);
   renderSearchCount(preview.search_work, preview.result);
   renderBoard();
   renderTrace();
@@ -228,9 +308,12 @@ function renderTrace() {
   if (!trace) return;
   traceReason.textContent = trace.reason === 'board'
     ? (current.result === 'Dead' ? '対象の連を捕獲して確定' : '対象の連の無条件生が確定')
-    : trace.reason === 'passes' ? '双方のパス後に、攻め側の仕掛けを評価して確定'
+    : trace.reason === 'passes' ? '連続パス後に終局を選択。攻め側の仕掛けを評価して確定'
     : `${trace.first_seen_at === 0 ? '初期局面' : `${trace.first_seen_at}手目の局面`}と同じ探索状態に戻ったため確定`;
-  const labels = ['初期局面', ...trace.steps.map((step, i) => `${i + 1} ${moveLabel(step)}`)];
+  const labels = ['初期局面', ...trace.steps.map((step, i) => {
+    const interval = trace.infinite_passes?.includes(i) ? '（ここからの2パスが無限待ちを表す）' : '';
+    return `${i + 1} ${moveLabel(step)}${interval}`;
+  })];
   traceMoves.replaceChildren(...labels.map((label, index) => {
     const item = document.createElement('li');
     const button = document.createElement('button');
@@ -272,7 +355,7 @@ function clearTrace() {
     }
   }
   tracePanel.hidden = true;
-  result.textContent = '';
+  renderResult();
   renderSearchCount();
 }
 
@@ -284,9 +367,7 @@ function addMark(point, style) {
 }
 
 function requestBoard(calculate = false) {
-  const { size, board, target, turn } = current;
-  const move_points = points === null ? null : [...points].sort();
-  return requestPreview({ setup: JSON.stringify({ size, board, target, turn, move_points }), calculate });
+  return requestPreview({ setup: JSON.stringify(editorSetup(current, points)), calculate });
 }
 
 async function run(operation) {
@@ -305,7 +386,8 @@ function selectExample(value) {
     if (builtIn) {
       const response = await fetch(builtIn.url);
       if (!response.ok) throw new Error('例題を読み込めませんでした');
-      render(await requestPreview({ sgf: await response.text() }));
+      const preview = await requestPreview({ sgf: await response.text() });
+      render({ ...preview, result: builtIn.result, ko: builtIn.ko, search_work: builtIn.search_work });
       savedId = null;
       problemTitle.value = '';
       tool.value = 'moves';
@@ -354,9 +436,9 @@ load.addEventListener('click', () => run(async () => {
 }));
 solve.addEventListener('click', () => run(async () => {
   renderSearchCount();
-  result.textContent = '計算中…';
+  renderResult('計算中…');
   try { render(await requestBoard(true)); }
-  catch (error) { result.textContent = ''; throw error; }
+  catch (error) { renderResult(); throw error; }
 }));
 save.addEventListener('click', () => run(async () => {
   const preview = await requestBoard();
@@ -386,5 +468,14 @@ download.addEventListener('click', () => run(async () => {
 }));
 
 boardSize.replaceChildren(...Array.from({ length: 19 }, (_, i) => new Option(`${i + 1} 路`, String(i + 1))));
+try {
+  const response = await fetch('./examples/index.json');
+  if (!response.ok) throw new Error('探索結果を取得できませんでした');
+  const fixtures = await response.json();
+  renderFixtureResults(fixtures);
+  defaults = fixtures;
+} catch {
+  fixtureStatus.textContent = 'フィクスチャの探索結果を読み込めませんでした。';
+}
 updateExamples('0');
 selectExample('0');

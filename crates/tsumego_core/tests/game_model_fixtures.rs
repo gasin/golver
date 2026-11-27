@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 use tsumego_core::solver::game_model::{
-    solve_after, solve_with_trace, BoardResult, Game, Move, Position, Resources, Side, TieBreak,
-    Value,
+    solve_with_budget, solve_with_report_for_rule, solve_with_rule, BoardResult, Game, Move,
+    PassConsumption, PassRule, Position, Resources, Side, TieBreak, Value,
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
@@ -55,21 +55,52 @@ enum Status {
     Ko,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+enum ExpectedPass {
+    Once(FixtureSide),
+    Infinite { repeat: [FixtureSide; 2] },
+}
+
+impl From<ExpectedPass> for PassConsumption {
+    fn from(pass: ExpectedPass) -> Self {
+        match pass {
+            ExpectedPass::Once(side) => Self::Once(side.into()),
+            ExpectedPass::Infinite {
+                repeat: [first, second],
+            } => {
+                assert_ne!(first, second);
+                Self::Infinite(first.into())
+            }
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Expected {
     status: Status,
     entry_resources: FixtureResources,
-    passes: Vec<FixtureSide>,
+    passes: Vec<ExpectedPass>,
     ko_threats: Vec<FixtureSide>,
 }
 
-impl From<Expected> for Value {
-    fn from(expected: Expected) -> Self {
+impl From<&Expected> for Value {
+    fn from(expected: &Expected) -> Self {
         let entry_resources = expected.entry_resources.into();
         let tie_break = TieBreak {
-            passes: expected.passes.into_iter().map(Side::from).collect(),
-            ko_threats: expected.ko_threats.into_iter().map(Side::from).collect(),
+            passes: expected
+                .passes
+                .iter()
+                .copied()
+                .map(PassConsumption::from)
+                .collect(),
+            ko_threats: expected
+                .ko_threats
+                .iter()
+                .copied()
+                .map(Side::from)
+                .collect(),
         };
         let value = match expected.status {
             Status::Ko => {
@@ -84,6 +115,22 @@ impl From<Expected> for Value {
         assert_eq!(entry_resources, Resources::default());
         assert_eq!(tie_break, TieBreak::default());
         value
+    }
+}
+
+// Infinite pass streams can compare equal even when their recorded spans
+// differ. The fixtures specify the representation returned to callers.
+fn assert_fixture_value(actual: &Value, expected: Value, context: &str) {
+    assert_eq!(actual, &expected, "{context}");
+    if let (
+        Value::Ko { tie_break: got, .. },
+        Value::Ko {
+            tie_break: want, ..
+        },
+    ) = (actual, expected)
+    {
+        assert_eq!(got.passes, want.passes, "{context}");
+        assert_eq!(got.ko_threats, want.ko_threats, "{context}");
     }
 }
 
@@ -106,7 +153,9 @@ impl From<FixtureBoardResult> for BoardResult {
 #[derive(Deserialize)]
 struct Check {
     path: Vec<Option<usize>>,
-    expected: Expected,
+    expected: Option<Expected>,
+    #[serde(rename = "infiniteExpected")]
+    infinite_expected: Option<Expected>,
 }
 
 #[derive(Deserialize)]
@@ -168,6 +217,39 @@ impl Game for FixtureGame {
 }
 
 #[test]
+fn trace_stops_after_proving_a_one_move_capture() {
+    let game = FixtureGame {
+        point_count: 1,
+        placements: HashMap::from([((0, FixtureSide::Attack, 0), 1)]),
+        terminals: HashMap::from([(1, BoardResult::Dead)]),
+    };
+    let root = Position::initial(0, Side::Attack, 1);
+    let report =
+        solve_with_report_for_rule(&game, &root, Resources::default(), 1, PassRule::Infinite);
+    let line = report.result.unwrap();
+    assert_eq!(line.value, Value::Dead);
+    assert_eq!(line.moves, [Move::Play(0)]);
+    assert_eq!(report.stats.total_moves(), 1);
+}
+
+#[test]
+fn search_tries_a_continuing_board_move_before_the_initial_pass() {
+    let game = FixtureGame {
+        point_count: 1,
+        placements: HashMap::from([
+            ((0, FixtureSide::Attack, 0), 1),
+            ((1, FixtureSide::Attack, 0), 2),
+        ]),
+        terminals: HashMap::from([(2, BoardResult::Dead)]),
+    };
+    let root = Position::initial(0, Side::Attack, 1);
+    assert_eq!(
+        solve_with_budget(&game, &root, Resources::default(), 3),
+        Ok(Value::Dead)
+    );
+}
+
+#[test]
 fn matches_lean_game_model_fixtures() {
     let fixtures: Vec<Fixture> =
         serde_json::from_str(include_str!("../../../fixtures/game_model/cases.json")).unwrap();
@@ -201,32 +283,102 @@ fn matches_lean_game_model_fixtures() {
             for point in root.ko_bans {
                 position.ko_bans[point] = true;
             }
-            let line =
-                solve_with_trace(&game, &position, root.initial_resources.into(), usize::MAX)
-                    .unwrap_or_else(|error| panic!("{} / {}: {error}", fixture.name, root.name));
-            let replay = solve_after(
-                &game,
-                &position,
-                root.initial_resources.into(),
-                &Vec::from(line.moves),
-            )
-            .unwrap();
-            assert_eq!(line.value, replay, "{} / {}", fixture.name, root.name);
-            assert!(root.checks.iter().any(|check| check.path.is_empty()));
-            for check in root.checks {
-                let path: Vec<_> = check
-                    .path
-                    .into_iter()
-                    .map(|point| point.map_or(Move::Pass, Move::Play))
+            let check_trace = |rule| {
+                let line = solve_with_report_for_rule(
+                    &game,
+                    &position,
+                    root.initial_resources.into(),
+                    usize::MAX,
+                    rule,
+                )
+                .result
+                .unwrap_or_else(|error| panic!("{} / {}: {error}", fixture.name, root.name));
+                let replay = solve_with_rule(
+                    &game,
+                    &position,
+                    root.initial_resources.into(),
+                    &Vec::from(line.moves.clone()),
+                    None,
+                    rule,
+                )
+                .unwrap();
+                assert_eq!(line.value, replay, "{} / {}", fixture.name, root.name);
+                if let Value::Ko { tie_break, .. } = &line.value {
+                    let intervals = tie_break
+                        .passes
+                        .iter()
+                        .filter(|pass| matches!(pass, PassConsumption::Infinite(_)))
+                        .count();
+                    assert_eq!(intervals, line.infinite_passes.len());
+                    for &index in &line.infinite_passes {
+                        assert_eq!(line.moves[index], Move::Pass);
+                        assert_eq!(line.moves[index + 1], Move::Pass);
+                    }
+                }
+                line
+            };
+            assert!(!root.checks.is_empty(), "{}", root.name);
+            for check in &root.checks {
+                assert!(
+                    check.expected.is_some() || check.infinite_expected.is_some(),
+                    "{} / {:?}: missing rule expectation",
+                    root.name,
+                    check.path
+                );
+            }
+            for rule in [PassRule::FirstRevisit, PassRule::Infinite] {
+                let checks: Vec<_> = root
+                    .checks
+                    .iter()
+                    .filter_map(|check| {
+                        let expected = match rule {
+                            PassRule::FirstRevisit => check.expected.as_ref(),
+                            PassRule::Infinite => check.infinite_expected.as_ref(),
+                            PassRule::AttackDuty => {
+                                unreachable!("this fixture covers the legacy rules")
+                            }
+                        }?;
+                        Some((check.path.as_slice(), expected))
+                    })
                     .collect();
-                let context = format!("{} / {} / {path:?}", fixture.name, root.name);
-                let actual = if path.is_empty() {
-                    Ok(line.value.clone())
-                } else {
-                    solve_after(&game, &position, root.initial_resources.into(), &path)
-                };
-                let actual = actual.unwrap_or_else(|error| panic!("{context}: {error}"));
-                assert_eq!(actual, Value::from(check.expected), "{context}");
+                if checks.is_empty() {
+                    continue;
+                }
+                let context = format!("{} / {} / {rule:?}", fixture.name, root.name);
+                let has_path = |path: &[Option<usize>]| checks.iter().any(|(p, _)| *p == path);
+                assert!(has_path(&[]), "{context}: missing root check");
+                if game.terminal(&position.board).is_none() {
+                    assert!(has_path(&[None]), "{context}: missing initial pass");
+                    for point in 0..game.point_count() {
+                        if game.place(&position.board, position.turn, point).is_some() {
+                            assert!(
+                                has_path(&[Some(point)]),
+                                "{context}: missing initial play {point}"
+                            );
+                        }
+                    }
+                }
+                let line = check_trace(rule);
+                for (path, expected) in checks {
+                    let moves: Vec<_> = path
+                        .iter()
+                        .map(|p| p.map_or(Move::Pass, Move::Play))
+                        .collect();
+                    let context = format!("{context} / {moves:?}");
+                    let value = solve_with_rule(
+                        &game,
+                        &position,
+                        root.initial_resources.into(),
+                        &moves,
+                        None,
+                        rule,
+                    )
+                    .unwrap_or_else(|error| panic!("{context}: {error}"));
+                    assert_fixture_value(&value, Value::from(expected), &context);
+                    if moves.is_empty() {
+                        assert_fixture_value(&line.value, Value::from(expected), &context);
+                    }
+                }
             }
         }
     }

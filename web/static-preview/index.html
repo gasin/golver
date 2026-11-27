@@ -16,6 +16,7 @@
       <div class="actions">
         <select id="example"></select>
         <button type="button" id="new-problem">新規作成</button>
+        <a href="#fixture-results">探索結果一覧</a>
       </div>
     </header>
 
@@ -44,6 +45,10 @@
         <div class="actions">
           <button type="button" id="solve" class="primary" disabled>死活を計算</button>
           <output id="result" aria-live="polite"></output>
+        </div>
+        <div id="ko-classification" aria-live="polite" hidden>
+          <div id="ko-values"></div>
+          <p class="muted ko-note">差は周期入り時点で、正は生存側に有利。∞ は交互パスの無限区間です。</p>
         </div>
         <p id="search-count" class="muted" aria-live="polite" hidden></p>
         <section id="trace" class="trace" aria-labelledby="trace-heading" hidden>
@@ -74,6 +79,15 @@
         </div>
       </section>
     </div>
+
+    <section id="fixture-results" class="panel fixture-results" aria-labelledby="fixture-heading">
+      <h2 id="fixture-heading">フィクスチャの探索結果</h2>
+      <p id="fixture-status" class="muted" role="status">探索結果を読み込み中…</p>
+      <table id="fixture-table" hidden>
+        <thead><tr><th scope="col">局面</th><th scope="col">判定</th><th scope="col">評価した手数</th></tr></thead>
+        <tbody id="fixture-rows"></tbody>
+      </table>
+    </section>
   </main>
 </body>
 </html>

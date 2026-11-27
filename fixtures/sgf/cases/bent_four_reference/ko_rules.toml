@@ -1,0 +1,8 @@
+[scenarios.black_first]
+first_pass_revisit = { status = "Dead" }
+infinite_pass = { status = "Dead" }
+
+[scenarios.white_first]
+to_play = "W"
+first_pass_revisit = { status = "Dead" }
+infinite_pass = { status = "Dead" }
