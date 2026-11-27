@@ -1,0 +1,2 @@
+#!/bin/sh
+exec python3 scripts/gotools_private.py --check-push

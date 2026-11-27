@@ -1,0 +1,7 @@
+max_region_points = 361
+note = "白 bc が黒 ac をコウに取る。黒の最初のパスでコウ禁が解け、次の白・黒パス対が無限反復を表す。"
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "Dead"

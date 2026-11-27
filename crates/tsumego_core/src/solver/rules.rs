@@ -87,7 +87,7 @@ fn can_play_ignoring_ko(board: &Board, to_play: Color, p: Point) -> bool {
     !collect_liberties(&b, &chain).is_empty()
 }
 
-fn collect_chain(board: &Board, start: Point, color: Color) -> HashSet<Point> {
+pub(super) fn collect_chain(board: &Board, start: Point, color: Color) -> HashSet<Point> {
     let mut chain = HashSet::new();
     let mut q = VecDeque::new();
     chain.insert(start);
@@ -106,7 +106,7 @@ fn collect_chain(board: &Board, start: Point, color: Color) -> HashSet<Point> {
     chain
 }
 
-fn collect_liberties(board: &Board, chain: &HashSet<Point>) -> HashSet<Point> {
+pub(super) fn collect_liberties(board: &Board, chain: &HashSet<Point>) -> HashSet<Point> {
     let mut libs = HashSet::new();
     for &p in chain {
         for n in p.neighbors() {
@@ -137,6 +137,19 @@ pub fn apply_play(
     p: Point,
     _ko_ban: Option<Point>,
 ) -> Option<(PlayDelta, Option<Point>)> {
+    let delta = apply_play_without_ko(board, to_play, p)?;
+    let next_ko_ban = match delta.captures.as_slice() {
+        [(cp, _)] if can_play_ignoring_ko(board, to_play.opponent(), *cp) => Some(*cp),
+        _ => None,
+    };
+    Some((delta, next_ko_ban))
+}
+
+pub(super) fn apply_play_without_ko(
+    board: &mut Board,
+    to_play: Color,
+    p: Point,
+) -> Option<PlayDelta> {
     if !board.in_bounds(p) || board.cell(p) != Some(None) {
         return None;
     }
@@ -158,18 +171,11 @@ pub fn apply_play(
         );
         return None;
     }
-    let next_ko_ban = match captures.as_slice() {
-        [(cp, _)] if can_play_ignoring_ko(board, to_play.opponent(), *cp) => Some(*cp),
-        _ => None,
-    };
-    Some((
-        PlayDelta {
-            at: p,
-            placed,
-            captures,
-        },
-        next_ko_ban,
-    ))
+    Some(PlayDelta {
+        at: p,
+        placed,
+        captures,
+    })
 }
 
 /// [`apply_play`] の逆操作。

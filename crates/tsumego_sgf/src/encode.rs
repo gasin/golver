@@ -4,6 +4,11 @@ use tsumego_core::{Color, Point, Problem};
 
 /// Serialize a loaded problem to a single-line root SGF.
 pub fn problem_to_sgf(problem: &Problem) -> String {
+    problem_with_move_points_to_sgf(problem, None)
+}
+
+/// Serialize the setup and, when supplied, the explicit XQ move domain.
+pub fn problem_with_move_points_to_sgf(problem: &Problem, move_points: Option<&[Point]>) -> String {
     let sz = problem.board.size;
     let mut black: Vec<Point> = Vec::new();
     let mut white: Vec<Point> = Vec::new();
@@ -58,6 +63,17 @@ pub fn problem_to_sgf(problem: &Problem) -> String {
         for p in &ma {
             out.push('[');
             out.push_str(&p.to_sgf());
+            out.push(']');
+        }
+    }
+    if let Some(points) = move_points {
+        out.push_str("XQ");
+        if points.is_empty() {
+            out.push_str("[]");
+        }
+        for point in points {
+            out.push('[');
+            out.push_str(&point.to_sgf());
             out.push(']');
         }
     }

@@ -1,0 +1,4 @@
+[scenarios.exchange_with_two_passes]
+after = ["aa", "ba", "pass", "cb", "bb", "pass"]
+first_pass_revisit = { status = "Ko", pass_difference = 0, ko_threat_difference = 0, passes = ["B", "W"], ko_threats = ["W", "B"] }
+infinite_pass = { status = "Ko", pass_difference = 0, ko_threat_difference = 0, passes = ["B", "W"], ko_threats = ["W", "B"] }

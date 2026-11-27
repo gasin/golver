@@ -15,6 +15,7 @@ pub struct RootNode {
     pub player: Option<Color>,
     pub target: Vec<Point>,
     pub fixed: HashSet<Point>,
+    pub move_points: Option<Vec<Point>>,
 }
 
 /// Parse "(; ... )" and extract root node properties.
@@ -34,6 +35,7 @@ pub fn parse_sgf(s: &str) -> Result<RootNode, LoadProblemError> {
         player: None,
         target: Vec::new(),
         fixed: HashSet::new(),
+        move_points: None,
     };
     parse_node(&mut it, &mut root)?;
     Ok(root)
@@ -174,6 +176,15 @@ fn apply_property(
                 for pt in parse_point_list(v, root.size)? {
                     root.fixed.insert(pt);
                 }
+            }
+        }
+        "XQ" => {
+            let points = root.move_points.get_or_insert_with(Vec::new);
+            for value in values {
+                if !value.trim().bytes().all(|ch| (b'a'..=b's').contains(&ch)) {
+                    return Err(SgfError::Parse("invalid XQ move point".into()).into());
+                }
+                points.extend(parse_point_list(value, root.size)?);
             }
         }
         _ => {}

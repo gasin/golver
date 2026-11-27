@@ -1,0 +1,51 @@
+name: Solver checks
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  rust-and-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: rustup toolchain install
+      - run: cargo test --workspace --release --locked
+      - name: Check private-data exclusions and benchmark tools
+        run: |
+          python3 scripts/gotools_private.py --check-index
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Measure fixtures and benchmark positions
+        run: |
+          snapshot="$RUNNER_TEMP/search-benchmark.tsv"
+          cargo bench --locked -p tsumego_integration --bench sgf_search -- \
+            --compare-data --include-benchmarks --runs 1 > "$snapshot"
+          python3 scripts/compare-search.py --check "$snapshot"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: search-benchmark-${{ github.sha }}
+          path: ${{ runner.temp }}/search-benchmark.tsv
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --version 0.2.108 --locked
+      - name: Check preview fixtures and compare native and Wasm traces
+        run: bash web/build-static-preview.sh "$RUNNER_TEMP/search-benchmark.tsv"
+  lean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Elan
+        run: |
+          curl --fail --silent --show-error --location https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh --output "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: elan toolchain install "$(cat lean-toolchain)"
+      - name: Check Lean model and fixtures
+        if: github.event_name != 'workflow_dispatch'
+        run: bash scripts/check-lean.sh
+      - name: Check all Lean fixtures including slow cases
+        if: github.event_name == 'workflow_dispatch'
+        run: bash scripts/check-lean.sh --slow

@@ -5,23 +5,22 @@ import {
   fetchCaseDraft,
   fetchCases,
   fetchExpectOptions,
+  importSgf,
   previewDraft,
   saveFixtureCase,
 } from "./api";
 
-type Tool = "black" | "white" | "erase" | "target" | "toggle_fixed";
+type Tool = "black" | "white" | "erase" | "target" | "toggle_fixed" | "move_point";
 
 function defaultDraft(): ProblemDraft {
   return {
-    size: 5,
-    black: [[2, 2]],
-    white: [
-      [1, 2],
-      [2, 1],
-    ],
-    fixed: [[1, 2]],
+    size: 3,
+    black: [[1, 0]],
+    white: [[0, 0]],
+    fixed: [],
     to_play: "B",
-    target: [2, 2],
+    target: [0, 0],
+    move_points: [[0, 1]],
     max_region_points: 400,
     expect_load: "ok",
     expect_validate: "ok",
@@ -49,6 +48,12 @@ function applyTool(
 ): ProblemDraft {
   const remove = (arr: [number, number][], px: number, py: number) =>
     arr.filter(([a, b]) => !(a === px && b === py));
+
+  if (tool === "move_point") {
+    const current = d.move_points ?? [];
+    const remaining = remove(current, x, y);
+    return { ...d, move_points: remaining.length === current.length ? [...current, [x, y]] : remaining };
+  }
 
   let black = d.black;
   let white = d.white;
@@ -109,6 +114,8 @@ export function FixtureEditor() {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [loadSlug, setLoadSlug] = useState("");
   const [opts, setOpts] = useState<ExpectOptionsResponse | null>(null);
+  const [sgfInput, setSgfInput] = useState("");
+  const [sgfError, setSgfError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchExpectOptions()
@@ -153,9 +160,25 @@ export function FixtureEditor() {
         white,
         fixed,
         target,
+        move_points: d.move_points?.filter(inb),
       };
     });
     setPreview(null);
+  };
+
+  const loadSgf = async () => {
+    setSgfError(null);
+    try {
+      const imported = await importSgf(sgfInput, draft.max_region_points);
+      setDraft(imported);
+      setSlug("");
+      setPreview(null);
+      setPreviewErr(null);
+      setSaveMsg(null);
+      setTool("move_point");
+    } catch (e) {
+      setSgfError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const loadCase = async () => {
@@ -229,6 +252,7 @@ export function FixtureEditor() {
                 ["erase", "消す"],
                 ["target", "TR"],
                 ["toggle_fixed", "MA固定"],
+                ["move_point", "着手点 (XQ)"],
               ] as const
             ).map(([t, label]) => (
               <button
@@ -266,66 +290,87 @@ export function FixtureEditor() {
               <option value="W">W</option>
             </select>
           </label>
-          <div
-            className="go-board"
-            style={
-              {
-                "--gb-n": sz,
-                "--gb-step": "34px",
-                "--gb-pad": "22px",
-              } as CSSProperties
-            }
-          >
-            <div className="go-board__grid" aria-hidden />
-            <div className="go-board__points">
-              {Array.from({ length: sz * sz }, (_, i) => {
-                const x = i % sz;
-                const y = Math.floor(i / sz);
-                const b = draft.black.some(([bx, by]) => bx === x && by === y);
-                const w = draft.white.some(([wx, wy]) => wx === x && wy === y);
-                const f = isFixed(draft, x, y);
-                const tr = draft.target[0] === x && draft.target[1] === y;
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    className={
-                      "go-intersection" + (tr ? " go-intersection--target" : "")
-                    }
-                    style={
-                      {
-                        "--gx": x,
-                        "--gy": y,
-                      } as CSSProperties
-                    }
-                    title={`${x},${y}`}
-                    onClick={() => onCell(x, y)}
-                  >
-                    {b ? (
-                      <span
-                        className={
-                          "go-stone go-stone--black" +
-                          (f ? " go-stone--fixed" : "")
-                        }
-                      />
-                    ) : null}
-                    {w ? (
-                      <span
-                        className={
-                          "go-stone go-stone--white" +
-                          (f ? " go-stone--fixed" : "")
-                        }
-                      />
-                    ) : null}
-                    {tr ? <span className="go-target-mark" aria-hidden /> : null}
-                  </button>
-                );
-              })}
+          <p className="muted small">
+            {draft.move_points ? `着手点 ${draft.move_points.length} 箇所` : "着手点未指定（旧ソルバ）"}
+          </p>
+          <div className="go-board-scroll" role="region" aria-label="碁盤" tabIndex={0}>
+            <div
+              className="go-board"
+              style={
+                {
+                  "--gb-n": sz,
+                  "--gb-step": "34px",
+                  "--gb-pad": "22px",
+                } as CSSProperties
+              }
+            >
+              <div className="go-board__grid" aria-hidden />
+              <div className="go-board__points">
+                {Array.from({ length: sz * sz }, (_, i) => {
+                  const x = i % sz;
+                  const y = Math.floor(i / sz);
+                  const b = draft.black.some(([bx, by]) => bx === x && by === y);
+                  const w = draft.white.some(([wx, wy]) => wx === x && wy === y);
+                  const f = isFixed(draft, x, y);
+                  const tr = draft.target[0] === x && draft.target[1] === y;
+                  const inDomain = draft.move_points?.some(([px, py]) => px === x && py === y) ?? false;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      className={
+                        "go-intersection" + (tr ? " go-intersection--target" : "")
+                      }
+                      style={
+                        {
+                          "--gx": x,
+                          "--gy": y,
+                        } as CSSProperties
+                      }
+                      title={`${x},${y}`}
+                      aria-label={`${String.fromCharCode(97 + x, 97 + y)}${inDomain ? " 着手点" : ""}`}
+                      aria-pressed={tool === "move_point" ? inDomain : undefined}
+                      onClick={() => onCell(x, y)}
+                    >
+                      {b ? (
+                        <span
+                          className={
+                            "go-stone go-stone--black" +
+                            (f ? " go-stone--fixed" : "")
+                          }
+                        />
+                      ) : null}
+                      {w ? (
+                        <span
+                          className={
+                            "go-stone go-stone--white" +
+                            (f ? " go-stone--fixed" : "")
+                          }
+                        />
+                      ) : null}
+                      {tr ? <span className="go-target-mark" aria-hidden /> : null}
+                      {inDomain ? <span className="go-move-point-mark" aria-hidden /> : null}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
 
         <div className="editor-panel">
+          <label htmlFor="import-sgf">SGF を貼り付け</label>
+          <textarea
+            id="import-sgf"
+            className="sgf-ta"
+            value={sgfInput}
+            onChange={(e) => setSgfInput(e.target.value)}
+            rows={3}
+          />
+          <button type="button" onClick={loadSgf} disabled={!sgfInput.trim()}>
+            SGF から読み込み
+          </button>
+          {sgfError && <p className="ng">{sgfError}</p>}
           <h4>生成 SGF（プレビュー）</h4>
           <button type="button" onClick={runPreview}>
             サーバでプレビュー

@@ -1,0 +1,7 @@
+max_region_points = 361
+note = "本コウ。着手範囲を取り返しと解消に関わる9点に設定。"
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "-"

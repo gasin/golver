@@ -20,8 +20,26 @@ body {
 }
 
 .right {
+  min-width: 0;
   overflow: auto;
   padding: 12px;
+}
+
+@media (max-width: 700px) {
+  .wrap {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .left {
+    max-height: 36vh;
+    border-right: 0;
+    border-bottom: 1px solid #ddd;
+  }
+
+  .case {
+    overflow-wrap: anywhere;
+  }
 }
 
 .case {
@@ -102,11 +120,12 @@ body {
 
 @media (max-width: 1000px) {
   .editor-grid-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .editor-panel {
+  min-width: 0;
   border: 1px solid #e5e5e5;
   border-radius: 8px;
   padding: 12px;
@@ -135,6 +154,11 @@ button.tool {
 button.tool.active {
   border-color: #0969da;
   background: #f0f7ff;
+}
+
+.go-board-scroll {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 /* 碁盤: 線の交点に石（座標は従来どおり左上が (0,0)） */
@@ -285,6 +309,15 @@ button.tool.active {
   height: calc(var(--gb-step) * 0.5);
   border-style: dashed;
   opacity: 0.9;
+}
+
+.go-move-point-mark {
+  position: absolute;
+  inset: 1px;
+  border: 2px dashed #185545;
+  box-shadow: 0 0 0 1px #fff;
+  border-radius: 4px;
+  pointer-events: none;
 }
 
 .row.flex.gap {

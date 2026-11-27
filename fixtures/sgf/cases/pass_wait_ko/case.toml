@@ -1,0 +1,7 @@
+max_region_points = 361
+note = "無限パス案を検討した5路盤。7手目の白aaの後に黒が仕掛けを待てる。"
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "-"
