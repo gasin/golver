@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::move_order::order_moves;
+use super::move_order::{order_moves, ContinuingOrder};
 use super::{
     Advance, BoardResult, Comparison, Game, HistoryEntry, Mode, Move, Position, PositionStatus,
     ProofKey, Resources, Search, SearchLine, SolveError, Strategy, TraceEnd, Value,
@@ -164,10 +164,9 @@ impl<G: Game> ExtremeTrace<'_, '_, G> {
         });
         let moves = order_moves(
             search.game,
-            position.turn,
+            position,
             search.plays(position).chain(pass),
-            Mode::Normal,
-            &search.strategy,
+            ContinuingOrder::Heuristic,
             hint,
         );
         let restore = match status {

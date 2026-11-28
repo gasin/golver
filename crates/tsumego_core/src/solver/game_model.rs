@@ -8,7 +8,7 @@ mod repetition;
 
 use std::cell::{Cell, RefCell};
 
-use move_order::order_moves;
+use move_order::{order_moves, ContinuingOrder};
 use proof_cache::{encode_bound_path, GrowthKey, ProofCache, ProofKey, ValueBounds};
 pub use repetition::PassRule;
 use repetition::{classify_revisit, PassSpan, PositionStatus};
@@ -164,6 +164,20 @@ pub trait Game {
 
     /// Identifies positions for move ordering. A key never certifies a search result.
     fn move_order_key(&self, _board: &Self::Board) -> Option<u64> {
+        None
+    }
+
+    /// The minimum number of continuing candidates, when a ranker is enabled.
+    fn min_ranked_candidates(&self) -> Option<usize> {
+        None
+    }
+
+    /// Optional scores indexed by play point. Higher scores are tried first.
+    fn continuing_scores(
+        &self,
+        _position: &Position<Self::Board>,
+        _points: &[usize],
+    ) -> Option<Vec<f32>> {
         None
     }
 }
@@ -568,6 +582,16 @@ enum Strategy {
     Refine,
 }
 
+impl Strategy {
+    fn continuing_order(&self, mode: Mode<'_>) -> ContinuingOrder {
+        match (mode, self) {
+            (Mode::PassAdjudication, Self::Direct) => ContinuingOrder::InputOrder,
+            (Mode::Normal, Self::Compare(_)) => ContinuingOrder::Comparison,
+            _ => ContinuingOrder::Heuristic,
+        }
+    }
+}
+
 struct ValueOrigin {
     resources: Resources,
     consumption: TieBreak,
@@ -825,10 +849,9 @@ impl<G: Game> Search<'_, G> {
         let mode = Mode::PassAdjudication;
         for (played, board) in order_moves(
             self.game,
-            start.turn,
+            &start,
             self.plays(&start),
-            mode,
-            &self.strategy,
+            self.strategy.continuing_order(mode),
             None,
         ) {
             let value = self.child_value(
@@ -1164,10 +1187,9 @@ impl<G: Game> Search<'_, G> {
         let mut ordered = (optimized_normal || adjudicating).then(|| {
             order_moves(
                 self.game,
-                position.turn,
+                position,
                 moves.by_ref(),
-                mode,
-                strategy,
+                strategy.continuing_order(mode),
                 preferred,
             )
         });

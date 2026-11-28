@@ -2,7 +2,14 @@
 
 use std::cmp::Reverse;
 
-use super::{BoardResult, Game, Mode, Move, Side, Strategy};
+use super::{BoardResult, Game, Move, Position, Side};
+
+#[derive(Clone, Copy)]
+pub(super) enum ContinuingOrder {
+    InputOrder,
+    Heuristic,
+    Comparison,
+}
 
 /// Earlier variants are tried first. A favorable board terminal must precede
 /// every other move because the search may stop after a one-move win.
@@ -31,47 +38,92 @@ struct ContinuingPriority {
 /// though it comes first when comparing equal principal variations.
 pub(super) fn order_moves<G: Game>(
     game: &G,
-    turn: Side,
+    position: &Position<G::Board>,
     moves: impl Iterator<Item = (Move, G::Board)>,
-    mode: Mode,
-    strategy: &Strategy,
+    continuing_order: ContinuingOrder,
     preferred: Option<Move>,
 ) -> std::vec::IntoIter<(Move, G::Board)> {
+    let turn = position.turn;
     let favorable = match turn {
         Side::Attack => BoardResult::Dead,
         Side::Defense => BoardResult::Alive,
     };
     let next_turn = turn.opponent();
+    let rank_min = if matches!(continuing_order, ContinuingOrder::Comparison) {
+        game.min_ranked_candidates()
+    } else {
+        None
+    };
     let mut moves: Vec<_> = moves.collect();
+    let mut leading = 0;
+    let mut continuing = 0;
     moves.sort_by_cached_key(|(played, board)| {
-        if *played == Move::Pass {
-            return Priority::Pass;
-        }
-        match game.terminal(board) {
-            Some(result) if result == favorable => Priority::FavorableTerminal,
-            Some(_) => Priority::UnfavorableTerminal,
-            None => {
-                if let Some(distance) =
-                    game.cached_terminal_proof_distance(board, next_turn, favorable)
-                {
-                    return Priority::TerminalProof(distance);
+        let priority = if *played == Move::Pass {
+            Priority::Pass
+        } else {
+            match game.terminal(board) {
+                Some(result) if result == favorable => Priority::FavorableTerminal,
+                Some(_) => Priority::UnfavorableTerminal,
+                None => {
+                    if let Some(distance) =
+                        game.cached_terminal_proof_distance(board, next_turn, favorable)
+                    {
+                        Priority::TerminalProof(distance)
+                    } else if Some(*played) == preferred {
+                        Priority::Hint
+                    } else {
+                        Priority::Continuing(match continuing_order {
+                            ContinuingOrder::InputOrder => ContinuingPriority::default(),
+                            ContinuingOrder::Heuristic | ContinuingOrder::Comparison => {
+                                ContinuingPriority {
+                                    eyes: -i32::from(game.move_order_eyes(board))
+                                        * turn.defender_sign() as i32,
+                                    missing_replies: game.remaining_replies(board, next_turn),
+                                    board_score: game.move_order_score(board, turn),
+                                    permanent_stones: Reverse(game.permanent_stone_measure(board)),
+                                }
+                            }
+                        })
+                    }
                 }
-                if Some(*played) == preferred {
-                    return Priority::Hint;
+            }
+        };
+        if rank_min.is_some() {
+            match priority {
+                Priority::FavorableTerminal | Priority::TerminalProof(_) | Priority::Hint => {
+                    leading += 1;
                 }
-                if matches!((mode, strategy), (Mode::PassAdjudication, Strategy::Direct)) {
-                    return Priority::Continuing(ContinuingPriority::default());
-                }
-                Priority::Continuing(ContinuingPriority {
-                    eyes: -i32::from(game.move_order_eyes(board)) * turn.defender_sign() as i32,
-                    missing_replies: game.remaining_replies(board, next_turn),
-                    board_score: game.move_order_score(board, turn),
-                    permanent_stones: Reverse(game.permanent_stone_measure(board)),
-                })
+                Priority::Continuing(_) => continuing += 1,
+                Priority::UnfavorableTerminal | Priority::Pass => {}
             }
         }
+        priority
     });
+    if rank_min.is_some_and(|minimum| continuing >= minimum.max(2)) {
+        let candidates = &mut moves[leading..leading + continuing];
+        let points: Vec<_> = candidates
+            .iter()
+            .map(|(played, _)| play_point(*played))
+            .collect();
+        if let Some(scores) = game.continuing_scores(position, &points) {
+            if points
+                .iter()
+                .all(|&point| scores.get(point).is_some_and(|score| score.is_finite()))
+            {
+                candidates.sort_by(|(left, _), (right, _)| {
+                    scores[play_point(*right)].total_cmp(&scores[play_point(*left)])
+                });
+            }
+        }
+    }
     moves.into_iter()
+}
+
+fn play_point(played: Move) -> usize {
+    match played {
+        Move::Play(point) => point,
+        Move::Pass => unreachable!("a pass belongs to its own priority"),
+    }
 }
 
 #[cfg(test)]
@@ -80,7 +132,7 @@ mod tests {
 
     #[test]
     fn terminal_and_proof_tiers_precede_hints_and_preserve_ties() {
-        struct RankedGame;
+        struct RankedGame(usize);
 
         impl Game for RankedGame {
             type Board = (Option<BoardResult>, Option<usize>);
@@ -109,6 +161,21 @@ mod tests {
                     None
                 }
             }
+
+            fn min_ranked_candidates(&self) -> Option<usize> {
+                Some(self.0)
+            }
+
+            fn continuing_scores(
+                &self,
+                _: &Position<Self::Board>,
+                points: &[usize],
+            ) -> Option<Vec<f32>> {
+                assert_eq!(points, &[0, 6]);
+                let mut scores = vec![0.0; self.point_count()];
+                scores[6] = 1.0;
+                Some(scores)
+            }
         }
 
         use BoardResult::{Alive, Dead};
@@ -125,13 +192,12 @@ mod tests {
             (Play(1), (Some(Alive), None)),
             (Play(6), (None, None)),
         ];
-        let order = |hint| {
+        let order = |hint, policy, minimum| {
             order_moves(
-                &RankedGame,
-                Side::Defense,
+                &RankedGame(minimum),
+                &Position::initial((None, None), Side::Defense, 12),
                 moves.into_iter(),
-                Mode::Normal,
-                &Strategy::Direct,
+                policy,
                 Some(hint),
             )
             .map(|(played, _)| played)
@@ -149,9 +215,13 @@ mod tests {
             Play(5),
             Pass,
         ];
-        assert_eq!(order(Play(7)), expected);
-        assert_eq!(order(Play(2)), expected);
-        assert_eq!(order(Play(5)), expected);
+        assert_eq!(order(Play(7), ContinuingOrder::Heuristic, 2), expected);
+        assert_eq!(order(Play(2), ContinuingOrder::Heuristic, 2), expected);
+        assert_eq!(order(Play(5), ContinuingOrder::Heuristic, 2), expected);
+        assert_eq!(order(Play(7), ContinuingOrder::Comparison, 4), expected);
+        let mut ranked = expected;
+        ranked.swap(6, 7);
+        assert_eq!(order(Play(7), ContinuingOrder::Comparison, 2), ranked);
 
         assert!(Pass < Play(0), "equal lines still prefer pass lexically");
     }
@@ -193,7 +263,7 @@ mod tests {
         }
 
         use Move::{Pass, Play};
-        let order = |side, mode, preferred| {
+        let order = |side, policy, preferred| {
             let moves = [
                 (Play(0), (0, 5, 5, 0)),
                 (Play(1), (1, 2, 4, 0)),
@@ -204,10 +274,9 @@ mod tests {
             ];
             order_moves(
                 &EyeGame,
-                side,
+                &Position::initial((0, 0, 0, 0), side, 5),
                 moves.into_iter(),
-                mode,
-                &Strategy::Direct,
+                policy,
                 preferred,
             )
             .map(|(played, _)| played)
@@ -215,19 +284,19 @@ mod tests {
         };
 
         assert_eq!(
-            order(Side::Defense, Mode::Normal, None),
+            order(Side::Defense, ContinuingOrder::Heuristic, None),
             [Play(3), Play(2), Play(1), Play(4), Play(0), Pass]
         );
         assert_eq!(
-            order(Side::Attack, Mode::Normal, None),
+            order(Side::Attack, ContinuingOrder::Heuristic, None),
             [Play(0), Play(1), Play(3), Play(2), Play(4), Pass]
         );
         assert_eq!(
-            order(Side::Defense, Mode::Normal, Some(Play(0))),
+            order(Side::Defense, ContinuingOrder::Heuristic, Some(Play(0))),
             [Play(0), Play(3), Play(2), Play(1), Play(4), Pass]
         );
         assert_eq!(
-            order(Side::Defense, Mode::PassAdjudication, None),
+            order(Side::Defense, ContinuingOrder::InputOrder, None),
             [Play(0), Play(1), Play(2), Play(3), Play(4), Pass]
         );
     }

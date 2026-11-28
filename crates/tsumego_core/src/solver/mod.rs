@@ -10,6 +10,7 @@
 
 pub mod game_model;
 pub mod local_game;
+pub mod move_ranker;
 pub mod rules;
 pub mod static_life;
 mod terminal_proofs;

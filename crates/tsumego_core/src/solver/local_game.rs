@@ -11,6 +11,7 @@ use super::game_model::{
     self, BoardResult, Game, Position, Resources, SearchReport, SearchStats, Side, SolveError,
     Value,
 };
+use super::move_ranker::{Features, MoveRanker, Workspace, DEFAULT_CNN_MIN_CANDIDATES};
 use super::rules::{
     apply_play_on_valid_board, apply_play_without_ko, collect_chain, collect_liberties, BoardMarks,
 };
@@ -45,6 +46,8 @@ pub struct LocalGame<'a> {
     defender: Color,
     /// A representative of each initial chain with a fixed stone or an off-domain liberty.
     permanent_roots: Vec<Point>,
+    ranker: Option<&'a MoveRanker>,
+    cnn_min_candidates: usize,
 }
 
 impl<'a> LocalGame<'a> {
@@ -100,7 +103,21 @@ impl<'a> LocalGame<'a> {
             move_points,
             defender,
             permanent_roots,
+            ranker: None,
+            cnn_min_candidates: DEFAULT_CNN_MIN_CANDIDATES,
         })
+    }
+
+    /// Enables model-based ordering in the continuing tier of comparison search.
+    pub fn with_move_ranker(mut self, ranker: &'a MoveRanker) -> Self {
+        self.ranker = Some(ranker);
+        self
+    }
+
+    /// Sets the minimum continuing candidates for CNN ordering, with a floor of two.
+    pub fn with_cnn_min_candidates(mut self, min_candidates: usize) -> Self {
+        self.cnn_min_candidates = min_candidates;
+        self
     }
 
     pub fn solve(
@@ -443,6 +460,12 @@ struct CachedLocalGame<'g, 'a, F> {
     visit: F,
     game: &'g LocalGame<'a>,
     cache: RefCell<BoardCache>,
+    ranker_state: Option<RankerState>,
+}
+
+struct RankerState {
+    point_indices: Vec<usize>,
+    workspace: RefCell<Workspace>,
 }
 
 impl<'g, 'a, F: Fn(usize)> CachedLocalGame<'g, 'a, F> {
@@ -452,6 +475,16 @@ impl<'g, 'a, F: Fn(usize)> CachedLocalGame<'g, 'a, F> {
             turn,
             ko_bans,
         } = game.initial_position();
+        let ranker_state = game.ranker.map(|_| {
+            let mut point_indices = vec![usize::MAX; usize::from(board.size).pow(2)];
+            for (index, &point) in game.move_points.iter().enumerate() {
+                point_indices[board.index(point).unwrap()] = index;
+            }
+            RankerState {
+                point_indices,
+                workspace: RefCell::new(Workspace::new(board.size)),
+            }
+        });
         let mut cache = BoardCache::new(board.size);
         // The XOR hash represents changes in colored occupancy from this root.
         // Board equality still checks every cell, including fixed stones.
@@ -461,6 +494,7 @@ impl<'g, 'a, F: Fn(usize)> CachedLocalGame<'g, 'a, F> {
                 game,
                 visit,
                 cache: RefCell::new(cache),
+                ranker_state,
             },
             Position {
                 board,
@@ -597,6 +631,30 @@ impl<F: Fn(usize)> Game for CachedLocalGame<'_, '_, F> {
 
     fn move_order_key(&self, board: &usize) -> Option<u64> {
         Some(*board as u64)
+    }
+
+    fn min_ranked_candidates(&self) -> Option<usize> {
+        self.ranker_state.as_ref().map(|_| self.game.cnn_min_candidates)
+    }
+
+    fn continuing_scores(&self, position: &Position<usize>, points: &[usize]) -> Option<Vec<f32>> {
+        let ranker = self.game.ranker?;
+        let state = self.ranker_state.as_ref()?;
+        let cache = self.cache.borrow();
+        let features = Features {
+            board: &cache.boards[position.board].board,
+            defender: self.game.defender,
+            target: self.game.problem.target,
+            turn: position.turn,
+            point_indices: &state.point_indices,
+            ko_bans: &position.ko_bans,
+        };
+        Some(state.workspace.borrow_mut().scores(
+            ranker,
+            &features,
+            self.game.move_points,
+            points,
+        ))
     }
 }
 
