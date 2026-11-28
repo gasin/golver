@@ -12,6 +12,7 @@ use tsumego_core::solver::game_model::{
     TraceEnd, Value,
 };
 use tsumego_core::solver::local_game::LocalGame;
+use tsumego_core::solver::move_ranker::{MoveRanker, DEFAULT_CNN_MIN_CANDIDATES};
 use tsumego_core::{Color, Point, Problem};
 use tsumego_integration::ko_scenarios::{load_case_problem, load_scenarios};
 use tsumego_sgf::{
@@ -48,10 +49,25 @@ struct Options {
     /// Counts boards during warm-up. Timed runs use the ordinary solver.
     #[arg(long)]
     compare_data: bool,
+    /// Use a local CNN model to order continuing moves.
+    #[arg(long, value_name = "FILE")]
+    model: Option<PathBuf>,
+    /// Minimum continuing candidates before calling the CNN.
+    #[arg(long, requires = "model", default_value_t = DEFAULT_CNN_MIN_CANDIDATES,
+          value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(2..))]
+    cnn_min_candidates: usize,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse();
+    let ranker = options
+        .model
+        .as_ref()
+        .map(|path| -> Result<_, Box<dyn std::error::Error>> {
+            Ok(MoveRanker::from_bytes(&fs::read(path)?)?)
+        })
+        .transpose()?;
+    let ranker = ranker.as_ref();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let header = "fixture\tturn\ttarget\tmode\tlimit\truns\tresult\tevaluations\tnormal\tpass_adjudication\trebased_cache_hits\tmedian_ms";
     if options.compare_data {
@@ -61,7 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !options.sgf.is_empty() {
         for path in &options.sgf {
-            measure_sgf(&root, path, &options)?;
+            measure_sgf(&root, path, &options, ranker)?;
         }
         return Ok(());
     }
@@ -74,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (base, points) = load_case_problem(&fixture_root, &case)?;
         let Some(mut points) = points else { continue };
         points.sort_by_key(|point| point.to_sgf());
-        measure(&case.slug, &base, &points, &options)?;
+        measure(&case.slug, &base, &points, &options, ranker)?;
 
         let mut seen = HashSet::from([(base.to_play, base.target)]);
         for (name, scenario) in load_scenarios(&fixture_root, &case.slug)? {
@@ -86,7 +102,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .problem(&base)
                 .map_err(|error| format!("{label}: {error}"))?;
             if seen.insert((problem.to_play, problem.target)) {
-                measure(&label, &problem, &points, &options)?;
+                measure(&label, &problem, &points, &options, ranker)?;
             }
         }
     }
@@ -101,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         files.sort();
         for path in files {
-            measure_sgf(&root, &path, &options)?;
+            measure_sgf(&root, &path, &options, ranker)?;
         }
     }
     Ok(())
@@ -111,11 +127,12 @@ fn measure_sgf(
     root: &Path,
     path: &Path,
     options: &Options,
+    ranker: Option<&MoveRanker>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (problem, points) = load_problem_with_move_points(&root.join(path), 361)?;
     let mut points = points.ok_or_else(|| format!("{}: XQ is required", path.display()))?;
     points.sort_by_key(|point| point.to_sgf());
-    measure(&path.display().to_string(), &problem, &points, options)
+    measure(&path.display().to_string(), &problem, &points, options, ranker)
 }
 
 fn measure(
@@ -123,8 +140,14 @@ fn measure(
     problem: &Problem,
     points: &[Point],
     options: &Options,
+    ranker: Option<&MoveRanker>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let game = LocalGame::new(problem, points).map_err(|error| format!("{fixture}: {error}"))?;
+    let mut game = LocalGame::new(problem, points).map_err(|error| format!("{fixture}: {error}"))?;
+    if let Some(ranker) = ranker {
+        game = game
+            .with_move_ranker(ranker)
+            .with_cnn_min_candidates(options.cnn_min_candidates);
+    }
     let fixture = if options.compare_data && fixture.contains(['\t', '\r', '\n', '"']) {
         Cow::Owned(format!("\"{}\"", fixture.replace('"', "\"\"")))
     } else {

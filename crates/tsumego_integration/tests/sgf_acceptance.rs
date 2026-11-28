@@ -11,6 +11,7 @@ use tsumego_core::solver::game_model::{
     Move, PassConsumption, PassRule, Resources, Side, SolveError, TieBreak, TraceEnd, Value,
 };
 use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
+use tsumego_core::solver::move_ranker::MoveRanker;
 use tsumego_core::{analyze_target_life, validate_v1, Color};
 use tsumego_sgf::{
     load_problem_with_move_points, load_sgf_fixture_cases, parse_sgf_to_problem,
@@ -23,6 +24,34 @@ fn sgf_fixture_root() -> PathBuf {
 
 fn fixture_path(rel: &str) -> PathBuf {
     sgf_fixture_root().join(rel)
+}
+
+#[test]
+fn cnn_order_preserves_public_benchmark_values_and_traces() {
+    // Exercise the model reader and the ranker with synthetic weights.
+    let mut bytes = b"golver-private-gotools\nmove-order-cnn-v1\n".to_vec();
+    for i in 0..657 {
+        bytes.extend((((i % 37) - 18) as f32 / 256.0).to_le_bytes());
+    }
+    let ranker = MoveRanker::from_bytes(&bytes).unwrap();
+    for name in ["6x6_life", "6x6_black_af_white_ae"] {
+        let (problem, points) =
+            load_problem_with_move_points(&fixture_path(&format!("../benchmarks/{name}.sgf")), 361)
+                .unwrap();
+        let mut points = points.unwrap();
+        points.sort_by_key(|point| point.to_sgf());
+        let report = |game: LocalGame<'_>| {
+            game.solve_with_report(Resources::default(), 1_000_000)
+                .result
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+        };
+        let ordinary = report(LocalGame::new(&problem, &points).unwrap());
+        let ranked = report(LocalGame::new(&problem, &points).unwrap().with_move_ranker(&ranker));
+        assert_eq!(ranked.value, ordinary.value, "{name}");
+        assert_eq!(ranked.moves, ordinary.moves, "{name}");
+        assert_eq!(ranked.end, ordinary.end, "{name}");
+        assert_eq!(ranked.infinite_passes, ordinary.infinite_passes, "{name}");
+    }
 }
 
 #[test]

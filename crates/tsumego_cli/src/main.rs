@@ -1,10 +1,11 @@
 //! CLI: `validate` (load + region), `solve` (validate + static life).
 
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use clap::Parser;
 use tsumego_core::solver::game_model::{Resources, SolveError};
 use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
+use tsumego_core::solver::move_ranker::{MoveRanker, DEFAULT_CNN_MIN_CANDIDATES};
 use tsumego_core::{
     analyze_target_life_cache_snapshot, analyze_target_life_candidates_after_forced_path,
     analyze_target_life_decision_after_forced_path, analyze_target_life_exhaustive_debug,
@@ -42,6 +43,16 @@ enum Cmd {
     Solve {
         #[command(flatten)]
         args: SgfArgs,
+        /// Use a local CNN model to order continuing moves (requires XQ).
+        #[arg(long, value_name = "FILE")]
+        model: Option<PathBuf>,
+        /// Minimum continuing candidates before calling the CNN.
+        #[arg(long, requires = "model", default_value_t = DEFAULT_CNN_MIN_CANDIDATES,
+              value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(2..))]
+        cnn_min_candidates: usize,
+        /// Maximum move evaluations for the XQ solver.
+        #[arg(long)]
+        move_budget: Option<usize>,
         /// 派生領域に絞らず全盤を列挙（遅い・分岐爆発しやすい。入力が閉じていないときの保険用）。
         #[arg(long, default_value_t = false)]
         full_board_moves: bool,
@@ -134,6 +145,9 @@ fn main() {
         }
         Cmd::Solve {
             args,
+            model,
+            cnn_min_candidates,
+            move_budget,
             full_board_moves,
             tt_omit_moves_left,
             show_trace,
@@ -167,11 +181,26 @@ fn main() {
                     eprintln!("Legacy solver flags are unavailable for SGF with an XQ move domain");
                     std::process::exit(1);
                 }
-                let game = LocalGame::new(&problem, &points).unwrap_or_else(|error| {
+                let mut game = LocalGame::new(&problem, &points).unwrap_or_else(|error| {
                     eprintln!("ValidationError: {error}");
                     std::process::exit(1);
                 });
-                match game.solve(Resources::default(), DEFAULT_MOVE_BUDGET) {
+                let ranker = model.as_ref().map(|path| {
+                    let bytes = fs::read(path).unwrap_or_else(|error| {
+                        eprintln!("ModelError: {}: {error}", path.display());
+                        std::process::exit(1);
+                    });
+                    MoveRanker::from_bytes(&bytes).unwrap_or_else(|error| {
+                        eprintln!("ModelError: {}: {error}", path.display());
+                        std::process::exit(1);
+                    })
+                });
+                if let Some(ranker) = &ranker {
+                    game = game
+                        .with_move_ranker(ranker)
+                        .with_cnn_min_candidates(cnn_min_candidates);
+                }
+                match game.solve(Resources::default(), move_budget.unwrap_or(DEFAULT_MOVE_BUDGET)) {
                     Ok(value) => println!("{}", value.status_name()),
                     Err(SolveError::BudgetExceeded) => println!("Unknown"),
                     Err(error) => {
@@ -180,6 +209,10 @@ fn main() {
                     }
                 }
                 return;
+            }
+            if model.is_some() || move_budget.is_some() {
+                eprintln!("--model and --move-budget require an XQ move domain");
+                std::process::exit(1);
             }
             if let Err(e) = validate_v1(problem.clone()) {
                 eprintln!("ValidationError: {}", e);
