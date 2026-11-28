@@ -74,6 +74,17 @@ pub trait Game {
     /// Applies a legal board move before accounting for the ko ban.
     fn place(&self, board: &Self::Board, side: Side, point: usize) -> Option<Self::Board>;
 
+    /// Finds moves that restore `before` from `after` in an already evaluated move row.
+    /// Returns `None` when the ordinary placement loop is still needed.
+    fn cached_ko_bans(
+        &self,
+        _before: &Self::Board,
+        _after: &Self::Board,
+        _side: Side,
+    ) -> Option<Vec<bool>> {
+        None
+    }
+
     /// Reuses a legal play already known to reach the best board terminal for `side`.
     fn cached_winning_play(
         &self,
@@ -660,6 +671,9 @@ impl<G: Game> Search<'_, G> {
     }
 
     fn ko_bans(&self, before: &G::Board, after: &G::Board, turn: Side) -> Vec<bool> {
+        if let Some(bans) = self.game.cached_ko_bans(before, after, turn) {
+            return bans;
+        }
         (0..self.game.point_count())
             .map(|point| self.game.place(after, turn, point).as_ref() == Some(before))
             .collect()
@@ -888,11 +902,7 @@ impl<G: Game> Search<'_, G> {
             Some(boundary) => {
                 let origin = history.get(start).map_or(position, |entry| &entry.position);
                 ProofKey::AfterGrowth {
-                    start: GrowthKey {
-                        board_id: boundary.board_id,
-                        turn: origin.turn,
-                        ko_bans: origin.ko_bans.clone().into_boxed_slice(),
-                    },
+                    start: GrowthKey::new(boundary.board_id, origin.turn, &origin.ko_bans),
                     moves,
                 }
             }

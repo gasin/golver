@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use smallvec::SmallVec;
+
 use super::{Bounds, Move, Side, Strategy, Value};
 
 pub(super) struct ValueBounds<T = Value> {
@@ -101,9 +103,25 @@ impl Values {
 
 #[derive(PartialEq, Eq, Hash)]
 pub(super) struct GrowthKey {
-    pub(super) board_id: usize,
-    pub(super) turn: Side,
-    pub(super) ko_bans: Box<[bool]>,
+    board_id: usize,
+    turn: Side,
+    // All positions in a search use the same point domain. Storing the banned
+    // indices avoids allocating and hashing the entire mask at every lookup.
+    banned_points: SmallVec<[usize; 1]>,
+}
+
+impl GrowthKey {
+    pub(super) fn new(board_id: usize, turn: Side, ko_bans: &[bool]) -> Self {
+        Self {
+            board_id,
+            turn,
+            banned_points: ko_bans
+                .iter()
+                .enumerate()
+                .filter_map(|(point, &banned)| banned.then_some(point))
+                .collect(),
+        }
+    }
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -206,6 +224,19 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    #[test]
+    fn growth_keys_distinguish_bans_at_large_point_indices() {
+        let mut mask = vec![false; 134];
+        mask[0] = true;
+        mask[133] = true;
+        let both = GrowthKey::new(4, Side::Attack, &mask);
+        mask[133] = false;
+        assert!(both != GrowthKey::new(4, Side::Attack, &mask));
+        mask[133] = true;
+        assert!(both != GrowthKey::new(4, Side::Defense, &mask));
+        assert!(both == GrowthKey::new(4, Side::Attack, &mask));
+    }
 
     #[test]
     fn the_value_pool_preserves_the_exact_representation_of_infinite_passes() {

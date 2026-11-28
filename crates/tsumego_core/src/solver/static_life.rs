@@ -8,11 +8,14 @@
 //! - [`analyze_target_life_with_config`]: 同上で設定を明示して実行。
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
+
+use smallvec::{smallvec, SmallVec};
 
 use crate::{derive_region, Board, Color, Point, Problem, ValidationError};
 
 use super::rules;
+use super::rules::{collect_chain, collect_liberties, BoardMarks};
 
 /// 着手探索の設定。
 ///
@@ -1720,44 +1723,18 @@ fn target_chain(problem: &Problem) -> Result<(Color, HashSet<Point>), Validation
     Ok((color, chain))
 }
 
-fn collect_chain(board: &Board, start: Point, color: Color) -> HashSet<Point> {
-    let mut chain = HashSet::new();
-    let mut q = VecDeque::new();
-    chain.insert(start);
-    q.push_back(start);
-
-    while let Some(p) = q.pop_front() {
-        for n in p.neighbors() {
-            if !board.in_bounds(n) || chain.contains(&n) {
-                continue;
-            }
-            if board.cell(n).and_then(|c| c).map(|s| s.color) == Some(color) {
-                chain.insert(n);
-                q.push_back(n);
-            }
-        }
-    }
-
-    chain
-}
-
 fn collect_all_chains(board: &Board, color: Color) -> Vec<HashSet<Point>> {
-    let mut seen = HashSet::new();
+    let mut seen = BoardMarks::new(board);
     let mut out = Vec::new();
     for y in 0..board.size {
         for x in 0..board.size {
             let p = Point::new(x, y);
-            if seen.contains(&p) {
+            if !board.cell(p).flatten().is_some_and(|stone| stone.color == color) {
                 continue;
             }
-            if board.cell(p).and_then(|c| c).map(|s| s.color) != Some(color) {
-                continue;
+            if let Some(chain) = seen.take_chain(p, color) {
+                out.push(chain.into_iter().collect());
             }
-            let c = collect_chain(board, p, color);
-            for q in &c {
-                seen.insert(*q);
-            }
-            out.push(c);
         }
     }
     out
@@ -1835,8 +1812,8 @@ fn has_two_vital_region_candidates(
     if liberties.len() < 2 {
         return false;
     }
-    let mut seen = HashSet::new();
-    let mut pending = Vec::new();
+    let mut seen = BoardMarks::new(board);
+    let mut pending = SmallVec::<[Point; 16]>::new();
     let mut candidates = 0;
     // A vital empty region consists entirely of liberties of this chain.
     // A component of liberties that opens onto other empties cannot be vital.
@@ -1909,28 +1886,13 @@ fn region_is_surrounded_by_alive_chains(
     touches_alive
 }
 
-fn collect_liberties(board: &Board, chain: &HashSet<Point>) -> HashSet<Point> {
-    let mut libs = HashSet::new();
-    for &p in chain {
-        for n in p.neighbors() {
-            if !board.in_bounds(n) {
-                continue;
-            }
-            if board.cell(n) == Some(None) {
-                libs.insert(n);
-            }
-        }
-    }
-    libs
-}
-
 fn count_true_eye_regions(board: &Board, chain: &HashSet<Point>, color: Color) -> usize {
     let liberties = collect_liberties(board, chain);
-    let mut seen = HashSet::new();
+    let mut seen = BoardMarks::new(board);
     let mut eyes = 0usize;
 
     for &lib in &liberties {
-        if seen.contains(&lib) {
+        if !seen.insert(lib) {
             continue;
         }
         let region = collect_empty_region(board, lib, &mut seen);
@@ -1943,17 +1905,17 @@ fn count_true_eye_regions(board: &Board, chain: &HashSet<Point>, color: Color) -
 }
 
 fn collect_enclosed_regions(board: &Board, color: Color) -> Vec<HashSet<Point>> {
-    let mut seen = HashSet::new();
+    let mut seen = BoardMarks::new(board);
     let mut out = Vec::new();
     for y in 0..board.size {
         for x in 0..board.size {
             let p = Point::new(x, y);
-            if seen.contains(&p) || board.cell(p) != Some(None) {
+            if board.cell(p) != Some(None) || !seen.insert(p) {
                 continue;
             }
-            let region: HashSet<Point> = collect_empty_region(board, p, &mut seen);
+            let region = collect_empty_region(board, p, &mut seen);
             if is_enclosed_by_color(board, &region, color) {
-                out.push(region);
+                out.push(region.into_iter().collect());
             }
         }
     }
@@ -1962,16 +1924,11 @@ fn collect_enclosed_regions(board: &Board, color: Color) -> Vec<HashSet<Point>> 
 
 /// True if the empty region is surrounded only by **in-bounds** empties, same-color stones, or **盤外**
 /// (盤外は壁としてよい — 隅・辺の眼も Benson の囲み候補に入る)。
-fn is_enclosed_by_color(board: &Board, region: &HashSet<Point>, color: Color) -> bool {
+fn is_enclosed_by_color(board: &Board, region: &[Point], color: Color) -> bool {
     for &p in region {
         for n in p.neighbors() {
-            if !board.in_bounds(n) {
-                continue;
-            }
-            match board.cell(n).and_then(|c| c) {
-                None => {}
-                Some(s) if s.color == color => {}
-                Some(_) => return false,
+            if board.cell(n).flatten().is_some_and(|s| s.color != color) {
+                return false;
             }
         }
     }
@@ -1984,25 +1941,21 @@ fn region_is_vital_for_chain(region: &HashSet<Point>, chain: &HashSet<Point>) ->
         .all(|point| point.neighbors().into_iter().any(|neighbor| chain.contains(&neighbor)))
 }
 
-fn collect_empty_region(board: &Board, start: Point, seen: &mut HashSet<Point>) -> HashSet<Point> {
-    let mut region = HashSet::new();
-    let mut q = VecDeque::new();
+fn collect_empty_region(
+    board: &Board,
+    start: Point,
+    seen: &mut BoardMarks<'_>,
+) -> SmallVec<[Point; 16]> {
+    let mut region: SmallVec<[Point; 16]> = smallvec![start];
 
-    seen.insert(start);
-    region.insert(start);
-    q.push_back(start);
-
-    while let Some(p) = q.pop_front() {
+    let mut next = 0;
+    while let Some(&p) = region.get(next) {
         for n in p.neighbors() {
-            if !board.in_bounds(n) || seen.contains(&n) {
-                continue;
-            }
-            if board.cell(n) == Some(None) {
-                seen.insert(n);
-                region.insert(n);
-                q.push_back(n);
+            if board.cell(n) == Some(None) && seen.insert(n) {
+                region.push(n);
             }
         }
+        next += 1;
     }
 
     region
@@ -2012,7 +1965,7 @@ fn is_true_eye_region(
     board: &Board,
     chain: &HashSet<Point>,
     color: Color,
-    region: &HashSet<Point>,
+    region: &[Point],
 ) -> bool {
     let mut touches_chain = false;
     for &p in region {

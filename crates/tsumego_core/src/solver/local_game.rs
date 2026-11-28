@@ -1,17 +1,19 @@
 //! Connects the history-based game model to a Go board with a single target chain.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::rc::Rc;
+use std::collections::HashSet;
+use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState};
 
+use hashbrown::{hash_table::Entry, HashTable};
 use thiserror::Error;
 
 use super::game_model::{
     self, BoardResult, Game, Position, Resources, SearchReport, SearchStats, Side, SolveError,
     Value,
 };
-use super::rules::{apply_play_without_ko, collect_chain, collect_liberties};
+use super::rules::{
+    apply_play_on_valid_board, apply_play_without_ko, collect_chain, collect_liberties, BoardMarks,
+};
 use super::terminal_proofs::{Node, TerminalProofs};
 use crate::{Board, Color, Point, Problem, ValidationError};
 
@@ -219,21 +221,43 @@ impl<'a> LocalGame<'a> {
         eye_surrounded_by_chain(board, point, &chain)
     }
 
+    fn place_with(
+        &self,
+        board: &Board,
+        side: Side,
+        point: usize,
+        apply_play: impl FnOnce(&mut Board, Color, Point) -> bool,
+    ) -> Option<Board> {
+        let point = *self.move_points.get(point)?;
+        if board.cell(point) != Some(None)
+            || (side == Side::Defense && self.is_target_eye(board, point))
+        {
+            return None;
+        }
+        let color = match side {
+            Side::Attack => self.defender.opponent(),
+            Side::Defense => self.defender,
+        };
+        let mut after = board.clone();
+        apply_play(&mut after, color, point).then_some(after)
+    }
+
     fn permanent_stone_count(&self, board: &Board, target_size: usize) -> usize {
         // The target and the anchored chains are disjoint on continuing boards
         // and each can only grow.
-        let mut anchored = HashSet::new();
+        let mut anchored = BoardMarks::new(board);
+        let mut count = target_size;
         for &point in &self.permanent_roots {
-            if !anchored.contains(&point) {
-                let color = board
-                    .cell(point)
-                    .flatten()
-                    .expect("an anchored chain remains on the board")
-                    .color;
-                anchored.extend(collect_chain(board, point, color));
+            let color = board
+                .cell(point)
+                .flatten()
+                .expect("an anchored chain remains on the board")
+                .color;
+            if let Some(chain) = anchored.take_chain(point, color) {
+                count += chain.len();
             }
         }
-        target_size + anchored.len()
+        count
     }
 }
 
@@ -262,17 +286,9 @@ impl Game for LocalGame<'_> {
     }
 
     fn place(&self, board: &Board, side: Side, point: usize) -> Option<Board> {
-        let point = *self.move_points.get(point)?;
-        if side == Side::Defense && self.is_target_eye(board, point) {
-            return None;
-        }
-        let color = match side {
-            Side::Attack => self.defender.opponent(),
-            Side::Defense => self.defender,
-        };
-        let mut after = board.clone();
-        apply_play_without_ko(&mut after, color, point)?;
-        Some(after)
+        self.place_with(board, side, point, |board, color, point| {
+            apply_play_without_ko(board, color, point).is_some()
+        })
     }
 
     fn move_order_score(&self, board: &Board, side: Side) -> i32 {
@@ -298,7 +314,8 @@ const ILLEGAL: usize = usize::MAX - 1;
 struct CachedBoard {
     // Rows are allocated on the first in-domain attempt for each side.
     play_rows: [usize; 2],
-    board: Rc<Board>,
+    board: Board,
+    hash: u64,
     terminal: Option<BoardResult>,
     liberties: i32,
     eyes: u8,
@@ -310,15 +327,31 @@ fn side_index(side: Side) -> usize {
     usize::from(side == Side::Defense)
 }
 
-#[derive(Default)]
 struct BoardCache {
-    ids: HashMap<Rc<Board>, usize>,
+    ids: HashTable<usize>,
+    stone_hashes: Vec<[u64; 2]>,
     boards: Vec<CachedBoard>,
     plays: Vec<usize>,
     terminal_proofs: TerminalProofs,
 }
 
 impl BoardCache {
+    fn new(size: u8) -> Self {
+        let keys = RandomState::new();
+        let stone_hashes = (0..usize::from(size).pow(2))
+            .map(|index| {
+                [keys.hash_one((index, Color::Black)), keys.hash_one((index, Color::White))]
+            })
+            .collect();
+        Self {
+            ids: HashTable::new(),
+            stone_hashes,
+            boards: Vec::new(),
+            plays: Vec::new(),
+            terminal_proofs: TerminalProofs::default(),
+        }
+    }
+
     fn play_slot(&mut self, board: usize, turn: Side, point: usize, point_count: usize) -> usize {
         let start = &mut self.boards[board].play_rows[side_index(turn)];
         if *start == UNTRIED {
@@ -350,22 +383,51 @@ impl BoardCache {
         self.terminal_proofs.observe(node, &children);
     }
 
-    fn insert(&mut self, game: &LocalGame<'_>, board: Board) -> usize {
-        if let Some(&id) = self.ids.get(&board) {
-            return id;
-        }
+    fn place_and_insert(
+        &mut self,
+        game: &LocalGame<'_>,
+        board: usize,
+        side: Side,
+        point: usize,
+    ) -> Option<usize> {
+        let source = &self.boards[board];
+        let mut hash = source.hash;
+        let stone_hash = |point, color| {
+            self.stone_hashes[source.board.index(point).unwrap()][usize::from(color == Color::White)]
+        };
+        let next = game.place_with(&source.board, side, point, |board, color, point| {
+            let legal = apply_play_on_valid_board(board, color, point, |captured| {
+                hash ^= stone_hash(captured, color.opponent());
+            });
+            if legal {
+                hash ^= stone_hash(point, color);
+            }
+            legal
+        })?;
+        Some(self.insert(game, next, hash))
+    }
+
+    fn insert(&mut self, game: &LocalGame<'_>, board: Board, hash: u64) -> usize {
+        let entry = match self.ids.entry(
+            hash,
+            |&id| self.boards[id].hash == hash && self.boards[id].board == board,
+            |&id| self.boards[id].hash,
+        ) {
+            Entry::Occupied(entry) => return *entry.get(),
+            Entry::Vacant(entry) => entry,
+        };
         let (terminal, liberties, target_size, eyes) = game.target_facts(&board);
         let permanent_stones = if terminal.is_none() {
             game.permanent_stone_count(&board, target_size)
         } else {
             0
         };
-        let board = Rc::new(board);
         let id = self.boards.len();
-        self.ids.insert(Rc::clone(&board), id);
+        entry.insert(id);
         self.boards.push(CachedBoard {
             play_rows: [UNTRIED; 2],
             board,
+            hash,
             terminal,
             liberties,
             eyes,
@@ -390,8 +452,10 @@ impl<'g, 'a, F: Fn(usize)> CachedLocalGame<'g, 'a, F> {
             turn,
             ko_bans,
         } = game.initial_position();
-        let mut cache = BoardCache::default();
-        let board = cache.insert(game, board);
+        let mut cache = BoardCache::new(board.size);
+        // The XOR hash represents changes in colored occupancy from this root.
+        // Board equality still checks every cell, including fixed stones.
+        let board = cache.insert(game, board, 0);
         (
             Self {
                 game,
@@ -434,10 +498,9 @@ impl<F: Fn(usize)> Game for CachedLocalGame<'_, '_, F> {
             UNTRIED => {}
             next => return Some(next),
         }
-        let result = self
-            .game
-            .place(&cache.boards[*board].board, side, point)
-            .map(|next| cache.insert(self.game, next));
+        // LocalGame::new validates the initial board. Legal plays and passes
+        // preserve the liberty invariant on which the adjacent capture check relies.
+        let result = cache.place_and_insert(self.game, *board, side, point);
         if let Some(next) = result {
             let terminal = cache.boards[next].terminal;
             if matches!(
@@ -451,6 +514,20 @@ impl<F: Fn(usize)> Game for CachedLocalGame<'_, '_, F> {
         cache.plays[slot] = result.unwrap_or(ILLEGAL);
         cache.observe_play(*board, side, point_count);
         result
+    }
+
+    fn cached_ko_bans(&self, before: &usize, after: &usize, side: Side) -> Option<Vec<bool>> {
+        let cache = self.cache.borrow();
+        let start = cache.boards[*after].play_rows[side_index(side)];
+        if start == UNTRIED {
+            return None;
+        }
+        let row = &cache.plays[start..start + self.point_count()];
+        // Let the ordinary loop record any outstanding attempts for terminal proofs.
+        if row.contains(&UNTRIED) {
+            return None;
+        }
+        Some(row.iter().map(|next| next == before).collect())
     }
 
     fn cached_winning_play(&self, board: &usize, side: Side) -> Option<(usize, usize)> {
@@ -527,6 +604,39 @@ impl<F: Fn(usize)> Game for CachedLocalGame<'_, '_, F> {
 mod tests {
     use super::*;
     use crate::Stone;
+
+    #[test]
+    fn board_cache_distinguishes_collisions_and_reuses_a_recaptured_board() {
+        let captured = Point::new(1, 1);
+        let capture = Point::new(1, 2);
+        let mut board = Board::new(4);
+        let black = [Point::new(0, 1), Point::new(1, 0), Point::new(2, 1)];
+        let white = [captured, Point::new(0, 2), Point::new(2, 2), Point::new(1, 3)];
+        for (color, points) in [(Color::Black, &black[..]), (Color::White, &white[..])] {
+            for &point in points {
+                board.set(point, Some(Stone { color, fixed: false }));
+            }
+        }
+        let problem = Problem {
+            board,
+            target: captured,
+            to_play: Color::Black,
+            max_region_points: 2,
+        };
+        let points = [capture, captured];
+        let game = LocalGame::new(&problem, &points).unwrap();
+
+        for collide in [false, true] {
+            let (cached, root) = CachedLocalGame::new(&game, |_| {});
+            if collide {
+                cached.cache.borrow_mut().stone_hashes.fill([0; 2]);
+            }
+            let after_capture = cached.place(&root.board, Side::Attack, 0).unwrap();
+            assert_ne!(after_capture, root.board);
+            assert_eq!(cached.place(&after_capture, Side::Defense, 1), Some(root.board));
+            assert_eq!(cached.cache.borrow().boards.len(), 2);
+        }
+    }
 
     #[test]
     fn board_visits_count_the_root_and_evaluated_children_only() {
@@ -770,17 +880,25 @@ mod tests {
                 assert_eq!(cached.place(&root.board, turn, usize::MAX), None);
                 assert_eq!(cached.place(&root.board, turn, domain.len()), None);
                 assert_eq!(cached.cache.borrow().plays.len(), before);
+                assert_eq!(cached.cached_ko_bans(&root.board, &root.board, turn), None);
 
                 for point in (0..domain.len()).rev().chain(0..domain.len()) {
                     let actual = cached.place(&root.board, turn, point);
                     let expected = local.place(&problem.board, turn, point);
                     let cache = cached.cache.borrow();
                     assert_eq!(
-                        actual.map(|id| cache.boards[id].board.as_ref()),
+                        actual.map(|id| &cache.boards[id].board),
                         expected.as_ref()
                     );
                 }
                 assert_eq!(cached.cache.borrow().plays.len(), before + domain.len());
+                if !domain.is_empty() {
+                    let child = cached.place(&root.board, turn, 0).unwrap();
+                    assert_eq!(
+                        cached.cached_ko_bans(&child, &root.board, turn),
+                        Some(vec![true, false, false])
+                    );
+                }
             }
         }
     }

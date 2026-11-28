@@ -773,8 +773,10 @@ dependencies = [
 name = "tsumego_core"
 version = "0.1.0"
 dependencies = [
+ "hashbrown",
  "serde",
  "serde_json",
+ "smallvec",
  "thiserror",
 ]
 
