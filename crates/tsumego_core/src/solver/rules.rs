@@ -2,7 +2,9 @@
 //!
 //! Fixed stones are never removed by capture.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
+
+use smallvec::{smallvec, SmallVec};
 
 use crate::types::{Board, Color, Point, Stone};
 
@@ -87,32 +89,90 @@ fn can_play_ignoring_ko(board: &Board, to_play: Color, p: Point) -> bool {
     !collect_liberties(&b, &chain).is_empty()
 }
 
-pub(super) fn collect_chain(board: &Board, start: Point, color: Color) -> HashSet<Point> {
-    let mut chain = HashSet::new();
-    let mut q = VecDeque::new();
-    chain.insert(start);
-    q.push_back(start);
-    while let Some(p) = q.pop_front() {
-        for n in p.neighbors() {
-            if !board.in_bounds(n) || chain.contains(&n) {
-                continue;
-            }
-            if board.cell(n).and_then(|c| c).map(|s| s.color) == Some(color) {
-                chain.insert(n);
-                q.push_back(n);
-            }
+pub(super) struct BoardMarks<'a> {
+    board: &'a Board,
+    // Six words cover an ordinary 19×19 board. Larger boards spill as needed.
+    words: SmallVec<[u64; 6]>,
+}
+
+impl<'a> BoardMarks<'a> {
+    pub(super) fn new(board: &'a Board) -> Self {
+        Self {
+            board,
+            words: SmallVec::from_elem(0, usize::from(board.size).pow(2).div_ceil(64)),
         }
     }
-    chain
+
+    pub(super) fn insert(&mut self, point: Point) -> bool {
+        let Some(index) = self.board.index(point) else {
+            return false;
+        };
+        let word = &mut self.words[index / 64];
+        let bit = 1 << (index % 64);
+        let fresh = *word & bit == 0;
+        *word |= bit;
+        fresh
+    }
+
+    /// Collects and marks a whole chain on the first visit to any of its stones.
+    pub(super) fn take_chain(
+        &mut self,
+        start: Point,
+        color: Color,
+    ) -> Option<SmallVec<[Point; 16]>> {
+        if !self.insert(start) {
+            return None;
+        }
+        self.walk_chain(start, color, |_| false)
+    }
+
+    fn walk_chain(
+        &mut self,
+        start: Point,
+        color: Color,
+        stop_at: impl Fn(Point) -> bool,
+    ) -> Option<SmallVec<[Point; 16]>> {
+        let board = self.board;
+        let mut chain: SmallVec<[Point; 16]> = smallvec![start];
+        let mut next = 0;
+        while let Some(&p) = chain.get(next) {
+            if stop_at(p) {
+                return None;
+            }
+            for n in p.neighbors() {
+                if board.cell(n).flatten().is_some_and(|s| s.color == color) && self.insert(n) {
+                    chain.push(n);
+                }
+            }
+            next += 1;
+        }
+        Some(chain)
+    }
+}
+
+pub(super) fn collect_chain(board: &Board, start: Point, color: Color) -> HashSet<Point> {
+    scan_chain(board, start, color, |_| false)
+        .unwrap()
+        .into_iter()
+        .collect()
+}
+
+// A caller that only needs to find a liberty or fixed stone can stop early.
+fn scan_chain(
+    board: &Board,
+    start: Point,
+    color: Color,
+    stop_at: impl Fn(Point) -> bool,
+) -> Option<SmallVec<[Point; 16]>> {
+    let mut seen = BoardMarks::new(board);
+    seen.insert(start);
+    seen.walk_chain(start, color, stop_at)
 }
 
 pub(super) fn collect_liberties(board: &Board, chain: &HashSet<Point>) -> HashSet<Point> {
     let mut libs = HashSet::new();
     for &p in chain {
         for n in p.neighbors() {
-            if !board.in_bounds(n) {
-                continue;
-            }
             if board.cell(n) == Some(None) {
                 libs.insert(n);
             }
@@ -150,32 +210,49 @@ pub(super) fn apply_play_without_ko(
     to_play: Color,
     p: Point,
 ) -> Option<PlayDelta> {
-    if !board.in_bounds(p) || board.cell(p) != Some(None) {
+    let placed = put_stone(board, to_play, p)?;
+    let delta = PlayDelta {
+        at: p,
+        placed,
+        captures: remove_captured_opponent_groups(board, to_play.opponent()),
+    };
+    if !played_chain_has_liberty(board, to_play, p) {
+        undo_play(board, &delta);
+        return None;
+    }
+    Some(delta)
+}
+
+/// The input board must have a liberty in every chain without fixed stones.
+pub(super) fn apply_play_on_valid_board(
+    board: &mut Board,
+    to_play: Color,
+    p: Point,
+    on_capture: impl FnMut(Point),
+) -> bool {
+    if put_stone(board, to_play, p).is_none() {
+        return false;
+    }
+    remove_adjacent_captures(board, to_play.opponent(), p, on_capture);
+    if played_chain_has_liberty(board, to_play, p) {
+        return true;
+    }
+    // A capture would have granted a liberty adjacent to the played stone.
+    board.set(p, None);
+    false
+}
+
+fn put_stone(board: &mut Board, color: Color, point: Point) -> Option<Stone> {
+    let cell = board.cell_mut(point)?;
+    if cell.is_some() {
         return None;
     }
     let placed = Stone {
-        color: to_play,
+        color,
         fixed: false,
     };
-    board.set(p, Some(placed));
-    let captures = remove_captured_opponent_groups(board, to_play.opponent());
-    let chain = collect_chain(board, p, to_play);
-    if collect_liberties(board, &chain).is_empty() {
-        undo_play(
-            board,
-            &PlayDelta {
-                at: p,
-                placed,
-                captures,
-            },
-        );
-        return None;
-    }
-    Some(PlayDelta {
-        at: p,
-        placed,
-        captures,
-    })
+    *cell = Some(placed);
+    Some(placed)
 }
 
 /// [`apply_play`] の逆操作。
@@ -183,6 +260,46 @@ pub fn undo_play(board: &mut Board, delta: &PlayDelta) {
     board.set(delta.at, None);
     for &(p, st) in &delta.captures {
         board.set(p, Some(st));
+    }
+}
+
+fn has_adjacent_liberty(board: &Board, point: Point) -> bool {
+    point
+        .neighbors()
+        .into_iter()
+        .any(|p| board.cell(p) == Some(None))
+}
+
+fn played_chain_has_liberty(board: &Board, color: Color, point: Point) -> bool {
+    has_adjacent_liberty(board, point)
+        || scan_chain(board, point, color, |p| has_adjacent_liberty(board, p)).is_none()
+}
+
+fn remove_adjacent_captures(
+    board: &mut Board,
+    opponent: Color,
+    played: Point,
+    mut on_capture: impl FnMut(Point),
+) {
+    for neighbor in played.neighbors() {
+        let Some(stone) = board.cell(neighbor).flatten() else {
+            continue;
+        };
+        if stone.color != opponent || stone.fixed || has_adjacent_liberty(board, neighbor) {
+            continue;
+        }
+        let Some(chain) = scan_chain(board, neighbor, opponent, |p| {
+            board.cell(p).flatten().is_some_and(|stone| stone.fixed)
+                || has_adjacent_liberty(board, p)
+        }) else {
+            continue;
+        };
+        // Distinct chains of the same color cannot touch, so removing this chain
+        // does not give a liberty to any other opponent chain.
+        for point in chain {
+            board.set(point, None);
+            on_capture(point);
+        }
     }
 }
 
@@ -238,5 +355,86 @@ pub fn is_target_captured(board: &Board, target: Point, defender: Color) -> bool
     match board.cell(target).and_then(|c| c) {
         Some(s) if s.color == defender => false,
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chain_larger_than_inline_storage_covers_the_board_edge() {
+        let mut board = Board::new(20);
+        let expected: HashSet<_> = (18..20)
+            .flat_map(|y| (0..20).map(move |x| Point::new(x, y)))
+            .collect();
+        for &point in &expected {
+            board.set(
+                point,
+                Some(Stone {
+                    color: Color::Black,
+                    fixed: false,
+                }),
+            );
+        }
+        assert_eq!(
+            collect_chain(&board, Point::new(19, 19), Color::Black),
+            expected
+        );
+    }
+
+    #[test]
+    fn adjacent_capture_matches_full_board_capture_on_valid_three_by_three_boards() {
+        let points: Vec<_> = (0..3)
+            .flat_map(|y| (0..3).map(move |x| Point::new(x, y)))
+            .collect();
+        for fixed_corners in [false, true] {
+            for layout in 0..3_u32.pow(points.len() as u32) {
+                let mut board = Board::new(3);
+                let mut cells = layout;
+                for &point in &points {
+                    let color = match cells % 3 {
+                        1 => Some(Color::Black),
+                        2 => Some(Color::White),
+                        _ => None,
+                    };
+                    cells /= 3;
+                    let fixed = fixed_corners && point.x != 1 && point.y != 1;
+                    board.set(point, color.map(|color| Stone { color, fixed }));
+                }
+                if points.iter().any(|&point| {
+                    board.cell(point).flatten().is_some_and(|stone| {
+                        !collect_chain(&board, point, stone.color).iter().any(|&p| {
+                            board.cell(p).flatten().unwrap().fixed
+                                || has_adjacent_liberty(&board, p)
+                        })
+                    })
+                }) {
+                    continue;
+                }
+                for &point in &points {
+                    for color in [Color::Black, Color::White] {
+                        let mut full = board.clone();
+                        let mut adjacent = board.clone();
+                        let expected = apply_play_without_ko(&mut full, color, point);
+                        let mut captured = HashSet::new();
+                        let actual = apply_play_on_valid_board(&mut adjacent, color, point, |p| {
+                            assert!(captured.insert(p));
+                        });
+                        assert_eq!(
+                            actual,
+                            expected.is_some(),
+                            "{board:?}, {color:?}, {point:?}"
+                        );
+                        assert_eq!(adjacent, full, "{board:?}, {color:?}, {point:?}");
+                        let expected_captures = expected
+                            .iter()
+                            .flat_map(|delta| delta.captures.iter().map(|&(point, _)| point))
+                            .collect();
+                        assert_eq!(captured, expected_captures);
+                    }
+                }
+            }
+        }
     }
 }
