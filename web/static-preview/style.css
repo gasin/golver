@@ -66,8 +66,8 @@ h3 { font-size: 1rem; }
 }
 .spec nav a { color: var(--brand); font-weight: 650; text-underline-offset: .2em; }
 .spec section { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1.25rem; }
-.spec h2, .spec section p + p { margin-bottom: .55rem; }
-.spec section p + p { margin-top: .45rem; }
+.spec h2 { margin-bottom: .55rem; }
+.spec section p + p { margin-top: .55rem; }
 .spec-terms {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -76,15 +76,6 @@ h3 { font-size: 1rem; }
 }
 .spec-terms dt { color: var(--brand); font-weight: 700; }
 .spec-terms dd { margin: 0; }
-.spec pre {
-  overflow: auto;
-  margin: .75rem 0 0;
-  padding: .65rem .8rem;
-  border: 1px solid var(--line);
-  border-radius: .55rem;
-  background: #fff;
-}
-
 #workspace {
   --accent: #205a46;
   --accent-wash: #e8f2ec;
@@ -326,8 +317,8 @@ button.point:focus-visible { outline-offset: -2px; z-index: 2; }
 }
 
 @media (max-width: 32rem) {
-  .spec-terms:not(.spec-properties) { grid-template-columns: 1fr; gap: 0; }
-  .spec-terms:not(.spec-properties) dd + dt { margin-top: .5rem; }
+  .spec-terms { grid-template-columns: 1fr; gap: 0; }
+  .spec-terms dd + dt { margin-top: .5rem; }
 }
 @media (max-width: 25rem) {
   .brand { gap: .2rem; flex-direction: column; }

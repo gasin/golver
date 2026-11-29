@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="golver の生存対象、外部石、死活判定、パスとコウ材、SGF 入力の仕様。">
-  <title>仕様 — golver</title>
+  <meta name="description" content="golver の詰碁モデル。局面、合法手、パスとコウ材、再訪、永久待ちの裁定、最善値を定義します。">
+  <title>モデル仕様 — golver</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -15,68 +15,78 @@
     </div>
   </header>
   <main class="spec">
-    <h1>仕様</h1>
-    <p>golver は、指定した石の連が、限られた着手範囲で生きられるかを読みます。生存対象と同じ色が守り、反対の色が攻めです。</p>
-    <nav aria-label="仕様ページの目次">
+    <h1>モデル仕様</h1>
+    <p>golver は、限られた範囲で打ち、指定した石の連の生死を争うゲームとして詰碁を扱います。生存対象と同じ色が守り、反対の色が攻めです。以下は Rust/Wasm 版の標準規則（<code>AttackDuty</code>）です。</p>
+    <nav aria-label="モデル仕様の目次">
       <ul>
-        <li><a href="#board-setup">盤面の指定</a></li>
-        <li><a href="#outside-stones">外部石と固定石</a></li>
-        <li><a href="#judgment">死活の判定</a></li>
-        <li><a href="#resources">パスとコウ材</a></li>
-        <li><a href="#sgf-format">SGF</a></li>
+        <li><a href="#state">問題と状態</a></li>
+        <li><a href="#outside-stones">盤上着手と終端</a></li>
+        <li><a href="#resources">資源差</a></li>
+        <li><a href="#repetition">再訪とコウ</a></li>
+        <li><a href="#waiting">永久待ちの裁定</a></li>
+        <li><a href="#value">値の比較と最善値</a></li>
       </ul>
     </nav>
 
-    <section id="board-setup" aria-labelledby="board-setup-heading">
-      <h2 id="board-setup-heading">盤面の指定</h2>
+    <section id="state" aria-labelledby="state-heading">
+      <h2 id="state-heading">問題と状態</h2>
+      <p>問題ごとに初期盤面、初手、生存対象の連を指す代表点一つ、着手点の集合 <code>Q</code> を定めます。</p>
       <dl class="spec-terms">
-        <dt>初手</dt><dd>最初に打つ色を選びます。</dd>
-        <dt>生存対象</dt><dd>調べたい連から石を一つ選びます。石の中央の青いひし形が代表点です。</dd>
-        <dt>着手点</dt><dd>探索中に打てる交点を指定します。初期配置で石がある交点にも印を付けられ、その石が取られて空けば着手候補になります。連や呼吸点は盤全体で調べます。</dd>
+        <dt>局面 <code>c = (b, t, K)</code></dt><dd>盤面 <code>b</code>、手番 <code>t</code>、コウ禁じ手の集合 <code>K</code> の組です。再訪はこの三つがすべて一致したときに起こります。</dd>
+        <dt>状態 <code>s = (c, v, H, I)</code></dt><dd>局面、累積資源差 <code>v</code>、手順の履歴 <code>H</code>、無限パス区間の記録 <code>I</code> を持ちます。履歴には各手の直前の局面と資源差、およびその手を記録します。</dd>
       </dl>
+      <p>初期状態では <code>K</code>、<code>H</code>、<code>I</code> は空で、<code>v = (0, 0)</code> です。問題全体に共通する初期資源差 <code>e</code> も、Web 版では <code>(0, 0)</code> とします。</p>
     </section>
 
     <section id="outside-stones" aria-labelledby="outside-stones-heading">
-      <h2 id="outside-stones-heading">外部石と固定石</h2>
-      <p>初期盤面で着手点の外に空の呼吸点を持つ連は、自動で外部石として扱います。探索中にその連が捕獲されることはなく、生存対象が同色の外部石につながれば「生き」です。</p>
-      <p>外側に空の呼吸点がなくても捕獲されない連として扱いたい場合は、連の石を一つ「固定石」に指定します。自動で外部石になる連は、通常、固定石の指定を省けます。</p>
-    </section>
-
-    <section id="judgment" aria-labelledby="judgment-heading">
-      <h2 id="judgment-heading">死活の判定</h2>
+      <h2 id="outside-stones-heading">盤上着手と終端</h2>
+      <p>通常の手番では、パスか <code>Q</code> 内の合法な盤上着手を選べます。着手は空点に限り、相手の石を取った後で、打った石の連に呼吸点が必要です。連・呼吸点・捕獲は盤全体で判定します。守りは、対象連と盤端だけで囲む一目の眼、および上下左右の一方に対象連、残る三方に攻め側の外部石がある駄目には打てません。</p>
+      <p>初期盤面で <code>Q</code> の外に空の呼吸点を持つ連や、固定石を含む連は外部石として扱います。探索中は、それらに同色でつながった石も捕獲されません。</p>
+      <p>盤面の終端を、初期盤面と各着手の直後に、再訪より先に確認します。</p>
       <dl class="spec-terms">
-        <dt>生き</dt><dd>守りが最善を尽くせば生存できます。外部石への接続や無条件生に加え、攻めが仕掛けても取れないセキが含まれます。</dd>
-        <dt>死に</dt><dd>守りが最善を尽くしても生存できません。対象の連が初めて捕獲された時点で、その手順の読みを終えます。</dd>
-        <dt>コウ</dt><dd>盤上着手を含む繰り返しで、同じ盤面・手番・コウ禁じ手に戻り、ひと巡りで資源差が変わらない場合の判定です。</dd>
-        <dt>未確定</dt><dd>計算の上限内で判定と手順が確定しなかった場合に表示します。</dd>
+        <dt>死に</dt><dd>対象の連が初めて捕獲され、代表点から守りの石がなくなった時点で確定します。</dd>
+        <dt>生き</dt><dd>対象の連が外部石を含む、対象連と盤端だけで囲む一目の眼が二つある、または Benson 法で無条件生が確認できる場合に確定します。</dd>
       </dl>
-      <p>守りは、対象の連と盤端だけで囲まれた一目の眼、および対象の連と攻め側の外部石三つに囲まれた駄目には打てません。双方がパスを続ける場合は、攻めが盤上で仕掛けた手順を読んで裁定します。</p>
     </section>
 
     <section id="resources" aria-labelledby="resources-heading">
-      <h2 id="resources-heading">パスとコウ材</h2>
-      <p>コウの禁じ手に打って直前の相手の着手前の盤面に戻すと、その手でコウ材を一つ使います。盤外で実際に打つコウ材の候補は入力せず、使った数と順番を記録します。</p>
+      <h2 id="resources-heading">資源差</h2>
+      <p>資源差 <code>v = (パス差, コウ材差)</code> は守りに有利な向きを正とします。パス差は「守りのパス数 − 攻めのパス数」、コウ材差は「攻めのコウ材使用数 − 守りのコウ材使用数」です。</p>
       <dl class="spec-terms">
-        <dt>パス差</dt><dd>盤上の繰り返しに入った時点での、守りのパス数から攻めのパス数を引いた値です。</dd>
-        <dt>コウ材差</dt><dd>同じ時点での、攻めが使ったコウ材数から守りが使ったコウ材数を引いた値です。</dd>
-        <dt>パス順・コウ材順</dt><dd>初手から繰り返しが一巡するまでに使った側を、黒・白で順に示します。コウ同士の比較では、パス差、コウ材差、パス順、コウ材順の順で比べます。差が正なら守りに有利です。</dd>
+        <dt>パス</dt><dd>盤面はそのままで、守りなら <code>(+1, 0)</code>、攻めなら <code>(−1, 0)</code> を加えます。</dd>
+        <dt>コウの取り返し</dt><dd><code>K</code> に含まれる点への着手にはコウ材を一つ使い、守りなら <code>(0, −1)</code>、攻めなら <code>(0, +1)</code> を加えます。コウ材は使用量として記録し、残数による制限は設けません。</dd>
+        <dt>ほかの盤上着手</dt><dd>資源差は変わりません。</dd>
       </dl>
-      <p>手順を進めると、その手までに黒・白が使った有限パスとコウ材の累計を確認できます。交互パスの無限区間（∞）は別に表示します。</p>
+      <p>手番を交代すると、新しい手番の側が合法な盤上着手でその手の直前の盤面へ戻せる点を、次の <code>K</code> とします。実盤面ではパスの直後に <code>K</code> が空になります。</p>
     </section>
 
-    <section id="sgf-format" aria-labelledby="sgf-format-heading">
-      <h2 id="sgf-format-heading">SGF</h2>
-      <p>編集画面の「SGF」欄で、現在の設定をコピーしたり、手元の問題を読み込んだりできます。</p>
-      <dl class="spec-terms spec-properties">
-        <dt><code>SZ</code></dt><dd>盤サイズ</dd>
-        <dt><code>PL</code></dt><dd>初手の色（黒は <code>B</code>、白は <code>W</code>）</dd>
-        <dt><code>AB</code>・<code>AW</code></dt><dd>黒石・白石の初期配置</dd>
-        <dt><code>TR</code></dt><dd>生存対象の代表点</dd>
-        <dt><code>MA</code></dt><dd>固定石（任意）</dd>
-        <dt><code>XQ</code></dt><dd>着手点を列挙する golver 独自の項目</dd>
+    <section id="repetition" aria-labelledby="repetition-heading">
+      <h2 id="repetition-heading">再訪とコウ</h2>
+      <p>同じ局面が最初に現れた時点を <code>j</code> とし、そこから現在までを一周期とします。周期に盤上着手が含まれる場合は、現在の資源差 <code>v</code> と周期入り時点の資源差 <code>vⱼ</code> の差 <code>v − vⱼ</code> で、その枝の値を決めます。符号はまずパス差を見て、それがゼロならコウ材差を見ます。</p>
+      <dl class="spec-terms">
+        <dt>正</dt><dd>周期を繰り返すほど守りに有利になるため「生き」。</dd>
+        <dt>負</dt><dd>周期を繰り返すほど攻めに有利になるため「死に」。</dd>
+        <dt>ゼロ</dt><dd><code>コウ(r, u)</code>。<code>r = e + vⱼ</code> は周期入り時点の資源差、<code>u</code> は初手から周期を閉じる手までのパス順とコウ材順です。</dd>
       </dl>
-      <p>例題「アタリ」は3路盤です。左上の白石が生存対象で、黒がその下の <code>A2</code> に打ちます。SGF は左上を <code>aa</code> として数えるため、その着手点は <code>ab</code> になります。</p>
-      <pre><code>(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])</code></pre>
+      <p>たとえば、周期入りの差が <code>(0, +1)</code> で、一周期の消費が双方のコウ材一つずつなら、周期内の変化は <code>(0, 0)</code> です。その枝の値は資源差 <code>(0, +1)</code> を持つ「コウ」になります。</p>
+    </section>
+
+    <section id="waiting" aria-labelledby="waiting-heading">
+      <h2 id="waiting-heading">永久待ちの裁定</h2>
+      <p>コウ禁じ手が空の状態から連続2パスで同じ局面へ戻ると、その2手を交互パスの無限区間として記録します。資源差は相殺され、パス順には最初にパスした側を区間の開始側として残します。コウ禁じ手を解消するための先行パスや、区間の直後に手番を渡す追加の1パスは、有限パスとして数えます。</p>
+      <p>区間の直後は盤上に打つか、追加で1回パスできます。その後は盤上に打つか、双方が待ち続ける場合の値で裁定します。裁定自体は着手にも資源消費にも数えません。裁定値は、待ちの盤面で攻めが自分の手番から仕掛けた場合の最善値をもとに決めます。</p>
+      <dl class="spec-terms">
+        <dt>仕掛けがない</dt><dd>裁定は「生き」。</dd>
+        <dt>仕掛けの値が生き・死に</dt><dd>その値を裁定に使います。</dd>
+        <dt>仕掛けの値がコウ</dt><dd>同じ盤面を攻め番・資源差ゼロ・空の履歴から読み直します。攻めが中立のコウ（資源差ゼロ、消費順も空）より有利な値を保証できれば「死に」とし、それ以外は元のコウの値を使います。</dd>
+      </dl>
+    </section>
+
+    <section id="value" aria-labelledby="value-heading">
+      <h2 id="value-heading">値の比較と最善値</h2>
+      <p>守りから見た値の順序は <strong>死に &lt; コウ &lt; 生き</strong> です。コウ同士は、パス差、コウ材差、パス順、コウ材順の順に比べ、最初に差が出た項目で決めます。</p>
+      <p>消費順は列の先頭から比較します。パスは守りを <code>+1</code>、攻めを <code>−1</code>、コウ材は守りを <code>−1</code>、攻めを <code>+1</code> とし、片方の列が終わった箇所では <code>0</code> と比較します。無限区間は交互パスの列として照合し、同じ側から始まる無限区間同士に達したら、双方の区間を飛ばして後続を比べます。</p>
+      <p>各手番で守りは選択肢の値を最大化し、攻めは最小化します。双方がそう打ったときの初期状態の値が問題の判定です。Web 版の「未確定」は、計算上限内に値や手順が確定しなかった場合の表示です。</p>
     </section>
   </main>
 </body>
