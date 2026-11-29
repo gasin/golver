@@ -45,7 +45,7 @@ struct Options {
     /// Append all fixtures/benchmarks/*.sgf to the normal fixture suite, sorted by path.
     #[arg(long, conflicts_with = "sgf")]
     include_benchmarks: bool,
-    /// Include distinct physical boards, raw ko value, physical SGF trace and normalized input.
+    /// Include visited and cached board counts, raw ko value, SGF trace and normalized input.
     /// Counts boards during warm-up. Timed runs use the ordinary solver.
     #[arg(long)]
     compare_data: bool,
@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let header = "fixture\tturn\ttarget\tmode\tlimit\truns\tresult\tevaluations\tnormal\tpass_adjudication\trebased_cache_hits\tmedian_ms";
     if options.compare_data {
-        println!("{header}\tvisited_boards\tko_pass_delta\tko_threat_delta\tko_pass_order\tko_threat_order\tsgf_path\ttrace_end\tfirst_seen_at\tinfinite_passes\tinput_sgf");
+        println!("{header}\tvisited_boards\tko_pass_delta\tko_threat_delta\tko_pass_order\tko_threat_order\tsgf_path\ttrace_end\tfirst_seen_at\tinfinite_passes\tinput_sgf\tcached_boards\tcached_nonterminal_boards");
     } else {
         println!("{header}");
     }
@@ -132,7 +132,13 @@ fn measure_sgf(
     let (problem, points) = load_problem_with_move_points(&root.join(path), 361)?;
     let mut points = points.ok_or_else(|| format!("{}: XQ is required", path.display()))?;
     points.sort_by_key(|point| point.to_sgf());
-    measure(&path.display().to_string(), &problem, &points, options, ranker)
+    measure(
+        &path.display().to_string(),
+        &problem,
+        &points,
+        options,
+        ranker,
+    )
 }
 
 fn measure(
@@ -142,7 +148,8 @@ fn measure(
     options: &Options,
     ranker: Option<&MoveRanker>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut game = LocalGame::new(problem, points).map_err(|error| format!("{fixture}: {error}"))?;
+    let mut game =
+        LocalGame::new(problem, points).map_err(|error| format!("{fixture}: {error}"))?;
     if let Some(ranker) = ranker {
         game = game
             .with_move_ranker(ranker)
@@ -161,10 +168,10 @@ fn measure(
     };
     let mut value_only = None;
     for &mode in modes {
-        let (warmup, visited_boards) = if options.compare_data {
+        let (warmup, board_counts) = if options.compare_data {
             let trace = matches!(mode, Mode::Trace);
             let (report, count) =
-                game.solve_counting_boards(Resources::default(), options.budget, trace);
+                game.solve_counting_board_states(Resources::default(), options.budget, trace);
             (Sample::from_report(report, trace)?, Some(count))
         } else {
             (solve(&game, mode, options.budget, false)?, None)
@@ -202,14 +209,17 @@ fn measure(
             samples[middle]
         };
         let stats = warmup.stats;
-        let extra = match (visited_boards, ko_fields) {
-            (Some(count), Some(ko_fields)) => {
+        let extra = match (board_counts, ko_fields) {
+            (Some(counts), Some(ko_fields)) => {
                 let trace_fields = warmup.trace_fields(problem.to_play, points);
                 let sgf = problem_with_move_points_to_sgf(problem, Some(points));
                 format!(
-                    "\t{count}\t{}\t{}\t{sgf}",
+                    "\t{}\t{}\t{}\t{sgf}\t{}\t{}",
+                    counts.visited,
                     ko_fields.join("\t"),
-                    trace_fields.join("\t")
+                    trace_fields.join("\t"),
+                    counts.cached,
+                    counts.cached_nonterminal
                 )
             }
             _ => String::new(),

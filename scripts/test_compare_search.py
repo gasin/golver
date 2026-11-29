@@ -22,7 +22,7 @@ ALIVE = dict(ROW, result="Alive", ko_pass_delta="", ko_threat_delta="", ko_pass_
 
 def write_snapshot(path, rows):
     with path.open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=list(ROW), delimiter="\t")
+        writer = csv.DictWriter(file, fieldnames=list(rows[0] if rows else ROW), delimiter="\t")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -76,6 +76,16 @@ class ComparisonTests(unittest.TestCase):
                 result = self.compare([before], [after])
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertIn(verdict, result.stdout)
+
+    def test_cached_boards_are_compared_when_present_in_both_snapshots(self):
+        before = dict(ROW, cached_boards="10", cached_nonterminal_boards="7")
+        after = dict(ROW, cached_boards="8", cached_nonterminal_boards="6")
+        result = self.compare([before], [after])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        row = next(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+        self.assertEqual((row["cached_boards_delta"], row["cached_nonterminal_boards_delta"]), ("-2", "-1"))
+        self.assertEqual(self.compare([ROW], [after]).returncode, 0)
+        self.assertEqual(self.compare([before], [dict(after, cached_boards="2")]).returncode, 2)
 
     def test_full_value_and_trace_differences_are_reported(self):
         for row, field, value in [
@@ -153,6 +163,29 @@ class ComparisonTests(unittest.TestCase):
                      [dict(ROW, target="bb")], [ROW, ROW], []]:
             with self.subTest(rows=rows):
                 self.assertEqual(self.compare([ROW], rows).returncode, 2)
+
+    def test_subset_still_checks_candidate_identity_and_setup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory) / "before.tsv"
+            candidate = Path(directory) / "after.tsv"
+            write_snapshot(baseline, [VALUE, ROW])
+            write_snapshot(candidate, [ROW])
+            self.assertEqual(run_tool(baseline, candidate).returncode, 2)
+            compared = run_tool("--subset", baseline, candidate)
+            self.assertEqual(compared.returncode, 0, compared.stderr)
+            self.assertEqual(len(compared.stdout.splitlines()), 2)
+            for row in (dict(ROW, fixture="extra"), dict(ROW, input_sgf="changed"),
+                        dict(ROW, limit="100")):
+                write_snapshot(candidate, [row])
+                self.assertEqual(run_tool("--subset", baseline, candidate).returncode, 2)
+
+    def test_cnn_model_settings_must_match_when_recorded(self):
+        baseline = dict(ROW, cnn_model_sha256="a" * 64, cnn_min_candidates="4")
+        self.assertEqual(self.compare([baseline], [baseline]).returncode, 0)
+        for row in (ROW, dict(baseline, cnn_model_sha256="b" * 64),
+                    dict(baseline, cnn_min_candidates="5"),
+                    dict(baseline, cnn_min_candidates="1")):
+            self.assertEqual(self.compare([baseline], [row]).returncode, 2)
 
 
 if __name__ == "__main__":
