@@ -4,9 +4,13 @@ let defaults = [
   { title: 'アタリ', url: './examples/one_move_capture.sgf', preset: { order: 0 } },
 ];
 const storageKey = 'golver.saved-sgf.v1';
+const columnNames = 'ABCDEFGHJKLMNOPQRST';
 const example = document.querySelector('#example');
 const newProblem = document.querySelector('#new-problem');
 const board = document.querySelector('#board');
+const boardFrame = document.querySelector('#board-frame');
+const boardColumns = document.querySelector('#board-columns');
+const boardRows = document.querySelector('#board-rows');
 const boardSize = document.querySelector('#board-size');
 const toPlay = document.querySelector('#to-play');
 const tools = [...document.querySelectorAll('input[name="tool"]')];
@@ -295,11 +299,32 @@ function render(preview, replaceSgf = false) {
   boardSize.value = String(preview.size);
   toPlay.value = preview.turn;
   viewedMove = 0;
-  board.hidden = false;
+  boardFrame.hidden = false;
   renderHeading();
   renderResult(preview.result, preview.ko);
   renderBoard();
   renderTrace();
+}
+
+function boardCoordinate(point, size) {
+  const column = columnNames[point.charCodeAt(0) - 97];
+  const row = size - (point.charCodeAt(1) - 97);
+  return `${column}${row}`;
+}
+
+function renderBoardCoordinates(size) {
+  if (boardColumns.childElementCount === size) return;
+  boardFrame.style.setProperty('--size', size);
+  boardColumns.replaceChildren();
+  boardRows.replaceChildren();
+  for (let index = 0; index < size; index++) {
+    const column = document.createElement('span');
+    column.textContent = columnNames[index];
+    boardColumns.append(column);
+    const row = document.createElement('span');
+    row.textContent = size - index;
+    boardRows.append(row);
+  }
 }
 
 function renderBoard() {
@@ -307,7 +332,7 @@ function renderBoard() {
   const step = viewedMove === 0 ? null : displayedTrace().steps[viewedMove - 1];
   const snapshot = step ? step.board : current.board;
   board.replaceChildren();
-  board.style.setProperty('--size', current.size);
+  renderBoardCoordinates(current.size);
   turn.textContent = step ? `${viewedMove}手目 · ${moveLabel(step, viewedMove - 1)}` : `${current.size}路盤 · ${stoneColor(current.turn)}番`;
   editNote.textContent = toolHelp[activeTool];
   const stonesByColor = { B: [], W: [] };
@@ -329,8 +354,9 @@ function renderBoard() {
 
     const isTarget = i === targetIndex && stone?.color === targetColor;
     const isMove = Boolean(points?.has(name));
+    const coordinate = boardCoordinate(name, current.size);
     if (stone) {
-      stonesByColor[stone.color].push(name);
+      stonesByColor[stone.color].push(coordinate);
       addMark(point, 'stone ' + (stone.color === 'B' ? 'black' : 'white') + (stone.fixed ? ' fixed' : ''));
     }
     if (isTarget) {
@@ -342,7 +368,7 @@ function renderBoard() {
 
     if (editing) {
       point.type = 'button';
-      const labels = [name, stone ? `${stoneColor(stone.color)}石` : '空点'];
+      const labels = [coordinate, stone ? `${stoneColor(stone.color)}石` : '空点'];
       if (stone?.fixed) labels.push('固定石');
       if (isTarget) labels.push('生存対象');
       if (isMove) labels.push('着手点');
@@ -360,8 +386,8 @@ function renderBoard() {
     turn.textContent,
     `黒石 ${stonesByColor.B.join('、') || 'なし'}`,
     `白石 ${stonesByColor.W.join('、') || 'なし'}`,
-    showsTarget ? `生存対象 ${current.target}` : '',
-    points?.size ? `着手点 ${[...points].join('、')}` : '',
+    showsTarget ? `生存対象 ${boardCoordinate(current.target, current.size)}` : '',
+    points?.size ? `着手点 ${[...points].map(point => boardCoordinate(point, current.size)).join('、')}` : '',
   ].filter(Boolean).join('。');
   legendTarget.hidden = !showsTarget;
   legendMoves.hidden = !points?.size;
@@ -432,7 +458,8 @@ function resizeBoard(size) {
 }
 
 function moveLabel(step, index) {
-  return `${stoneColor(step.color)} ${step.point ?? 'パス'}${koThreats[index] ? '（コウ材）' : ''}`;
+  const move = step.point ? boardCoordinate(step.point, current.size) : 'パス';
+  return `${stoneColor(step.color)} ${move}${koThreats[index] ? '（コウ材）' : ''}`;
 }
 
 function displayedTrace() {
