@@ -86,3 +86,16 @@ cargo run -p tsumego_web
 3. 同じ GitHub アカウントで、スマホからその URL を開きます。**エディタ**に進むと、SGF の登録と死活計算を試せます。
 
 URL は Codespace の起動中に使えます。停止したら [Codespaces の一覧](https://github.com/codespaces) から再開します。すでに作成済みの環境に設定を反映する場合は、VS Code のメニューから **Rebuild Container** を選びます。登録した SGF は Codespace の作業ツリーに保存されます。 [GitHub のポート転送手順](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
+
+## Cloudflare Pages で公開する
+
+公開するのは静的ビルドの `web/dist-static/` です。ブラウザ内で死活を計算し、登録した問題はそのブラウザに保存されます。
+
+1. Cloudflare Pages で golver 用の Direct Upload プロジェクトを作り、本番ブランチを `main` にします。初回は GitHub Actions の `Solver checks` が `main` で生成した `golver-static-site` を展開し、`index.html` が直下にあるフォルダをアップロードできます。
+2. Pages プロジェクトの **Custom domains** で `golver.gasin.dev` を追加します。ブラウザに登録した問題はオリジンごとに保存されるので、利用者にはこの URL を案内します。
+3. GitHub Actions から公開する場合は、`gasin/golver` の Actions に次を設定します。
+   - リポジトリ変数 `CLOUDFLARE_PAGES_PROJECT` に、作成した Pages プロジェクト名。
+   - リポジトリシークレット `CLOUDFLARE_ACCOUNT_ID` と `CLOUDFLARE_API_TOKEN`。API トークンには対象アカウントの **Cloudflare Pages: Edit** 権限が必要です。
+4. GitHub の **Actions → Solver checks → Run workflow** で `main` を選び、`deploy_pages` をオンにして実行します。Rust・Wasm と Lean のチェックが通過すると、同じ実行で生成した静的ファイルが Cloudflare Pages に配信されます。
+
+[Cloudflare Pages の CI 連携](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/) · [独自ドメインの設定](https://developers.cloudflare.com/pages/configuration/custom-domains/)
