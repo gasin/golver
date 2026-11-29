@@ -25,10 +25,12 @@ const titles = {
   pass_clears_ko_ban: 'コウの取り返しを見送るパス',
   seki_pass_settlement: 'セキ',
   '6x6_life': '6路盤の死活',
+  six_by_six_ko: '6路盤のコウ',
 };
 // Only representative starting positions appear in the problem picker.
 const presets = ['one_move_capture', 'seki_pass_settlement', 'ordinary_ko_model', 'two_stage_ko_reference',
-  'one_approach_ko_reference', 'mannen_ko_reference', 'bent_four_reference'];
+  'one_approach_ko_reference', 'mannen_ko_reference', 'bent_four_reference',
+  'pass_wait_ko', 'false_two_stage_ko_reference', 'six_by_six_ko'];
 const index = [];
 const examples = new Map();
 let checked = 0;

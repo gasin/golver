@@ -1,0 +1,14 @@
+max_region_points = 361
+note = "6路盤のコウ。黒先、白 db が生存対象。"
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "-"
+
+[expect.preview]
+status = "Ko"
+pass_difference = 1
+ko_threat_difference = 1
+passes = ["W"]
+ko_threats = ["B", "B", "W"]
