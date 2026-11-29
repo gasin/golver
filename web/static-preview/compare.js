@@ -3,6 +3,7 @@ import { boardCoordinate } from './setup.js';
 const status = document.querySelector('#comparison-status');
 const scale = document.querySelector('#value-scale');
 const detail = document.querySelector('#compare-detail');
+const metrics = document.querySelector('#compare-metrics');
 const outcomes = { Dead: '死に', Ko: 'コウ', Alive: '生き' };
 const colors = { B: '黒', W: '白' };
 const difference = new Intl.NumberFormat('ja', { signDisplay: 'exceptZero' });
@@ -15,7 +16,7 @@ function renderScale(entries, neutral) {
   }
   const regions = new Map();
   for (const [rank, examples] of [...tiers].sort(([a], [b]) => b - a)) {
-    const { result, ko } = examples[0];
+    const { result } = examples[0];
     const name = result !== 'Ko' ? outcomes[result]
       : rank === neutral.rank ? '中立のコウ'
       : rank > neutral.rank ? '守り寄りのコウ' : '攻め寄りのコウ';
@@ -36,12 +37,6 @@ function renderScale(entries, neutral) {
 
     const tier = document.createElement('li');
     tier.className = 'value-tier';
-    if (ko) {
-      const metrics = document.createElement('p');
-      metrics.className = 'value-metrics';
-      metrics.textContent = `パス差 ${difference.format(ko.pass_difference)} ／ コウ材差 ${difference.format(ko.ko_threat_difference)}`;
-      tier.append(metrics);
-    }
     const problems = document.createElement('ul');
     problems.className = 'value-problems';
     problems.setAttribute('role', 'list');
@@ -49,11 +44,18 @@ function renderScale(entries, neutral) {
       const item = document.createElement('li');
       if (entry.reference) {
         item.className = 'neutral-reference';
-        item.textContent = '消費順なし';
+        item.append(renderMetrics(entry.ko));
       } else {
         const disclosure = document.createElement('details');
         const summary = document.createElement('summary');
-        summary.textContent = entry.title;
+        const overview = document.createElement('span');
+        overview.className = 'value-overview';
+        const title = document.createElement('span');
+        title.className = 'example-title';
+        title.textContent = entry.title;
+        overview.append(title);
+        if (entry.ko) overview.append(renderMetrics(entry.ko));
+        summary.append(overview);
         disclosure.append(summary, renderDetail(entry));
         item.append(disclosure);
       }
@@ -64,10 +66,11 @@ function renderScale(entries, neutral) {
   }
 }
 
-function renderBoard(board, example) {
-  const { size, target, board: positions, move_points } = example;
+function renderBoard(board, example, positions, lastMove = null) {
+  const { size, target, move_points } = example;
   const moves = new Set(move_points);
   const stones = { B: [], W: [] };
+  board.replaceChildren();
   board.style.setProperty('--size', size);
   for (const [index, stone] of positions.entries()) {
     const x = index % size;
@@ -96,12 +99,18 @@ function renderBoard(board, example) {
       marker.className = 'move-point';
       point.append(marker);
     }
+    if (name === lastMove) {
+      const marker = document.createElement('span');
+      marker.className = 'last-move';
+      point.append(marker);
+    }
     board.append(point);
   }
   board.setAttribute('aria-label', [
     `${size}路盤`, `生存対象 ${boardCoordinate(target, size)}`,
     `黒石 ${stones.B.join('、') || 'なし'}`, `白石 ${stones.W.join('、') || 'なし'}`,
     `着手点 ${[...moves].map(point => boardCoordinate(point, size)).join('、') || 'なし'}`,
+    ...(lastMove ? [`直前の着手 ${boardCoordinate(lastMove, size)}`] : []),
   ].join('。'));
 }
 
@@ -110,15 +119,16 @@ function renderSequence(cell, sequence) {
     cell.textContent = 'なし';
     return;
   }
-  const list = document.createElement('ol');
+  const list = document.createElement('span');
   list.className = 'compare-sequence';
   for (const step of sequence) {
-    const item = document.createElement('li');
+    const item = document.createElement('span');
     if (typeof step === 'string') {
       item.textContent = colors[step];
       item.dataset.color = step;
     } else {
       item.textContent = `${step.repeat.map(color => colors[color]).join('・')} ∞`;
+      item.setAttribute('role', 'img');
       item.setAttribute('aria-label', `${step.repeat.map(color => colors[color]).join('・')}の交互パスが続く無限区間`);
     }
     list.append(item);
@@ -126,16 +136,50 @@ function renderSequence(cell, sequence) {
   cell.append(list);
 }
 
+function renderMetrics(ko) {
+  const content = metrics.content.cloneNode(true);
+  content.querySelector('[data-metric="pass-difference"]').textContent = difference.format(ko.pass_difference);
+  content.querySelector('[data-metric="ko-threat-difference"]').textContent = difference.format(ko.ko_threat_difference);
+  renderSequence(content.querySelector('[data-metric="passes"]'), ko.passes);
+  renderSequence(content.querySelector('[data-metric="ko-threats"]'), ko.ko_threats);
+  return content;
+}
+
 function renderDetail(example) {
-  const { target_color: defender, ko, turn } = example;
+  const { target_color: defender, turn, scene } = example;
   const content = detail.content.cloneNode(true);
-  content.querySelector('.compare-sides').textContent = `守り ${colors[defender]} ／ 初手 ${colors[turn]}`;
-  renderBoard(content.querySelector('.compare-board'), example);
-  content.querySelector('.compare-metrics').hidden = !ko;
-  if (ko) {
-    renderSequence(content.querySelector('[data-metric="passes"]'), ko.passes);
-    renderSequence(content.querySelector('[data-metric="ko-threats"]'), ko.ko_threats);
+  const sides = content.querySelector('.compare-sides');
+  const board = content.querySelector('.compare-board');
+  sides.textContent = `守り ${colors[defender]}`;
+  if (!scene) {
+    sides.textContent += ` ／ 初手 ${colors[turn]}`;
+    renderBoard(board, example, example.board);
+    return content;
   }
+
+  content.querySelector('.compare-scene').hidden = false;
+  const event = content.querySelector('.compare-event');
+  const prefix = `${scene.move_number}手目 · ${colors[scene.color]}が`;
+  if (scene.point === null) {
+    event.textContent = `${prefix}パス`;
+    renderBoard(board, example, scene.board);
+    return content;
+  }
+
+  const toggle = content.querySelector('.compare-toggle');
+  const move = `${prefix} ${boardCoordinate(scene.point, example.size)} でコウ取り`;
+  let before = false;
+  function showPosition() {
+    event.textContent = `${move}（${before ? '直前' : '直後'}）`;
+    toggle.textContent = before ? '直後の局面を見る' : '直前の局面を見る';
+    renderBoard(board, example, before ? scene.before : scene.board, before ? null : scene.point);
+  }
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    before = !before;
+    showPosition();
+  });
+  showPosition();
   return content;
 }
 

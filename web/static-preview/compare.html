@@ -21,19 +21,27 @@
   </header>
   <main class="comparison">
     <h1>例題の比較</h1>
-    <p class="comparison-intro">上ほど守りに有利です。同じ段の例題は同じ値です。例題名を開くと盤面と消費順を確認できます。</p>
+    <p class="comparison-intro">上ほど守りに有利です。同じ段の例題は同じ値です。例題名を開くと盤面を確認できます。</p>
     <p id="comparison-status" role="status">例題を読み込み中です。</p>
     <ol id="value-scale" class="value-scale" aria-label="守りに有利な順に並べた例題" role="list" hidden></ol>
   </main>
   <template id="compare-detail">
     <div class="compare-detail">
       <p class="compare-sides"></p>
+      <div class="compare-scene" hidden>
+        <p class="compare-event" aria-live="polite"></p>
+        <button class="compare-toggle" type="button" hidden>直前の局面を見る</button>
+      </div>
       <div class="board compare-board" role="img"></div>
-      <dl class="compare-metrics">
-        <dt>パス順</dt><dd data-metric="passes"></dd>
-        <dt>コウ材順</dt><dd data-metric="ko-threats"></dd>
-      </dl>
     </div>
+  </template>
+  <template id="compare-metrics">
+    <span class="compare-metrics">
+      <span class="compare-metric">パス差<span data-metric="pass-difference"></span></span>
+      <span class="compare-metric">コウ材差<span data-metric="ko-threat-difference"></span></span>
+      <span class="compare-metric">パス順<span data-metric="passes"></span></span>
+      <span class="compare-metric">コウ材順<span data-metric="ko-threats"></span></span>
+    </span>
   </template>
 </body>
 </html>

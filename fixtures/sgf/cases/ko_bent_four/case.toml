@@ -1,0 +1,14 @@
+max_region_points = 361
+note = "コウ付きの曲がり四目。6路盤のF6に白石を置き、5路盤の例と同じ着手範囲で比較する。"
+
+[expect]
+load = "ok"
+validate = "ok"
+life = "-"
+
+[expect.preview]
+status = "Ko"
+pass_difference = 1
+ko_threat_difference = 0
+passes = ["B", { repeat = ["B", "W"] }]
+ko_threats = ["B", "W"]

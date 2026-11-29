@@ -21,7 +21,7 @@ const titles = {
   one_approach_two_stage_ko_reference: '一手ヨセ二段コウ',
   mannen_ko_reference: '万年コウ',
   bent_four_reference: '隅の曲がり四目',
-  pass_wait_ko: '5路盤のパス待ち',
+  ko_bent_four: 'コウ付きの曲がり四目',
   pass_clears_ko_ban: 'コウの取り返しを見送るパス',
   seki_pass_settlement: 'セキ',
   '6x6_life': '6路盤の死活',
@@ -30,7 +30,7 @@ const titles = {
 // Only representative starting positions appear in the problem picker.
 const presets = ['one_move_capture', 'seki_pass_settlement', 'ordinary_ko_model', 'two_stage_ko_reference',
   'one_approach_ko_reference', 'mannen_ko_reference', 'bent_four_reference',
-  'pass_wait_ko', 'false_two_stage_ko_reference', 'six_by_six_ko'];
+  'ko_bent_four', 'false_two_stage_ko_reference', 'six_by_six_ko'];
 const index = [];
 const examples = new Map();
 const comparison = [];
@@ -121,9 +121,19 @@ for (const { slug, source, scenarios, expected } of fixtures) {
     const entry = { title, turn, target, target_color: board[y * size + x].color, url: `./examples/${file}`, result, ko, search_work, preset };
     index.push(entry);
     if (preset && result !== 'Unknown') {
+      let scene;
+      if (result === 'Ko' && trace.first_ko_or_pass !== undefined) {
+        const index = trace.first_ko_or_pass;
+        const step = trace.steps[index];
+        scene = {
+          ...step,
+          move_number: index + 1,
+          before: step.point === null ? undefined : trace.steps[index - 1]?.board ?? board,
+        };
+      }
       comparison.push({
         id: slug, title, turn, target, target_color: entry.target_color, result, ko, size,
-        board, move_points: setup.move_points,
+        board, move_points: setup.move_points, scene,
       });
     }
   }

@@ -270,6 +270,24 @@ struct Trace {
     reason: &'static str,
     first_seen_at: Option<usize>,
     infinite_passes: Vec<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first_ko_or_pass: Option<usize>,
+}
+
+fn creates_ko(
+    game: &LocalGame<'_>,
+    points: &[Point],
+    before: &Board,
+    after: &Board,
+    next_side: Side,
+) -> bool {
+    let mut captured = points.iter().enumerate().filter(|&(_, &point)| {
+        before.cell(point).flatten().is_some() && after.cell(point) == Some(None)
+    });
+    let Some((index, _)) = captured.next() else {
+        return false;
+    };
+    captured.next().is_none() && game.place(after, next_side, index).as_ref() == Some(before)
 }
 
 impl Trace {
@@ -284,13 +302,27 @@ impl Trace {
         let mut side = root.turn;
         let mut color = problem.to_play;
         let mut steps = Vec::with_capacity(line.moves.len());
+        let find_scene = matches!(line.value, Value::Ko { .. });
+        let mut first_ko_or_pass = None;
         for played in line.moves {
             let point = match played {
-                Move::Pass => None,
+                Move::Pass => {
+                    if find_scene {
+                        first_ko_or_pass.get_or_insert(steps.len());
+                    }
+                    None
+                }
                 Move::Play(index) => {
-                    board = game
+                    let after = game
                         .place(&board, side, index)
                         .ok_or("選ばれた着手を再現できませんでした")?;
+                    if find_scene
+                        && first_ko_or_pass.is_none()
+                        && creates_ko(game, points, &board, &after, side.opponent())
+                    {
+                        first_ko_or_pass = Some(steps.len());
+                    }
+                    board = after;
                     Some(points[index].to_sgf())
                 }
             };
@@ -312,6 +344,7 @@ impl Trace {
             reason,
             first_seen_at,
             infinite_passes: line.infinite_passes,
+            first_ko_or_pass,
         })
     }
 }
