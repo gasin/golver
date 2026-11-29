@@ -17,14 +17,12 @@ function renderScale(entries, neutral) {
   const regions = new Map();
   for (const [rank, examples] of [...tiers].sort(([a], [b]) => b - a)) {
     const { result } = examples[0];
-    const name = result !== 'Ko' ? outcomes[result]
-      : rank === neutral.rank ? '中立のコウ'
+    const name = result !== 'Ko' || rank === neutral.rank ? outcomes[result]
       : rank > neutral.rank ? '守り寄りのコウ' : '攻め寄りのコウ';
     if (!regions.has(name)) {
       const region = document.createElement('li');
       region.className = 'value-region';
       region.dataset.outcome = result;
-      if (rank === neutral.rank) region.dataset.neutral = '';
       const heading = document.createElement('h2');
       heading.textContent = name;
       const rows = document.createElement('ol');
@@ -42,23 +40,19 @@ function renderScale(entries, neutral) {
     problems.setAttribute('role', 'list');
     for (const entry of examples) {
       const item = document.createElement('li');
-      if (entry.reference) {
-        item.className = 'neutral-reference';
-        item.append(renderMetrics(entry.ko));
-      } else {
-        const disclosure = document.createElement('details');
-        const summary = document.createElement('summary');
-        const overview = document.createElement('span');
-        overview.className = 'value-overview';
-        const title = document.createElement('span');
-        title.className = 'example-title';
-        title.textContent = entry.title;
-        overview.append(title);
-        if (entry.ko) overview.append(renderMetrics(entry.ko));
-        summary.append(overview);
-        disclosure.append(summary, renderDetail(entry));
-        item.append(disclosure);
-      }
+      const disclosure = document.createElement('details');
+      disclosure.open = true;
+      const summary = document.createElement('summary');
+      const overview = document.createElement('span');
+      overview.className = 'value-overview';
+      const title = document.createElement('span');
+      title.className = 'example-title';
+      title.textContent = entry.title;
+      overview.append(title);
+      if (entry.ko) overview.append(renderMetrics(entry.ko));
+      summary.append(overview);
+      disclosure.append(summary, renderDetail(entry));
+      item.append(disclosure);
       problems.append(item);
     }
     tier.append(problems);
@@ -146,11 +140,9 @@ function renderMetrics(ko) {
 }
 
 function renderDetail(example) {
-  const { target_color: defender, scene } = example;
+  const { scene } = example;
   const content = detail.content.cloneNode(true);
-  const sides = content.querySelector('.compare-sides');
   const board = content.querySelector('.compare-board');
-  sides.textContent = `守り ${colors[defender]}`;
   if (!scene) {
     renderBoard(board, example, example.board);
     return content;
@@ -185,7 +177,7 @@ try {
   if (!response.ok) throw new Error('Comparison examples are unavailable');
   const entries = await response.json();
   const neutral = entries.find(entry => entry.reference);
-  renderScale(entries, neutral);
+  renderScale(entries.filter(entry => !entry.reference), neutral);
   status.hidden = true;
   scale.hidden = false;
 } catch {

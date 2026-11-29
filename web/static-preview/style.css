@@ -178,13 +178,10 @@ h3 { font-size: 1rem; }
 .value-problems details[open] > summary::before { content: "−"; }
 .value-problems summary:hover { background: #eff5f0; }
 .value-overview { display: grid; gap: .35rem .7rem; }
-.neutral-reference { padding: .25rem .35rem .25rem 1.6rem; }
 .comparison [data-outcome="Alive"] { --outcome-wash: #e0f1e7; --outcome-ink: #20543e; }
 .comparison [data-outcome="Dead"] { --outcome-wash: #f8e8e4; --outcome-ink: #8b3631; }
 .comparison [data-outcome="Ko"] { --outcome-wash: #fbefd8; --outcome-ink: #754819; }
-.comparison [data-neutral] { --outcome-wash: #e4edf2; --outcome-ink: #294c60; }
 .compare-detail { padding: .35rem .35rem .65rem 1.6rem; }
-.compare-sides { margin: .1rem 0 .55rem; font-size: .875rem; color: var(--ink-muted); }
 .compare-scene { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; margin-bottom: .65rem; }
 .compare-event { color: var(--outcome-ink); font-weight: 650; }
 button.compare-toggle { min-height: 2.35rem; padding: .3rem .55rem; color: var(--brand); font-size: .875rem; }
