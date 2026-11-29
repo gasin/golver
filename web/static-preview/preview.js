@@ -4,7 +4,6 @@ let defaults = [
   { title: '一手で取る', url: './examples/one_move_capture.sgf' },
 ];
 const storageKey = 'golver.saved-sgf.v1';
-const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 const example = document.querySelector('#example');
 const newProblem = document.querySelector('#new-problem');
 const board = document.querySelector('#board');
@@ -38,6 +37,7 @@ let current = null;
 let points = null;
 let savedId = null;
 let busy = false;
+let worker = null;
 let requestId = 0;
 let viewedMove = 0;
 const numberFormat = new Intl.NumberFormat('ja-JP');
@@ -46,8 +46,8 @@ const differenceFormat = new Intl.NumberFormat('ja-JP', { signDisplay: 'exceptZe
 function savedProblems() {
   try {
     const data = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
-    return Array.isArray(data) ? data.filter(({ id, title, sgf }) =>
-      typeof id === 'string' && typeof title === 'string' && typeof sgf === 'string') : [];
+    return Array.isArray(data) ? data.filter(entry =>
+      typeof entry?.id === 'string' && typeof entry.title === 'string' && typeof entry.sgf === 'string') : [];
   } catch {
     return [];
   }
@@ -159,22 +159,41 @@ function announce(message, error = false) {
 function requestPreview(input) {
   const id = ++requestId;
   return new Promise((resolve, reject) => {
+    const unavailable = 'ソルバを読み込めませんでした。もう一度お試しください。';
+    try {
+      worker ??= new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    } catch {
+      reject(new Error(unavailable));
+      return;
+    }
+
+    const activeWorker = worker;
     const timeoutMs = input.calculate ? 120_000 : 30_000;
-    const timeout = setTimeout(() => finish(new Error('計算に時間がかかっています')), timeoutMs);
+    const timeout = setTimeout(() => restart('処理が時間切れになりました。もう一度お試しください。'), timeoutMs);
+
     function finish(error, preview) {
       clearTimeout(timeout);
-      worker.removeEventListener('message', onMessage);
-      worker.removeEventListener('error', onError);
+      activeWorker.removeEventListener('message', onMessage);
+      activeWorker.removeEventListener('error', onError);
       if (error) reject(error);
       else resolve(preview);
+    }
+    function restart(message) {
+      activeWorker.terminate();
+      worker = null;
+      finish(new Error(message));
     }
     function onMessage({ data }) {
       if (data.id === id) finish(data.error && new Error(data.error), data.preview);
     }
-    function onError() { finish(new Error('ソルバを読み込めませんでした')); }
-    worker.addEventListener('message', onMessage);
-    worker.addEventListener('error', onError);
-    worker.postMessage({ id, ...input });
+    function onError() { restart(unavailable); }
+    activeWorker.addEventListener('message', onMessage);
+    activeWorker.addEventListener('error', onError);
+    try {
+      activeWorker.postMessage({ id, ...input });
+    } catch {
+      restart(unavailable);
+    }
   });
 }
 
@@ -445,12 +464,15 @@ save.addEventListener('click', () => run(async () => {
   const problems = savedProblems();
   const existing = problems.find(problem => problem.id === savedId);
   const title = problemTitle.value.trim() || existing?.title || `保存した問題 ${problems.length + 1}`;
+  const id = existing?.id ?? `saved-${Date.now()}`;
   if (existing) Object.assign(existing, { title, sgf: preview.sgf });
-  else {
-    savedId = `saved-${Date.now()}`;
-    problems.push({ id: savedId, title, sgf: preview.sgf });
+  else problems.push({ id, title, sgf: preview.sgf });
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(problems));
+  } catch {
+    throw new Error('このブラウザに登録できませんでした。SGF をダウンロードして保存できます。');
   }
-  localStorage.setItem(storageKey, JSON.stringify(problems));
+  savedId = id;
   syncSgf(preview.sgf);
   problemTitle.value = title;
   updateExamples(savedId);

@@ -86,3 +86,39 @@ cargo run -p tsumego_web
 3. 同じ GitHub アカウントで、スマホからその URL を開きます。**エディタ**に進むと、SGF の登録と死活計算を試せます。
 
 URL は Codespace の起動中に使えます。停止したら [Codespaces の一覧](https://github.com/codespaces) から再開します。すでに作成済みの環境に設定を反映する場合は、VS Code のメニューから **Rebuild Container** を選びます。登録した SGF は Codespace の作業ツリーに保存されます。 [GitHub のポート転送手順](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
+
+## Cloudflare Pages で公開する
+
+Cloudflare Pages は公開ブランチ `release/web` をビルドします。GitHub Actions の **Solver checks** で検証したコミットを、公開するときにだけ `release/web` に反映します。
+
+### 初回の設定
+
+1. Cloudflare の **Workers & Pages → Pages → Connect GitHub** で、`gasin/golver` を接続します。GitHub App が参照できるリポジトリに `gasin/golver` を追加します。既存の Direct Upload プロジェクトから切り替える場合は、新しい Pages プロジェクトを作成します。
+2. Pages のビルド設定を次のようにします。
+
+   | 項目 | 値 |
+   | --- | --- |
+   | Production branch | `release/web` |
+   | Framework preset | None |
+   | Root directory | リポジトリのルート（空欄） |
+   | Build command | `bash web/build-cloudflare-pages.sh` |
+   | Build output directory | `web/dist-static` |
+   | Build system | Version 3 |
+   | Environment variable | `SKIP_DEPENDENCY_INSTALL=1` |
+
+   Version 3 に含まれる Node.js と Python を使います。スクリプトが Rust と wasm-bindgen を用意して静的版をビルドします。
+3. **Settings → Build → Branch control** で、Production の自動デプロイをオン、Preview branches を **None** にします。
+4. 新しい `*.pages.dev` の URL で例題を選び、死活計算ができることを確認します。その後、既存プロジェクトから `golver.gasin.dev` を外し、新しいプロジェクトの **Custom domains** に追加します。
+
+### 更新を公開する
+
+`main` の公開したいコミットで **Solver checks** が通ったら、このコミットをマージコミットを作らず `release/web` に進めます。
+
+```sh
+git fetch origin
+git push origin <検証済みのコミットSHA>:refs/heads/release/web
+```
+
+Cloudflare Pages で本番デプロイの成功とコミット SHA を確認します。
+
+[Cloudflare Pages の Git 連携](https://developers.cloudflare.com/pages/get-started/git-integration/) · [ブランチ設定](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) · [独自ドメインの設定](https://developers.cloudflare.com/pages/configuration/custom-domains/)
