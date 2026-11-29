@@ -41,6 +41,49 @@ h3 { font-size: 1rem; }
 .brand { display: flex; gap: .85rem; align-items: baseline; flex-wrap: wrap; }
 .brand span { font-size: 1.95rem; font-weight: 760; letter-spacing: -.065em; line-height: 1; }
 .brand small { color: #ccdfd7; font-size: .875rem; }
+.site-actions { display: flex; align-items: center; gap: clamp(.65rem, 2.5vw, 1rem); }
+.site-link {
+  color: #fff;
+  font-weight: 650;
+  text-underline-offset: .2em;
+  white-space: nowrap;
+}
+.site-link:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+
+.spec {
+  max-width: 46rem;
+  padding-block: clamp(1.5rem, 4vw, 3rem);
+  line-height: 1.75;
+}
+.spec h1 { margin-bottom: .65rem; }
+.spec nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem 1rem;
+  padding: 0;
+  margin: 1rem 0 0;
+  list-style: none;
+}
+.spec nav a { color: var(--brand); font-weight: 650; text-underline-offset: .2em; }
+.spec section { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1.25rem; }
+.spec h2, .spec section p + p { margin-bottom: .55rem; }
+.spec section p + p { margin-top: .45rem; }
+.spec-terms {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .4rem 1rem;
+  margin: .65rem 0;
+}
+.spec-terms dt { color: var(--brand); font-weight: 700; }
+.spec-terms dd { margin: 0; }
+.spec pre {
+  overflow: auto;
+  margin: .75rem 0 0;
+  padding: .65rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  background: #fff;
+}
 
 #workspace {
   --accent: #205a46;
@@ -280,6 +323,11 @@ button.point:focus-visible { outline-offset: -2px; z-index: 2; }
 @media (max-width: 46rem) {
   .site-bar { min-height: 4.2rem; }
   .layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 32rem) {
+  .spec-terms:not(.spec-properties) { grid-template-columns: 1fr; gap: 0; }
+  .spec-terms:not(.spec-properties) dd + dt { margin-top: .5rem; }
 }
 @media (max-width: 25rem) {
   .brand { gap: .2rem; flex-direction: column; }

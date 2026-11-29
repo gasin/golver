@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="golver の生存対象、外部石、死活判定、パスとコウ材、SGF 入力の仕様。">
+  <title>仕様 — golver</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-bar">
+      <div class="brand"><span>golver</span><small>詰碁の死活解析</small></div>
+      <a class="site-link" href="./">盤面へ戻る</a>
+    </div>
+  </header>
+  <main class="spec">
+    <h1>仕様</h1>
+    <p>golver は、指定した石の連が、限られた着手範囲で生きられるかを読みます。生存対象と同じ色が守り、反対の色が攻めです。</p>
+    <nav aria-label="仕様ページの目次">
+      <ul>
+        <li><a href="#board-setup">盤面の指定</a></li>
+        <li><a href="#outside-stones">外部石と固定石</a></li>
+        <li><a href="#judgment">死活の判定</a></li>
+        <li><a href="#resources">パスとコウ材</a></li>
+        <li><a href="#sgf-format">SGF</a></li>
+      </ul>
+    </nav>
+
+    <section id="board-setup" aria-labelledby="board-setup-heading">
+      <h2 id="board-setup-heading">盤面の指定</h2>
+      <dl class="spec-terms">
+        <dt>初手</dt><dd>最初に打つ色を選びます。</dd>
+        <dt>生存対象</dt><dd>調べたい連から石を一つ選びます。石の中央の青いひし形が代表点です。</dd>
+        <dt>着手点</dt><dd>探索中に打てる交点を指定します。初期配置で石がある交点にも印を付けられ、その石が取られて空けば着手候補になります。連や呼吸点は盤全体で調べます。</dd>
+      </dl>
+    </section>
+
+    <section id="outside-stones" aria-labelledby="outside-stones-heading">
+      <h2 id="outside-stones-heading">外部石と固定石</h2>
+      <p>初期盤面で着手点の外に空の呼吸点を持つ連は、自動で外部石として扱います。探索中にその連が捕獲されることはなく、生存対象が同色の外部石につながれば「生き」です。</p>
+      <p>外側に空の呼吸点がなくても捕獲されない連として扱いたい場合は、連の石を一つ「固定石」に指定します。自動で外部石になる連は、通常、固定石の指定を省けます。</p>
+    </section>
+
+    <section id="judgment" aria-labelledby="judgment-heading">
+      <h2 id="judgment-heading">死活の判定</h2>
+      <dl class="spec-terms">
+        <dt>生き</dt><dd>守りが最善を尽くせば生存できます。外部石への接続や無条件生に加え、攻めが仕掛けても取れないセキが含まれます。</dd>
+        <dt>死に</dt><dd>守りが最善を尽くしても生存できません。対象の連が初めて捕獲された時点で、その手順の読みを終えます。</dd>
+        <dt>コウ</dt><dd>盤上着手を含む繰り返しで、同じ盤面・手番・コウ禁じ手に戻り、ひと巡りで資源差が変わらない場合の判定です。</dd>
+        <dt>未確定</dt><dd>計算の上限内で判定と手順が確定しなかった場合に表示します。</dd>
+      </dl>
+      <p>守りは、対象の連と盤端だけで囲まれた一目の眼、および対象の連と攻め側の外部石三つに囲まれた駄目には打てません。双方がパスを続ける場合は、攻めが盤上で仕掛けた手順を読んで裁定します。</p>
+    </section>
+
+    <section id="resources" aria-labelledby="resources-heading">
+      <h2 id="resources-heading">パスとコウ材</h2>
+      <p>コウの禁じ手に打って直前の相手の着手前の盤面に戻すと、その手でコウ材を一つ使います。盤外で実際に打つコウ材の候補は入力せず、使った数と順番を記録します。</p>
+      <dl class="spec-terms">
+        <dt>パス差</dt><dd>盤上の繰り返しに入った時点での、守りのパス数から攻めのパス数を引いた値です。</dd>
+        <dt>コウ材差</dt><dd>同じ時点での、攻めが使ったコウ材数から守りが使ったコウ材数を引いた値です。</dd>
+        <dt>パス順・コウ材順</dt><dd>初手から繰り返しが一巡するまでに使った側を、黒・白で順に示します。コウ同士の比較では、パス差、コウ材差、パス順、コウ材順の順で比べます。差が正なら守りに有利です。</dd>
+      </dl>
+      <p>手順を進めると、その手までに黒・白が使った有限パスとコウ材の累計を確認できます。交互パスの無限区間（∞）は別に表示します。</p>
+    </section>
+
+    <section id="sgf-format" aria-labelledby="sgf-format-heading">
+      <h2 id="sgf-format-heading">SGF</h2>
+      <p>編集画面の「SGF」欄で、現在の設定をコピーしたり、手元の問題を読み込んだりできます。</p>
+      <dl class="spec-terms spec-properties">
+        <dt><code>SZ</code></dt><dd>盤サイズ</dd>
+        <dt><code>PL</code></dt><dd>初手の色（黒は <code>B</code>、白は <code>W</code>）</dd>
+        <dt><code>AB</code>・<code>AW</code></dt><dd>黒石・白石の初期配置</dd>
+        <dt><code>TR</code></dt><dd>生存対象の代表点</dd>
+        <dt><code>MA</code></dt><dd>固定石（任意）</dd>
+        <dt><code>XQ</code></dt><dd>着手点を列挙する golver 独自の項目</dd>
+      </dl>
+      <p>例題「アタリ」は3路盤です。左上の白石が生存対象で、黒がその下の <code>A2</code> に打ちます。SGF は左上を <code>aa</code> として数えるため、その着手点は <code>ab</code> になります。</p>
+      <pre><code>(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])</code></pre>
+    </section>
+  </main>
+</body>
+</html>
