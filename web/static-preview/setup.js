@@ -1,3 +1,11 @@
+export const columnNames = 'ABCDEFGHJKLMNOPQRST';
+
+export function boardCoordinate(point, size) {
+  const column = columnNames[point.charCodeAt(0) - 97];
+  const row = size - (point.charCodeAt(1) - 97);
+  return `${column}${row}`;
+}
+
 // The search uses move-point indices when choosing between equal lines.
 export function editorSetup({ size, board, turn, target, move_points }, points = move_points) {
   return { size, board, turn, target, move_points: points === null ? null : [...points].sort() };

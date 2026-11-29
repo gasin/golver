@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tsumego_core::solver::game_model::{
-    Game, Move, PassConsumption, Resources, SearchLine, SearchStats, Side, SolveError, TraceEnd,
-    Value,
+    Game, Move, PassConsumption, Resources, SearchLine, SearchStats, Side, SolveError, TieBreak,
+    TraceEnd, Value,
 };
 use tsumego_core::solver::local_game::LocalGame;
 use tsumego_core::{Board, Color, Point, Problem, Stone};
@@ -30,19 +30,19 @@ struct Preview {
     search_work: Option<SearchWork>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct KoClassification {
     pass_difference: i64,
     ko_threat_difference: i64,
     passes: Vec<PassStep>,
-    ko_threats: Vec<&'static str>,
+    ko_threats: Vec<SetupColor>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum PassStep {
-    Once(&'static str),
-    Infinite { repeat: [&'static str; 2] },
+    Once(SetupColor),
+    Infinite { repeat: [SetupColor; 2] },
 }
 
 impl KoClassification {
@@ -54,9 +54,11 @@ impl KoClassification {
         else {
             return None;
         };
-        let color = |side| match side {
-            Side::Attack => defender.opponent().as_str(),
-            Side::Defense => defender.as_str(),
+        let color = |side| {
+            SetupColor::from(match side {
+                Side::Attack => defender.opponent(),
+                Side::Defense => defender,
+            })
         };
         Some(Self {
             pass_difference: entry_resources.passes,
@@ -73,6 +75,60 @@ impl KoClassification {
                 .collect(),
             ko_threats: tie_break.ko_threats.iter().copied().map(color).collect(),
         })
+    }
+}
+
+#[derive(Deserialize)]
+struct PreviewValue {
+    target_color: SetupColor,
+    result: PreviewOutcome,
+    ko: Option<KoClassification>,
+}
+
+#[derive(Deserialize)]
+enum PreviewOutcome {
+    Dead,
+    Ko,
+    Alive,
+}
+
+impl PreviewValue {
+    fn into_value(self) -> Result<Value, &'static str> {
+        match self.result {
+            PreviewOutcome::Dead => Ok(Value::Dead),
+            PreviewOutcome::Alive => Ok(Value::Alive),
+            PreviewOutcome::Ko => {
+                let ko = self.ko.ok_or("Missing ko classification")?;
+                let side = |color| {
+                    if color == self.target_color {
+                        Side::Defense
+                    } else {
+                        Side::Attack
+                    }
+                };
+                let passes = ko
+                    .passes
+                    .into_iter()
+                    .map(|pass| match pass {
+                        PassStep::Once(color) => Ok(PassConsumption::Once(side(color))),
+                        PassStep::Infinite {
+                            repeat: [first, second],
+                        } if first != second => Ok(PassConsumption::Infinite(side(first))),
+                        PassStep::Infinite { .. } => Err("An infinite pass must alternate colors"),
+                    })
+                    .collect::<Result<_, _>>()?;
+                Ok(Value::Ko {
+                    entry_resources: Resources {
+                        passes: ko.pass_difference,
+                        ko_threats: ko.ko_threat_difference,
+                    },
+                    tie_break: TieBreak {
+                        passes,
+                        ko_threats: ko.ko_threats.into_iter().map(side).collect(),
+                    },
+                })
+            }
+        }
     }
 }
 
@@ -95,10 +151,19 @@ impl From<SearchStats> for SearchWork {
     }
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 enum SetupColor {
     B,
     W,
+}
+
+impl From<Color> for SetupColor {
+    fn from(color: Color) -> Self {
+        match color {
+            Color::Black => Self::B,
+            Color::White => Self::W,
+        }
+    }
 }
 
 impl From<SetupColor> for Color {
@@ -288,6 +353,30 @@ pub fn preview_sgf(
 #[wasm_bindgen]
 pub fn preview_setup(input: &str, calculate: bool) -> Result<String, JsValue> {
     compute_setup(input, calculate).map_err(|error| JsValue::from_str(&error))
+}
+
+#[wasm_bindgen]
+pub fn rank_preview_values(input: &str) -> Result<String, JsValue> {
+    let input: Vec<PreviewValue> =
+        serde_json::from_str(input).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let mut values = input
+        .into_iter()
+        .map(PreviewValue::into_value)
+        .enumerate()
+        .map(|(index, value)| value.map(|value| (index, value)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(JsValue::from_str)?;
+    values.sort_by(|left, right| left.1.cmp(&right.1));
+
+    let mut ranks = vec![0; values.len()];
+    let mut rank = 0;
+    for (previous, current) in values.iter().zip(values.iter().skip(1)) {
+        if previous.1 != current.1 {
+            rank += 1;
+        }
+        ranks[current.0] = rank;
+    }
+    serde_json::to_string(&ranks).map_err(|error| JsValue::from_str(&error.to_string()))
 }
 
 fn compute_preview(

@@ -11,7 +11,10 @@
   <header class="site-header">
     <div class="site-bar">
       <div class="brand"><span>golver</span><small>詰碁の死活解析</small></div>
-      <a class="site-link" href="./">盤面へ戻る</a>
+      <div class="site-actions">
+        <a class="site-link" href="./compare.html">例題の比較</a>
+        <a class="site-link" href="./">盤面へ戻る</a>
+      </div>
     </div>
   </header>
   <main class="spec">
@@ -31,6 +34,15 @@
     <section id="state" aria-labelledby="state-heading">
       <h2 id="state-heading">問題と状態</h2>
       <p>問題ごとに初期盤面、初手、生存対象の連を指す代表点一つ、着手点の集合 <code>Q</code> を定めます。</p>
+      <pre aria-label="局面と状態の型"><code>P = {攻め, 守り}
+C = B × P × 𝒫(Q)
+R = ℤ × ℤ
+M = {Pass} ∪ {Play(p) | p ∈ Q}
+H ∈ List(C × R × M)
+I ∈ List(ℕ × {2})
+s = (c, v, H, I) ∈ C × R × List(C × R × M) × List(ℕ × {2})
+s₀ = ((b₀, t₀, ∅), (0, 0), [], [])</code></pre>
+      <p><code>B</code> は可能な盤面の有限集合、<code>𝒫(Q)</code> は <code>Q</code> の部分集合全体です。</p>
       <dl class="spec-terms">
         <dt>局面 <code>c = (b, t, K)</code></dt><dd>盤面 <code>b</code>、手番 <code>t</code>、コウ禁じ手の集合 <code>K</code> の組です。再訪はこの三つがすべて一致したときに起こります。</dd>
         <dt>状態 <code>s = (c, v, H, I)</code></dt><dd>局面、累積資源差 <code>v</code>、手順の履歴 <code>H</code>、無限パス区間の記録 <code>I</code> を持ちます。履歴には各手の直前の局面と資源差、およびその手を記録します。</dd>
@@ -41,6 +53,9 @@
     <section id="outside-stones" aria-labelledby="outside-stones-heading">
       <h2 id="outside-stones-heading">盤上着手と終端</h2>
       <p>通常の手番では、パスか <code>Q</code> 内の合法な盤上着手を選べます。着手は空点に限り、相手の石を取った後で、打った石の連に呼吸点が必要です。連・呼吸点・捕獲は盤全体で判定します。守りは、対象連と盤端だけで囲む一目の眼、および上下左右の一方に対象連、残る三方に攻め側の外部石がある駄目には打てません。</p>
+      <pre aria-label="通常の合法手と盤面終端の型"><code>Place    : B × P × Q → Option(B)
+Terminal : B → Option({死に, 生き})
+Legal(c) = {Pass} ∪ {Play(p) | Place(b, t, p) が定義される}</code></pre>
       <p>初期盤面で <code>Q</code> の外に空の呼吸点を持つ連や、固定石を含む連は外部石として扱います。探索中は、それらに同色でつながった石も捕獲されません。</p>
       <p>盤面の終端を、初期盤面と各着手の直後に、再訪より先に確認します。</p>
       <dl class="spec-terms">
@@ -58,15 +73,27 @@
         <dt>ほかの盤上着手</dt><dd>資源差は変わりません。</dd>
       </dl>
       <p>手番を交代すると、新しい手番の側が合法な盤上着手でその手の直前の盤面へ戻せる点を、次の <code>K</code> とします。実盤面ではパスの直後に <code>K</code> が空になります。</p>
+      <pre aria-label="着手後に継続する場合の状態遷移"><code>b′ = b                        (m = Pass)
+b′ = Place(b, t, p)           (m = Play(p))
+t′ = opp(t)
+K′ = {p ∈ Q | Place(b′, t′, p) = b}
+s′ = ((b′, t′, K′), v + d(c, m), H ++ [(c, v, m)], I*)</code></pre>
+      <p><code>d(c, m)</code> は上で定めた資源差の増分、<code>I*</code> はその手を選ぶ時点までに認識した無限区間の記録です。</p>
     </section>
 
     <section id="repetition" aria-labelledby="repetition-heading">
       <h2 id="repetition-heading">再訪とコウ</h2>
       <p>同じ局面が最初に現れた時点を <code>j</code> とし、そこから現在までを一周期とします。周期に盤上着手が含まれる場合は、現在の資源差 <code>v</code> と周期入り時点の資源差 <code>vⱼ</code> の差 <code>v − vⱼ</code> で、その枝の値を決めます。符号はまずパス差を見て、それがゼロならコウ材差を見ます。</p>
+      <pre aria-label="再訪値の定義"><code>j = min {i | cᵢ = c}
+Δ = v − vⱼ
+Repeat(s, j) =
+  生き                   if Δ &gt;lex (0, 0)
+  死に                   if Δ &lt;lex (0, 0)
+  コウ(e + vⱼ, U(H, I))   if Δ = (0, 0)</code></pre>
       <dl class="spec-terms">
         <dt>正</dt><dd>周期を繰り返すほど守りに有利になるため「生き」。</dd>
         <dt>負</dt><dd>周期を繰り返すほど攻めに有利になるため「死に」。</dd>
-        <dt>ゼロ</dt><dd><code>コウ(r, u)</code>。<code>r = e + vⱼ</code> は周期入り時点の資源差、<code>u</code> は初手から周期を閉じる手までのパス順とコウ材順です。</dd>
+        <dt>ゼロ</dt><dd><code>コウ(r, u)</code>。<code>r = e + vⱼ</code> は周期入り時点の資源差、<code>u = U(H, I)</code> は初手から周期を閉じる手までのパス順とコウ材順です。</dd>
       </dl>
       <p>たとえば、周期入りの差が <code>(0, +1)</code> で、一周期の消費が双方のコウ材一つずつなら、周期内の変化は <code>(0, 0)</code> です。その枝の値は資源差 <code>(0, +1)</code> を持つ「コウ」になります。</p>
     </section>
@@ -87,6 +114,14 @@
       <p>守りから見た値の順序は <strong>死に &lt; コウ &lt; 生き</strong> です。コウ同士は、パス差、コウ材差、パス順、コウ材順の順に比べ、最初に差が出た項目で決めます。</p>
       <p>消費順は列の先頭から比較します。パスは守りを <code>+1</code>、攻めを <code>−1</code>、コウ材は守りを <code>−1</code>、攻めを <code>+1</code> とし、片方の列が終わった箇所では <code>0</code> と比較します。無限区間は交互パスの列として照合し、同じ側から始まる無限区間同士に達したら、双方の区間を飛ばして後続を比べます。</p>
       <p>各手番で守りは選択肢の値を最大化し、攻めは最小化します。双方がそう打ったときの初期状態の値が問題の判定です。Web 版の「未確定」は、計算上限内に値や手順が確定しなかった場合の表示です。</p>
+      <pre aria-label="最善値の定義"><code>Value = 死に | コウ(r, u) | 生き
+V(s) = w                     (盤面終端または周期評価の値が w)
+V(s) = max {W(s, a) | a ∈ A}  (守りの手番)
+V(s) = min {W(s, a) | a ∈ A}  (攻めの手番)
+
+W(s, 裁定) = 永久待ちの裁定値
+W(s, m)    = Terminal(b′) が定義されればその値、そうでなければ V(s′)</code></pre>
+      <p><code>A</code> はその状態で選べる手と裁定の集合です。問題の値は <code>V(s₀)</code> です。</p>
     </section>
   </main>
 </body>

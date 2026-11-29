@@ -1,10 +1,9 @@
-import { editorSetup, koThreatsForTrace, setupSgf } from './setup.js';
+import { boardCoordinate, columnNames, editorSetup, koThreatsForTrace, setupSgf } from './setup.js';
 
 let defaults = [
   { title: 'アタリ', url: './examples/one_move_capture.sgf', preset: { order: 0 } },
 ];
 const storageKey = 'golver.saved-sgf.v1';
-const columnNames = 'ABCDEFGHJKLMNOPQRST';
 const example = document.querySelector('#example');
 const newProblem = document.querySelector('#new-problem');
 const board = document.querySelector('#board');
@@ -304,12 +303,6 @@ function render(preview, replaceSgf = false) {
   renderResult(preview.result, preview.ko);
   renderBoard();
   renderTrace();
-}
-
-function boardCoordinate(point, size) {
-  const column = columnNames[point.charCodeAt(0) - 97];
-  const row = size - (point.charCodeAt(1) - 97);
-  return `${column}${row}`;
 }
 
 function renderBoardCoordinates(size) {

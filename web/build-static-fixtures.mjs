@@ -33,6 +33,7 @@ const presets = ['one_move_capture', 'seki_pass_settlement', 'ordinary_ko_model'
   'pass_wait_ko', 'false_two_stage_ko_reference', 'six_by_six_ko'];
 const index = [];
 const examples = new Map();
+const comparison = [];
 let checked = 0;
 for (const { slug, source, scenarios, expected } of fixtures) {
   const sgf = await readFile(source, 'utf8');
@@ -117,7 +118,14 @@ for (const { slug, source, scenarios, expected } of fixtures) {
     examples.set(file, normalized + '\n');
     const order = presets.indexOf(slug);
     const preset = name === 'base' && order !== -1 ? { order } : undefined;
-    index.push({ title, turn, target, target_color: board[y * size + x].color, url: `./examples/${file}`, result, ko, search_work, preset });
+    const entry = { title, turn, target, target_color: board[y * size + x].color, url: `./examples/${file}`, result, ko, search_work, preset };
+    index.push(entry);
+    if (preset && result !== 'Unknown') {
+      comparison.push({
+        id: slug, title, turn, target, target_color: entry.target_color, result, ko, size,
+        board, move_points: setup.move_points,
+      });
+    }
   }
 }
 assert.ok(checked > 0, 'no static preview fixture expectations checked');
@@ -132,4 +140,14 @@ for (const entry of await readdir(resolve(output, 'examples'), { withFileTypes: 
   }
 }
 await writeFile(resolve(output, 'examples/index.json'), JSON.stringify(index, null, 2) + '\n');
+const neutral = {
+  title: '中立のコウ', result: 'Ko', target_color: 'B',
+  ko: { pass_difference: 0, ko_threat_difference: 0, passes: [], ko_threats: [] },
+  reference: true,
+};
+const comparable = [...comparison, neutral];
+const ranks = JSON.parse(ready.rank_preview_values(JSON.stringify(comparable)));
+const ordered = comparable.map((entry, index) => ({ ...entry, rank: ranks[index] }));
+ordered.sort((left, right) => left.rank - right.rank);
+await writeFile(resolve(output, 'examples/comparison.json'), JSON.stringify(ordered) + '\n');
 console.log(`Checked ${checked} Wasm fixture expectations (${index.length} static preview fixtures)`);
