@@ -89,29 +89,36 @@ URL は Codespace の起動中に使えます。停止したら [Codespaces の�
 
 ## Cloudflare Pages で公開する
 
-公開するのは静的ビルドの `web/dist-static/` です。ブラウザ内で死活を計算し、登録した問題はそのブラウザに保存されます。
+Cloudflare Pages は公開ブランチ `release/web` をビルドします。GitHub Actions の **Solver checks** で検証したコミットを、公開するときにだけ `release/web` に反映します。
 
 ### 初回の設定
 
-1. Cloudflare Pages に golver 専用の Direct Upload プロジェクトを作り、本番ブランチを `main` にします。手動アップロードを挟まずにプロジェクトだけ作成するには、手元で Wrangler にログインして次を実行します。
+1. Cloudflare の **Workers & Pages → Pages → Connect GitHub** で、`gasin/golver` を接続します。GitHub App が参照できるリポジトリに `gasin/golver` を追加します。既存の Direct Upload プロジェクトから切り替える場合は、新しい Pages プロジェクトを作成します。
+2. Pages のビルド設定を次のようにします。
 
-   ```sh
-   npx wrangler login
-   npx wrangler pages project create golver --production-branch main
-   ```
+   | 項目 | 値 |
+   | --- | --- |
+   | Production branch | `release/web` |
+   | Framework preset | None |
+   | Root directory | リポジトリのルート（空欄） |
+   | Build command | `bash web/build-cloudflare-pages.sh` |
+   | Build output directory | `web/dist-static` |
+   | Build system | Version 3 |
+   | Environment variable | `SKIP_DEPENDENCY_INSTALL=1` |
 
-   アカウントを選ぶ場合は、`gasin.dev` を管理している Cloudflare アカウントを選びます。
+   Version 3 に含まれる Node.js と Python を使います。スクリプトが Rust と wasm-bindgen を用意して静的版をビルドします。
+3. **Settings → Build → Branch control** で、Production の自動デプロイをオン、Preview branches を **None** にします。
+4. 新しい `*.pages.dev` の URL で例題を選び、死活計算ができることを確認します。その後、既存プロジェクトから `golver.gasin.dev` を外し、新しいプロジェクトの **Custom domains** に追加します。
 
-2. Cloudflare で、そのアカウントに限定した **Account → Cloudflare Pages → Edit** の API トークンを作成します。
-3. `gasin/golver` の **Settings → Secrets and variables → Actions** に登録します。
-   - **Secrets** の `CLOUDFLARE_ACCOUNT_ID` に Cloudflare の Account ID。
-   - **Secrets** の `CLOUDFLARE_API_TOKEN` に作成した API トークン。
-   - **Variables** の `CLOUDFLARE_PAGES_PROJECT` に Pages プロジェクト名（例 `golver`）。
+### 更新を公開する
 
-### 手動で公開する
+`main` の公開したいコミットで **Solver checks** が通ったら、このコミットをマージコミットを作らず `release/web` に進めます。
 
-公開する変更を `main` にマージした後、GitHub の **Actions → Solver checks → Run workflow** でブランチに `main` を選び、`deploy_pages` をオンにして実行します。Rust・Wasm と Lean のチェックが通過すると、同じ実行で生成した静的ファイルが Cloudflare Pages に配信されます。
+```sh
+git fetch origin
+git push origin <検証済みのコミットSHA>:refs/heads/release/web
+```
 
-初回公開後は、Pages プロジェクトの **Custom domains** から `golver.gasin.dev` を追加できます。ブラウザに登録した問題はオリジンごとに保存されるので、利用者にはこの URL を案内します。
+Cloudflare Pages で本番デプロイの成功とコミット SHA を確認します。
 
-[Cloudflare Pages の CI 連携](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/) · [独自ドメインの設定](https://developers.cloudflare.com/pages/configuration/custom-domains/)
+[Cloudflare Pages の Git 連携](https://developers.cloudflare.com/pages/get-started/git-integration/) · [ブランチ設定](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) · [独自ドメインの設定](https://developers.cloudflare.com/pages/configuration/custom-domains/)
