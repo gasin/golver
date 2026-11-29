@@ -46,7 +46,7 @@ jobs:
       - name: Check preview fixtures and compare native and Wasm traces
         run: bash web/build-static-preview.sh "$RUNNER_TEMP/search-benchmark.tsv"
       - name: Upload verified static site
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: golver-static-site
