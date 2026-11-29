@@ -44,7 +44,6 @@ const koThreatOrder = document.querySelector('#ko-threat-order');
 const notice = document.querySelector('#notice');
 const tracePanel = document.querySelector('#trace');
 const traceHeading = document.querySelector('#trace-heading');
-const traceReason = document.querySelector('#trace-reason');
 const tracePosition = document.querySelector('#trace-position');
 const resourceTotals = document.querySelector('#resource-totals');
 const resourceWaits = document.querySelector('#resource-waits');
@@ -447,12 +446,6 @@ function renderTrace() {
   koThreats = koThreatsForTrace(current.board, trace.steps);
   const opening = current.trace.settlement_opening;
   traceHeading.textContent = opening ? '裁定の根拠手順' : '最善手順';
-  traceReason.textContent = opening
-    ? '双方が待つ場合のコウを、攻めが盤上に仕掛けた手順で表示します。'
-    : trace.reason === 'board'
-    ? (current.result === 'Dead' ? '対象の連を捕獲して確定' : '対象の連の無条件生が確定')
-    : trace.reason === 'passes' ? '連続パス後に終局を選択。攻め側の仕掛けを評価して確定'
-    : `${trace.first_seen_at === 0 ? '初期局面' : `${trace.first_seen_at}手目の局面`}と同じ探索状態に戻ったため確定`;
   updateTracePosition();
 }
 
