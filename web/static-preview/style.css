@@ -72,6 +72,7 @@ h3 { font-size: 1rem; }
 }
 .library label, .editor-options label, .editor-save label, .sgf-import label { font-weight: 650; }
 .library select { width: min(100%, 22rem); }
+#toggle-saved[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent); }
 .layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .panel {
   min-width: 0;
@@ -83,7 +84,6 @@ h3 { font-size: 1rem; }
 }
 .board-panel { border-top: 3px solid var(--accent); }
 .board-header { margin-bottom: 1rem; }
-.board-header .muted { margin-top: .35rem; }
 .board-turn { color: var(--accent); font-size: .875rem; font-weight: 700; margin-top: .2rem; }
 [data-mode="edit"] .side-panel { background: #fffaf6; }
 .notice { overflow-wrap: anywhere; font-weight: 600; }

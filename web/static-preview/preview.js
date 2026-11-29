@@ -18,7 +18,7 @@ const boardTools = document.querySelector('#board-tools');
 const modeHeading = document.querySelector('#mode-heading');
 const boardHeading = document.querySelector('#board-heading');
 const toggleMode = document.querySelector('#toggle-mode');
-const presetDescription = document.querySelector('#preset-description');
+const toggleSaved = document.querySelector('#toggle-saved');
 const solveNote = document.querySelector('#solve-note');
 const boardDescription = document.querySelector('#board-description');
 const boardLegend = document.querySelector('#board-legend');
@@ -52,6 +52,7 @@ const next = document.querySelector('#next');
 let current = null;
 let mode = 'view';
 let selectedProblem = '';
+let showSaved = false;
 let activeTool = 'moves';
 let points = null;
 let savedId = null;
@@ -99,16 +100,20 @@ function updateExamples() {
   for (const { fixture, index } of presets()) {
     recommended.append(new Option(fixture.title, String(index)));
   }
-  const saved = document.createElement('optgroup');
-  saved.label = 'このブラウザの問題';
-  for (const entry of savedProblems()) saved.append(new Option(entry.title, entry.id));
-
+  const entries = savedProblems();
+  toggleSaved.hidden = entries.length === 0;
+  toggleSaved.setAttribute('aria-pressed', String(showSaved));
   const options = [recommended];
-  if (saved.children.length) options.push(saved);
+  const saved = document.createElement('optgroup');
+  if (showSaved && entries.length) {
+    saved.label = 'このブラウザの問題';
+    for (const entry of entries) saved.append(new Option(entry.title, entry.id));
+    options.push(saved);
+  }
   if (!selectedProblem) options.unshift(new Option('問題を選択', ''));
   else if (![...recommended.children, ...saved.children].some(option => option.value === selectedProblem)) {
-    const fixture = selectedFixture();
-    const title = fixture?.title ?? (selectedProblem === 'paste' ? '読み込んだ SGF' : '編集中の問題');
+    const title = entries.find(entry => entry.id === selectedProblem)?.title ?? selectedFixture()?.title ??
+      (selectedProblem === 'paste' ? '読み込んだ SGF' : '編集中の問題');
     options.unshift(new Option(title, selectedProblem));
   }
 
@@ -120,8 +125,6 @@ function renderHeading() {
   const fixture = selectedFixture();
   boardHeading.textContent = problemTitle.value.trim() || fixture?.title ||
     (selectedProblem === 'paste' ? '読み込んだ SGF' : current ? '編集中の問題' : '盤面');
-  presetDescription.textContent = fixture?.preset?.description ?? '';
-  presetDescription.hidden = mode !== 'view' || presetDescription.textContent === '';
 }
 
 function setTool(value) {
@@ -189,7 +192,7 @@ function renderResult(status, ko) {
 
 function updateControls() {
   const editing = mode === 'edit';
-  example.disabled = newProblem.disabled = busy;
+  example.disabled = newProblem.disabled = toggleSaved.disabled = busy;
   toggleMode.disabled = busy || current === null;
   problemTitle.disabled = sgfInput.disabled = busy;
   load.disabled = busy || sgfInput.value.trim() === '';
@@ -588,6 +591,10 @@ toPlay.addEventListener('change', () => {
   boardChanged();
 });
 problemTitle.addEventListener('input', renderHeading);
+toggleSaved.addEventListener('click', () => {
+  showSaved = !showSaved;
+  updateExamples();
+});
 example.addEventListener('change', () => selectExample(example.value));
 previous.addEventListener('click', () => showMove(viewedMove - 1));
 next.addEventListener('click', () => showMove(viewedMove + 1));

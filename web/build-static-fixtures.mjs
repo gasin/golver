@@ -27,15 +27,8 @@ const titles = {
   '6x6_life': '6路盤の死活',
 };
 // Only representative starting positions appear in the problem picker.
-const presets = {
-  one_move_capture: { order: 0, description: '隅の白石をどう取るかを調べる、小さな例題です。' },
-  seki_pass_settlement: { order: 1, description: '互いに相手の石を先に取れないセキの例です。' },
-  ordinary_ko_model: { order: 2, description: '取り返しにコウ材が必要になる、基本のコウです。' },
-  two_stage_ko_reference: { order: 3, description: '決着までに二つの段階を踏むコウです。' },
-  one_approach_ko_reference: { order: 4, description: 'コウを取り切る前に一手ヨセる必要がある局面です。' },
-  mannen_ko_reference: { order: 5, description: '仕掛ける手順とパスの扱いが関わるコウです。' },
-  bent_four_reference: { order: 6, description: '隅に曲がり四目が残る形です。' },
-};
+const presets = ['one_move_capture', 'seki_pass_settlement', 'ordinary_ko_model', 'two_stage_ko_reference',
+  'one_approach_ko_reference', 'mannen_ko_reference', 'bent_four_reference'];
 const index = [];
 const examples = new Map();
 let checked = 0;
@@ -119,7 +112,8 @@ for (const { slug, source, scenarios, expected } of fixtures) {
     const [x, y] = [...target].map(c => c.charCodeAt(0) - 97);
     const file = name === 'base' ? `${slug}.sgf` : `${slug}--${name}.sgf`;
     examples.set(file, normalized + '\n');
-    const preset = name === 'base' && Object.hasOwn(presets, slug) ? presets[slug] : undefined;
+    const order = presets.indexOf(slug);
+    const preset = name === 'base' && order !== -1 ? { order } : undefined;
     index.push({ title, turn, target, target_color: board[y * size + x].color, url: `./examples/${file}`, result, ko, search_work, preset });
   }
 }

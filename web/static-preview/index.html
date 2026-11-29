@@ -25,16 +25,14 @@
     <div id="library" class="library">
       <label for="example">問題を選ぶ</label>
       <select id="example"></select>
+      <button type="button" id="toggle-saved" aria-controls="example" aria-pressed="false" hidden>保存した問題を表示</button>
     </div>
 
     <p id="notice" class="notice" role="status"></p>
     <div class="layout">
       <section class="panel board-panel" aria-labelledby="board-heading">
         <header class="board-header">
-          <div>
-            <h2 id="board-heading">盤面</h2>
-            <p id="preset-description" class="muted" hidden></p>
-          </div>
+          <h2 id="board-heading">盤面</h2>
           <p id="turn" class="board-turn"></p>
         </header>
         <div id="board-tools" hidden>
