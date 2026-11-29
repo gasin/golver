@@ -222,20 +222,48 @@ impl<'a> LocalGame<'a> {
         )
     }
 
-    fn is_target_eye(&self, board: &Board, point: Point) -> bool {
-        if !matches!(board.cell(point), Some(None))
-            || !point.neighbors().into_iter().all(|neighbor| {
-                !board.in_bounds(neighbor)
-                    || board
-                        .cell(neighbor)
-                        .flatten()
-                        .is_some_and(|stone| stone.color == self.defender)
-            })
-        {
+    // The caller has already checked that the point is empty.
+    fn is_forbidden_defense_play(&self, board: &Board, point: Point) -> bool {
+        let neighbors = point.neighbors();
+        let mut defender_neighbor = None;
+        let mut attacker_count = 0;
+        for neighbor in neighbors {
+            match board.cell(neighbor) {
+                Some(Some(stone)) if stone.color == self.defender => {
+                    defender_neighbor = Some(neighbor);
+                }
+                Some(Some(_)) => attacker_count += 1,
+                Some(None) => return false,
+                None => {}
+            }
+        }
+        let Some(defender_neighbor) = defender_neighbor else {
+            return false;
+        };
+        if attacker_count == 0 {
+            let chain = collect_chain(board, self.problem.target, self.defender);
+            return eye_surrounded_by_chain(board, point, &chain);
+        }
+        if attacker_count != 3 || self.permanent_roots.is_empty() {
             return false;
         }
-        let chain = collect_chain(board, self.problem.target, self.defender);
-        eye_surrounded_by_chain(board, point, &chain)
+        // A dame has exactly one defending neighbor and three attacking
+        // neighbors. Check which of their chains the four stones belong to.
+        let mut seen = BoardMarks::new(board);
+        let target_chain = seen.take_chain(defender_neighbor, self.defender).unwrap();
+        if !target_chain.contains(&self.problem.target) {
+            return false;
+        }
+        neighbors
+            .into_iter()
+            .filter(|&neighbor| neighbor != defender_neighbor)
+            .all(|neighbor| {
+                let Some(chain) = seen.take_chain(neighbor, self.defender.opponent()) else {
+                    // This attacking chain has already been checked.
+                    return true;
+                };
+                self.permanent_roots.iter().any(|root| chain.contains(root))
+            })
     }
 
     fn place_with(
@@ -247,7 +275,7 @@ impl<'a> LocalGame<'a> {
     ) -> Option<Board> {
         let point = *self.move_points.get(point)?;
         if board.cell(point) != Some(None)
-            || (side == Side::Defense && self.is_target_eye(board, point))
+            || (side == Side::Defense && self.is_forbidden_defense_play(board, point))
         {
             return None;
         }
@@ -866,6 +894,107 @@ mod tests {
         let game = LocalGame::new(&problem, &points[..1]).unwrap();
         let after = game.place(&problem.board, Side::Attack, 0).unwrap();
         assert_eq!(game.terminal(&after), Some(BoardResult::Dead));
+    }
+
+    #[test]
+    fn dame_restricts_only_defense_and_requires_three_external_attack_stones() {
+        let dame = Point::new(2, 2);
+        let target = Point::new(0, 2);
+        let outside_liberty = Point::new(4, 2);
+        let mut points = vec![dame];
+        for y in 0..5 {
+            for x in 0..5 {
+                let point = Point::new(x, y);
+                if point != dame && point != outside_liberty {
+                    points.push(point);
+                }
+            }
+        }
+        let mut problem = Problem {
+            board: Board::new(5),
+            target,
+            to_play: Color::Black,
+            max_region_points: points.len(),
+        };
+        for (x, y, color, fixed) in [
+            (0, 2, Color::Black, false),
+            (1, 2, Color::Black, false),
+            // The eastern chain has a liberty outside the move domain.
+            (3, 2, Color::White, false),
+            (2, 3, Color::White, true),
+        ] {
+            problem
+                .board
+                .set(Point::new(x, y), Some(Stone { color, fixed }));
+        }
+        for (north_color, north_fixed, defense_legal) in [
+            (Color::White, true, false),
+            (Color::White, false, true),
+            (Color::Black, true, true),
+        ] {
+            problem.board.set(
+                Point::new(2, 0),
+                Some(Stone {
+                    color: north_color,
+                    fixed: north_fixed,
+                }),
+            );
+            problem.board.set(
+                Point::new(2, 1),
+                Some(Stone {
+                    color: north_color,
+                    fixed: false,
+                }),
+            );
+            let game = LocalGame::new(&problem, &points).unwrap();
+            let (cached, root) = CachedLocalGame::new(&game, |_| {});
+            assert_eq!(cached.terminal(&root.board), None);
+            let defense = cached.place(&root.board, Side::Defense, 0);
+            assert_eq!(defense.is_some(), defense_legal);
+            assert!(cached.place(&root.board, Side::Attack, 0).is_some());
+            if north_color == Color::Black {
+                assert_eq!(cached.terminal(&defense.unwrap()), Some(BoardResult::Alive));
+            }
+            if !defense_legal {
+                let play = game_model::Move::Play(0);
+                assert_eq!(
+                    game_model::solve_after(&cached, &root, Resources::default(), &[play],),
+                    Err(SolveError::IllegalMove(play))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn board_edge_does_not_count_toward_dame() {
+        let point = Point::new(1, 0);
+        let target = Point::new(0, 0);
+        let mut board = Board::new(4);
+        board.set(
+            target,
+            Some(Stone {
+                color: Color::Black,
+                fixed: false,
+            }),
+        );
+        for attacker in [Point::new(2, 0), Point::new(1, 1)] {
+            board.set(
+                attacker,
+                Some(Stone {
+                    color: Color::White,
+                    fixed: true,
+                }),
+            );
+        }
+        let points = [point, Point::new(0, 1)];
+        let problem = Problem {
+            board,
+            target,
+            to_play: Color::Black,
+            max_region_points: points.len(),
+        };
+        let game = LocalGame::new(&problem, &points).unwrap();
+        assert!(game.place(&problem.board, Side::Defense, 0).is_some());
     }
 
     #[test]
