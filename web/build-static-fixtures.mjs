@@ -3,7 +3,7 @@ import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkNativeTraces } from './check-native-traces.mjs';
-import { editorSetup, koThreatsForTrace } from './static-preview/setup.js';
+import { editorSetup, koThreatsForTrace, setupSgf } from './static-preview/setup.js';
 
 const output = resolve(process.argv[2]);
 let input = '';
@@ -57,6 +57,7 @@ for (const { slug, source, scenarios, expected } of fixtures) {
     const { sgf: normalized, result, ko, trace, search_work } = JSON.parse(ready.preview_setup(JSON.stringify(setup), true));
     const expected = expectedByPosition.get(key);
     const label = `${slug} (${turn}, ${target})`;
+    assert.equal(setupSgf(setup), normalized, `${label}: editable SGF serialization`);
     if (expected) {
       const { status, ...expectedKo } = expected;
       assert.equal(result, status, label);

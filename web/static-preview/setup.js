@@ -13,3 +13,21 @@ export function koThreatsForTrace(initialBoard, steps) {
       stone?.color === earlier[point]?.color && stone?.fixed === earlier[point]?.fixed);
   });
 }
+
+export function setupSgf({ size, board, turn, target, move_points }) {
+  const black = [];
+  const white = [];
+  const fixed = [];
+  for (const [index, stone] of board.entries()) {
+    if (!stone) continue;
+    const point = String.fromCharCode(97 + index % size, 97 + Math.floor(index / size));
+    (stone.color === 'B' ? black : white).push(point);
+    if (stone.fixed) fixed.push(point);
+  }
+
+  const property = (name, values) => values.length ? name + values.map(value => `[${value}]`).join('') : '';
+  const moves = move_points === null ? '' : property('XQ', move_points.length ? move_points : ['']);
+  return `(;SZ[${size}]PL[${turn}]` +
+    property('AB', black) + property('AW', white) + property('TR', target ? [target] : []) +
+    property('MA', fixed) + moves + ')';
+}

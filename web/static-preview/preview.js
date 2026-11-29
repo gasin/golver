@@ -1,4 +1,4 @@
-import { editorSetup, koThreatsForTrace } from './setup.js';
+import { editorSetup, koThreatsForTrace, setupSgf } from './setup.js';
 
 let defaults = [
   { title: '一手で取る', url: './examples/one_move_capture.sgf', preset: { order: 0 } },
@@ -30,6 +30,7 @@ const editNote = document.querySelector('#edit-note');
 const turn = document.querySelector('#turn');
 const problemTitle = document.querySelector('#problem-title');
 const sgfInput = document.querySelector('#sgf');
+const sgfPanel = sgfInput.closest('details');
 const solve = document.querySelector('#solve');
 const load = document.querySelector('#load');
 const save = document.querySelector('#save');
@@ -50,6 +51,7 @@ const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
 
 let current = null;
+let boardSgf = '';
 let mode = 'view';
 let selectedProblem = '';
 let showSaved = false;
@@ -139,6 +141,7 @@ function setMode(value, focus = false) {
   reader.hidden = editing;
   library.hidden = newProblem.hidden = editing;
   editor.hidden = boardTools.hidden = !editing;
+  if (editing) sgfPanel.open = true;
   modeHeading.textContent = editing ? '盤面を編集' : '詰碁を読む';
   toggleMode.textContent = editing ? '盤面を閲覧' : '盤面を編集';
   if (editing && viewedMove > 0) {
@@ -195,7 +198,7 @@ function updateControls() {
   example.disabled = newProblem.disabled = toggleSaved.disabled = busy;
   toggleMode.disabled = busy || current === null;
   problemTitle.disabled = sgfInput.disabled = busy;
-  load.disabled = busy || sgfInput.value.trim() === '';
+  load.disabled = busy || !sgfInput.value.trim() || sgfInput.value.trim() === boardSgf;
 
   const canEdit = editing && current !== null && !busy;
   boardSize.disabled = toPlay.disabled = !canEdit;
@@ -265,9 +268,16 @@ function requestPreview(input) {
   });
 }
 
-function render(preview) {
+function syncSgf(replace = false) {
+  const previous = boardSgf;
+  boardSgf = setupSgf(editorSetup(current, points));
+  if (replace || sgfInput.value === previous) sgfInput.value = boardSgf;
+}
+
+function render(preview, replaceSgf = false) {
   current = preview;
   points = preview.move_points === null ? null : new Set(preview.move_points);
+  syncSgf(replaceSgf);
   boardSize.value = String(preview.size);
   toPlay.value = preview.turn;
   viewedMove = 0;
@@ -316,7 +326,7 @@ function renderBoard() {
     if (y === current.size - 1) point.classList.add('edge-bottom');
 
     const isTarget = i === targetIndex && stone?.color === targetColor;
-    const isMove = !step && Boolean(points?.has(name));
+    const isMove = Boolean(points?.has(name));
     if (stone) {
       stonesByColor[stone.color].push(name);
       addMark(point, 'stone ' + (stone.color === 'B' ? 'black' : 'white') + (stone.fixed ? ' fixed' : ''));
@@ -349,10 +359,10 @@ function renderBoard() {
     `黒石 ${stonesByColor.B.join('、') || 'なし'}`,
     `白石 ${stonesByColor.W.join('、') || 'なし'}`,
     showsTarget ? `生存対象 ${current.target}` : '',
-    !step && points?.size ? `着手点 ${[...points].join('、')}` : '',
+    points?.size ? `着手点 ${[...points].join('、')}` : '',
   ].filter(Boolean).join('。');
   legendTarget.hidden = !showsTarget;
-  legendMoves.hidden = Boolean(step) || !points?.size;
+  legendMoves.hidden = !points?.size;
   legendFixed.hidden = !snapshot.some(stone => stone?.fixed);
   legendLast.hidden = !step?.point;
   boardLegend.hidden = [...boardLegend.children].every(item => item.hidden);
@@ -398,6 +408,7 @@ function boardChanged() {
     updateExamples();
   }
   clearTrace();
+  syncSgf();
   announce('');
   renderHeading();
   renderBoard();
@@ -554,10 +565,9 @@ function selectExample(value) {
       }
 
       selectedProblem = value;
-      sgfInput.value = '';
       setTool('moves');
       updateExamples();
-      render(preview);
+      render(preview, true);
     } catch (error) {
       updateExamples();
       throw error;
@@ -568,12 +578,12 @@ function selectExample(value) {
 newProblem.addEventListener('click', () => run(() => {
   const size = 5;
   savedId = null;
-  problemTitle.value = sgfInput.value = '';
+  problemTitle.value = '';
   selectedProblem = 'draft';
   setTool('B');
   updateExamples();
   setMode('edit', true);
-  render({ size, board: Array(size * size).fill(null), target: null, turn: 'B', move_points: null, trace: null });
+  render({ size, board: Array(size * size).fill(null), target: null, turn: 'B', move_points: null, trace: null }, true);
 }));
 toggleMode.addEventListener('click', () => {
   announce('');
@@ -602,12 +612,11 @@ sgfInput.addEventListener('input', updateControls);
 load.addEventListener('click', () => run(async () => {
   const preview = await requestPreview({ sgf: sgfInput.value });
   savedId = null;
-  problemTitle.value = sgfInput.value = '';
+  problemTitle.value = '';
   selectedProblem = 'paste';
   setTool('moves');
   updateExamples();
-  render(preview);
-  sgfInput.closest('details').open = false;
+  render(preview, true);
   boardHeading.scrollIntoView({ block: 'nearest' });
 }));
 solve.addEventListener('click', () => run(async () => {
