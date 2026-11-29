@@ -1,7 +1,7 @@
 import { editorSetup, koThreatsForTrace, setupSgf } from './setup.js';
 
 let defaults = [
-  { title: '一手で取る', url: './examples/one_move_capture.sgf', preset: { order: 0 } },
+  { title: 'アタリ', url: './examples/one_move_capture.sgf', preset: { order: 0 } },
 ];
 const storageKey = 'golver.saved-sgf.v1';
 const example = document.querySelector('#example');

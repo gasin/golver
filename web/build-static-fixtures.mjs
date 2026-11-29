@@ -13,7 +13,7 @@ const ready = await import(pathToFileURL(resolve(output, 'wasm/tsumego_wasm.js')
 await ready.default({ module_or_path: await readFile(resolve(output, 'wasm/tsumego_wasm_bg.wasm')) });
 
 const titles = {
-  one_move_capture: '一手で取る',
+  one_move_capture: 'アタリ',
   ordinary_ko_model: '本コウ',
   two_stage_ko_reference: '二段コウ',
   false_two_stage_ko_reference: '偽二段コウ',
