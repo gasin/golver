@@ -102,7 +102,7 @@ def git_revision():
     return revision, bool(dirty)
 
 
-def measure(prepared, output, cases, binary, mode, budget, runs):
+def measure(prepared, output, cases, binary, mode, budget, runs, model, cnn_min_candidates):
     modes = ["value", "trace"] if mode == "both" else [mode]
     totals = {
         m: {"results": dict.fromkeys(("Alive", "Dead", "Ko", "Unknown"), 0),
@@ -116,6 +116,11 @@ def measure(prepared, output, cases, binary, mode, budget, runs):
 
     suite_hash = hashlib.sha256()
     command = [str(binary), "--compare-data", "--runs", str(runs), "--budget", str(budget)]
+    cnn = {}
+    if model is not None:
+        cnn = {"cnn_model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
+               "cnn_min_candidates": cnn_min_candidates}
+        command.extend(["--model", str(model), "--cnn-min-candidates", str(cnn_min_candidates)])
     if mode != "both":
         command.extend(["--mode", mode])
     with (output / "details.tsv").open("x", encoding="utf-8", newline="") as details:
@@ -150,6 +155,7 @@ def measure(prepared, output, cases, binary, mode, budget, runs):
                         raise ValueError("native benchmark turn, budget or run count differs from requested")
                     expected.remove((path, m))
                     row["fixture"] = PRIVATE + "/" + case["case"]
+                    row.update(cnn)
                     if writer is None:
                         writer = csv.DictWriter(details, list(row), delimiter="\t", lineterminator="\n")
                         writer.writeheader()
@@ -165,10 +171,12 @@ def measure(prepared, output, cases, binary, mode, budget, runs):
     for stats in totals.values():
         stats["sum_median_ms"] = round(stats["sum_median_ms"], 3)
     return {"source": SOURCE, "source_url": SOURCE_URL, "cases": len(cases),
-            "input_set_sha256": suite_hash.hexdigest(), "budget": budget, "runs": runs, "modes": totals}
+            "input_set_sha256": suite_hash.hexdigest(), "budget": budget, "runs": runs, "modes": totals,
+            **cnn}
 
 
-def run(data_dir, name, mode, budget, runs, max_cases, sample_positions=None):
+def run(data_dir, name, mode, budget, runs, max_cases, sample_positions=None, *,
+        model=None, cnn_min_candidates=4):
     data = private_root(data_dir)
     prepared = private_path(data, "prepared")
     reports = private_path(data, "runs")
@@ -187,6 +195,7 @@ def run(data_dir, name, mode, budget, runs, max_cases, sample_positions=None):
     if type(min_target_stones) is not int or min_target_stones < 1:
         raise ValueError("prepared/source.json min_target_stones must be a positive integer")
     cases = read_cases(prepared, max_cases, sample_positions)
+    model_bytes = model.expanduser().read_bytes() if model is not None else None
     binary = build_benchmark()
     revision, dirty = git_revision()
     with binary.open("rb") as file:
@@ -194,7 +203,14 @@ def run(data_dir, name, mode, budget, runs, max_cases, sample_positions=None):
     reports.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=reports, prefix=".inprogress-") as staging:
         output = Path(staging)
-        summary = measure(prepared, output, cases, binary, mode, budget, runs)
+        staged_model = None
+        if model_bytes is not None:
+            staged_model = output / "model.bin"
+            staged_model.write_bytes(model_bytes)
+        summary = measure(prepared, output, cases, binary, mode, budget, runs,
+                          staged_model, cnn_min_candidates)
+        if staged_model is not None:
+            staged_model.unlink()
         if sample_positions is not None:
             summary["sampling"] = {"method": "sha256-source-id-v1", "positions": sample_positions}
         with binary.open("rb") as file:
@@ -217,6 +233,8 @@ def main():
     parser.add_argument("--mode", choices=("value", "trace", "both"), default="value")
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--budget", type=int, default=1_000_000)
+    parser.add_argument("--model", type=Path, help="local CNN model for move ordering")
+    parser.add_argument("--cnn-min-candidates", type=int, help="CNN threshold (default: 4)")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--max-cases", type=int, help="first N cases in manifest order (default: entire suite)")
     selection.add_argument("--sample-positions", type=int, metavar="N",
@@ -226,9 +244,12 @@ def main():
         parser.error("set GOTOOLS_DATA_DIR or provide --data-dir")
     if args.budget < 0 or args.runs < 1 or (args.max_cases is not None and args.max_cases < 1):
         parser.error("budget must be nonnegative; runs and max-cases must be positive")
+    if args.cnn_min_candidates is not None and (args.model is None or args.cnn_min_candidates < 2):
+        parser.error("--cnn-min-candidates requires --model and a value of at least 2")
     try:
         sys.stdout.write(run(args.data_dir, args.name, args.mode, args.budget, args.runs, args.max_cases,
-                             args.sample_positions))
+                             args.sample_positions, model=args.model,
+                             cnn_min_candidates=args.cnn_min_candidates or 4))
     except (OSError, ValueError, csv.Error, subprocess.CalledProcessError) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")
 

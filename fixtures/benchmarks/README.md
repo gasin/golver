@@ -1,6 +1,6 @@
 # 個別計測用の SGF
 
-ネイティブベンチマークの `--include-benchmarks` でこの4題を既定の局面に加える。1題だけ測るときは `--sgf fixtures/benchmarks/6x6_life.sgf` のようにパスを指定する。 [実行方法](../../docs/VERIFICATION.md#ネイティブ) · [6路盤3題の計測結果](../../docs/benchmarks/search-states.md#現行の6路盤3題)
+ネイティブベンチマークの `--include-benchmarks` で以下の局面を既定の局面に加える。1題だけ測るときは `--sgf fixtures/benchmarks/6x6_life.sgf` のようにパスを指定する。 [実行方法](../../docs/VERIFICATION.md#ネイティブ) · [6路盤3題の計測結果](../../docs/benchmarks/search-states.md#現行の6路盤3題)
 
 | 入力 | 先手・生存対象 | 用途 |
 | --- | --- | --- |
@@ -8,6 +8,7 @@
 | [元の6路盤](6x6_life.sgf) | 黒番・白 `db` | 根の判定と、攻めが最長の抵抗を選ぶ手順。静的プレビューにも掲載する。 |
 | [黒 `ad` を追加した6路盤](6x6_black_ad.sgf) | 白番・白 `db` | 元の問題に黒 `ad` を置いて白番にしたときの生存と手順。 |
 | [黒 `af`・白 `ae` を追加した6路盤](6x6_black_af_white_ae.sgf) | 黒番・白 `db` | 着手範囲から `af` も外した局面で、コウの資源差、消費順、再訪までの手順を調べる。 |
+| [長生](chosei.sgf) | 白番・黒 `ab` | 例図の黒1を置いた状態から始める。白 `ea`、黒 `da`、白 `fa`、黒 `ca` で初期局面に戻り、指定手順の再生は資源差ゼロの `Ko` で止まる。初期局面の最善値は `Alive`。 [日本棋院の例図](https://www.nihonkiin.or.jp/match/kiyaku/kiyaku11-12.htm) |
 
 ## 外部の問題集の調査（2026年11月25日）
 

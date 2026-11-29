@@ -47,7 +47,8 @@ class GoToolsBenchmarkTests(unittest.TestCase):
                 writer.writerow(dict(case=f"private-{name}-W", source_id=f"source-{name}", turn="W",
                                      sgf_sha256=hashlib.sha256(self.sgf.encode()).hexdigest(), sgf=f"{name}.sgf"))
 
-    def run_bench(self, name="test", native=fake_native, mode="both", max_cases=None, sample_positions=None):
+    def run_bench(self, name="test", native=fake_native, mode="both", max_cases=None,
+                  sample_positions=None, **settings):
         run = bench.subprocess.run
 
         def dispatch(argv, **kwargs):
@@ -56,7 +57,7 @@ class GoToolsBenchmarkTests(unittest.TestCase):
         with (patch.object(bench, "build_benchmark", return_value=Path(__file__)),
               patch.object(bench, "git_revision", return_value=("abcdef", True)),
               patch("subprocess.run", side_effect=dispatch)):
-            return bench.run(self.root, name, mode, 100, 1, max_cases, sample_positions)
+            return bench.run(self.root, name, mode, 100, 1, max_cases, sample_positions, **settings)
 
     def test_sample_picks_both_turns_by_hash_across_manifest(self):
         # The SHA-256 ranks start bf61c612 for source-a and 73d35498 for source-b.
@@ -137,6 +138,27 @@ class GoToolsBenchmarkTests(unittest.TestCase):
             with self.subTest(native=native), self.assertRaises(ValueError):
                 self.run_bench(native=native)
             self.assertEqual(list((self.root / "runs").iterdir()), [])
+
+    def test_cnn_settings_are_forwarded_and_recorded(self):
+        model = self.root / "input-model.bin"
+        data = b"test model"
+        model.write_bytes(data)
+        digest = hashlib.sha256(data).hexdigest()
+
+        def native(argv, **kwargs):
+            staged = Path(argv[argv.index("--model") + 1])
+            self.assertEqual(staged.read_bytes(), data)
+            self.assertEqual(argv[argv.index("--cnn-min-candidates") + 1], "5")
+            fake_native(argv, **kwargs)
+
+        summary = json.loads(self.run_bench(native=native, model=model, cnn_min_candidates=5))
+        self.assertEqual(summary["cnn_model_sha256"], digest)
+        self.assertEqual(summary["cnn_min_candidates"], 5)
+        run = self.root / "runs" / "test"
+        rows = bench.READ_SNAPSHOT(run / "details.tsv")
+        self.assertTrue(all(row["cnn_model_sha256"] == digest and row["cnn_min_candidates"] == "5"
+                            for row in rows.values()))
+        self.assertFalse((run / "model.bin").exists())
 
     def test_rejects_changed_input(self):
         (self.prepared / "b.sgf").write_text("(;SZ[2])")

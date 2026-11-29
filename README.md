@@ -13,7 +13,7 @@ cargo run --release --locked -p tsumego_cli -- solve --sgf fixtures/sgf/cases/on
 
 CLI と Axum 版では、`XQ` がない SGF を互換ソルバ `static_life` で扱います。
 
-`XQ` がある SGF では、手元の CNN モデルを指定して継続手の順序を変えられます。既定では従来の探索順を使います。モデルを指定した場合の推論下限は4候補で、`--cnn-min-candidates` で変更できます。
+`XQ` がある SGF では、手元の CNN モデルを指定して継続手を順位付けできます。モデルを指定した探索では、着手領域と予算に応じて補助探索も試します。推論下限は既定で4候補で、`--cnn-min-candidates` で変更できます。 [探索順と予算配分](docs/SEARCH.md)
 
 ```sh
 cargo run --release --locked -p tsumego_cli -- solve --sgf problem.sgf \

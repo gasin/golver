@@ -1,13 +1,21 @@
 //! History-based search with the permanent-wait rule in `lean/WaitCompile.lean`.
 
 mod attack_duty;
+mod comparison_scout;
 mod extreme_trace;
+mod history;
+mod history_proof;
 mod move_order;
 mod proof_cache;
+mod proof_number;
+mod proof_numbers;
 mod repetition;
+mod terminal_probe;
 
 use std::cell::{Cell, RefCell};
 
+use history::{Boundary, FirstSeen, History, HistoryUndo};
+use history_proof::{Claim, HistoryProof, HistoryProofs};
 use move_order::{order_moves, ContinuingOrder};
 use proof_cache::{encode_bound_path, GrowthKey, ProofCache, ProofKey, ValueBounds};
 pub use repetition::PassRule;
@@ -16,6 +24,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::iter;
+use std::ops::{Deref, DerefMut};
 
 use thiserror::Error;
 
@@ -74,7 +83,7 @@ pub trait Game {
     /// Applies a legal board move before accounting for the ko ban.
     fn place(&self, board: &Self::Board, side: Side, point: usize) -> Option<Self::Board>;
 
-    /// Finds moves that restore `before` from `after` in an already evaluated move row.
+    /// Finds moves that restore `before` from `after` without enumerating every placement.
     /// Returns `None` when the ordinary placement loop is still needed.
     fn cached_ko_bans(
         &self,
@@ -162,6 +171,24 @@ pub trait Game {
         0
     }
 
+    /// Opts into board-keyed proofs for games whose transitions can ban at most one point.
+    /// If the root has an ID, all reachable boards must have stable, unique IDs.
+    /// For each ID, `(2 * id + 1) * (point_count + 1) + point_count` must fit in `u64`.
+    /// When the game supplies terminal certificates, `cached_terminal_proof_distance`
+    /// must expose the same stable ranks, decreasing along each certificate reply.
+    /// The default leaves history-dependent comparison proofs in the path cache.
+    fn proof_board_id(&self, _board: &Self::Board) -> Option<usize> {
+        None
+    }
+
+    /// Tries to certify capture against all defenses on the following turn.
+    fn prepare_capture_proof(&self, _board: &Self::Board) {}
+
+    /// The current number of registered boards, for deciding how to spend the search budget.
+    fn cached_board_count(&self) -> Option<usize> {
+        None
+    }
+
     /// Identifies positions for move ordering. A key never certifies a search result.
     fn move_order_key(&self, _board: &Self::Board) -> Option<u64> {
         None
@@ -246,33 +273,6 @@ pub enum PassConsumption {
 pub struct TieBreak {
     pub passes: Vec<PassConsumption>,
     pub ko_threats: Vec<Side>,
-}
-
-impl TieBreak {
-    fn from_history<B>(history: &[HistoryEntry<B>]) -> Self {
-        let mut tie_break = Self::default();
-        let mut entries = history.iter();
-        while let Some(entry) = entries.next() {
-            match entry.played {
-                Move::Pass => match entry.starts_infinite_pass {
-                    Some(span) => {
-                        tie_break
-                            .passes
-                            .push(PassConsumption::Infinite(entry.position.turn));
-                        entries.nth(span.len() - 2);
-                    }
-                    None => tie_break
-                        .passes
-                        .push(PassConsumption::Once(entry.position.turn)),
-                },
-                Move::Play(point) if entry.position.ko_bans[point] => {
-                    tie_break.ko_threats.push(entry.position.turn);
-                }
-                Move::Play(_) => {}
-            }
-        }
-        tie_break
-    }
 }
 
 fn compare_consumption(left: &[Side], right: &[Side], sign: i64) -> Ordering {
@@ -374,6 +374,19 @@ pub enum Value {
 }
 
 impl Value {
+    // An upper bound for "below Alive" when the resource headroom check has passed.
+    // Each move changes at most one resource component, so no Ko can reach both maxima.
+    const KO_CEILING: Self = Self::Ko {
+        entry_resources: Resources {
+            passes: i64::MAX,
+            ko_threats: i64::MAX,
+        },
+        tie_break: TieBreak {
+            passes: Vec::new(),
+            ko_threats: Vec::new(),
+        },
+    };
+
     const NEUTRAL_KO: Self = Self::Ko {
         entry_resources: Resources {
             passes: 0,
@@ -448,6 +461,36 @@ impl SearchLine {
     }
 }
 
+/// A search line and the history conditions for its comparison result.
+struct Evaluation {
+    line: SearchLine,
+    proof: Option<HistoryProof>,
+}
+
+impl Evaluation {
+    fn new(line: SearchLine) -> Self {
+        Self { line, proof: None }
+    }
+
+    fn leaf(value: Value, end: TraceEnd) -> Self {
+        Self::new(SearchLine::leaf(value, end))
+    }
+}
+
+impl Deref for Evaluation {
+    type Target = SearchLine;
+
+    fn deref(&self) -> &Self::Target {
+        &self.line
+    }
+}
+
+impl DerefMut for Evaluation {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.line
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum SolveError {
     #[error("expected {expected} ko-ban entries, got {actual}")]
@@ -484,19 +527,13 @@ pub struct SearchReport {
     pub stats: SearchStats,
 }
 
-#[cfg_attr(test, derive(Clone))]
+#[cfg(test)]
+#[derive(Clone)]
 struct HistoryEntry<B> {
     position: Position<B>,
     resources: Resources,
     played: Move,
     starts_infinite_pass: Option<PassSpan>,
-    boundary: Option<HistoryBoundary>,
-}
-
-#[derive(Clone, Copy)]
-struct HistoryBoundary {
-    ply: usize,
-    board_id: usize,
 }
 
 /// The option besides ordinary plays available on a continuing turn.
@@ -508,8 +545,8 @@ enum TurnAlternative {
 }
 
 enum EvaluatedPosition {
-    BoardResolved(SearchLine),
-    HistoryDependent(SearchLine),
+    BoardResolved(Evaluation),
+    HistoryDependent(Evaluation),
 }
 
 #[derive(Clone, Copy)]
@@ -523,6 +560,15 @@ enum Mode<'a> {
 enum Advance<B> {
     Done(BoardResult),
     Next(Position<B>, Resources),
+}
+
+enum Replayed<B> {
+    Position {
+        position: Position<B>,
+        resources: Resources,
+        history: History<B>,
+    },
+    Terminal(BoardResult),
 }
 
 #[derive(Clone, Default)]
@@ -640,9 +686,15 @@ impl ValueOrigin {
 }
 
 struct Search<'g, G: Game> {
+    guarded: Option<RefCell<HistoryProofs>>,
+    cache_rebased_alive_exclusions: bool,
+    proof_number_deadline: Option<usize>,
+    proof_number_checkpoint: Option<(usize, Side)>,
+    initial_proof_requested: Cell<Option<terminal_probe::InitialProof>>,
     game: &'g G,
     initial_resources: Resources,
     move_budget: Option<usize>,
+    scout_limit: Cell<Option<usize>>,
     stats: Cell<SearchStats>,
     pass_results: RefCell<Vec<(G::Board, BoardResult)>>,
     trace: bool,
@@ -655,6 +707,10 @@ struct Search<'g, G: Game> {
 }
 
 impl<G: Game> Search<'_, G> {
+    fn uses_wide_search(&self) -> bool {
+        self.game.min_ranked_candidates().is_some() && self.game.point_count() >= 16
+    }
+
     fn strategy<'a>(&'a self, mode: Mode<'a>) -> &'a Strategy {
         match mode {
             Mode::Opening(strategy) => strategy,
@@ -705,28 +761,25 @@ impl<G: Game> Search<'_, G> {
 
     fn record_move(
         &self,
-        history: &mut Vec<HistoryEntry<G::Board>>,
-        position: Position<G::Board>,
+        history: &mut History<G::Board>,
+        position: &Position<G::Board>,
         resources: Resources,
         played: Move,
         next: &Position<G::Board>,
-    ) {
-        let mut boundary = history.last().and_then(|entry| entry.boundary);
-        if matches!(played, Move::Play(_)) {
-            if let Some(board_id) = self.game.history_boundary(&position.board, &next.board) {
-                boundary = Some(HistoryBoundary {
+        updated: Resources,
+    ) -> HistoryUndo<G::Board> {
+        let boundary = match played {
+            Move::Pass => None,
+            Move::Play(_) => self
+                .game
+                .history_boundary(&position.board, &next.board)
+                .map(|board_id| Boundary {
                     ply: history.len() + 1,
-                    board_id,
-                });
-            }
-        }
-        history.push(HistoryEntry {
-            position,
-            resources,
-            played,
-            starts_infinite_pass: None,
-            boundary,
-        });
+                    key: GrowthKey::new(board_id, next.turn, &next.ko_bans),
+                    resources: updated,
+                }),
+        };
+        history.push(position, resources, played, boundary)
     }
 
     fn advance(
@@ -766,7 +819,7 @@ impl<G: Game> Search<'_, G> {
     fn inspect_position(
         &self,
         position: &Position<G::Board>,
-        history: &[HistoryEntry<G::Board>],
+        history: &History<G::Board>,
         mode: Mode,
     ) -> PositionStatus {
         if let Some(result) = self.game.terminal(&position.board) {
@@ -782,23 +835,23 @@ impl<G: Game> Search<'_, G> {
     fn repetition_value(
         &self,
         resources: Resources,
-        history: &[HistoryEntry<G::Board>],
-        earlier: usize,
+        history: &History<G::Board>,
+        earlier: FirstSeen,
         mode: Mode<'_>,
     ) -> Result<SearchLine, SolveError> {
-        let entry_resources = history[earlier].resources;
+        let entry_resources = earlier.resources;
         let outcome = match resources.sub(entry_resources)?.cmp(&Resources::default()) {
             Ordering::Greater => Value::Alive,
             Ordering::Less => Value::Dead,
             Ordering::Equal => Value::Ko {
                 entry_resources: self.resources_at_root(mode).add(entry_resources)?,
-                tie_break: TieBreak::from_history(history),
+                tie_break: history.consumption(history.len()),
             },
         };
         Ok(SearchLine::leaf(
             outcome,
             TraceEnd::Repetition {
-                first_seen_at: earlier,
+                first_seen_at: earlier.ply,
             },
         ))
     }
@@ -828,15 +881,17 @@ impl<G: Game> Search<'_, G> {
         &self,
         position: &Position<G::Board>,
         resources: Resources,
-        history: &mut Vec<HistoryEntry<G::Board>>,
+        history: &mut History<G::Board>,
         mode: Mode<'_>,
-    ) -> Result<SearchLine, SolveError> {
-        let value = if self.pass_rule == PassRule::AttackDuty {
-            self.attack_duty(position, resources, history, mode)?
+    ) -> Result<Evaluation, SolveError> {
+        if self.pass_rule == PassRule::AttackDuty {
+            self.attack_duty(position, resources, history, mode)
         } else {
-            self.after_pass_revisit(&position.board)?
-        };
-        Ok(SearchLine::leaf(value, TraceEnd::PassAdjudication))
+            Ok(Evaluation::leaf(
+                self.after_pass_revisit(&position.board)?,
+                TraceEnd::PassAdjudication,
+            ))
+        }
     }
 
     fn adjudicate_pass_board(&self, board: &G::Board) -> Result<BoardResult, SolveError> {
@@ -845,7 +900,7 @@ impl<G: Game> Search<'_, G> {
             turn: Side::Attack,
             ko_bans: self.ko_bans(board, board, Side::Attack),
         };
-        let mut history = Vec::new();
+        let mut history = History::default();
         let mode = Mode::PassAdjudication;
         for (played, board) in order_moves(
             self.game,
@@ -872,9 +927,22 @@ impl<G: Game> Search<'_, G> {
 
     fn count_child(&self, mode: Mode) -> Result<(), SolveError> {
         let mut stats = self.stats.get();
-        if self
-            .move_budget
-            .is_some_and(|limit| stats.total_moves() >= limit)
+        let used = stats.total_moves();
+        if let Some((_, root_turn)) = self
+            .proof_number_checkpoint
+            .filter(|(checkpoint, _)| *checkpoint == used)
+        {
+            let proof = self
+                .game
+                .cached_board_count()
+                .and_then(|boards| terminal_probe::InitialProof::choose(root_turn, used, boards));
+            if proof.is_some() {
+                self.initial_proof_requested.set(proof);
+                return Err(SolveError::BudgetExceeded);
+            }
+        }
+        if self.move_budget.is_some_and(|limit| used >= limit)
+            || self.scout_limit.get().is_some_and(|limit| used >= limit)
         {
             return Err(SolveError::BudgetExceeded);
         }
@@ -892,43 +960,151 @@ impl<G: Game> Search<'_, G> {
         resources: Resources,
         played: Move,
         board: G::Board,
-        history: &mut Vec<HistoryEntry<G::Board>>,
+        history: &mut History<G::Board>,
         mode: Mode,
         bounds: Bounds,
-    ) -> Result<SearchLine, SolveError> {
+    ) -> Result<Evaluation, SolveError> {
         self.count_child(mode)?;
         let mut line = match self.advance(position, resources, played, board)? {
-            Advance::Done(result) => SearchLine::leaf(result.into(), TraceEnd::Board),
+            Advance::Done(result) => self.known_line(result.into(), TraceEnd::Board, mode),
             Advance::Next(next, updated) => {
-                self.record_move(history, position.clone(), resources, played, &next);
+                let undo = self.record_move(history, position, resources, played, &next, updated);
                 let value = self.value(&next, updated, history, mode, bounds);
-                history.pop();
-                value?
+                let reset = history.boundary().is_some_and(|b| b.ply == history.len());
+                history.undo(undo);
+                let mut value = value?;
+                if let Some(mut proof) = value.proof.take() {
+                    if reset {
+                        let mut independent = HistoryProof::new(proof.claim);
+                        independent.maximum = proof.maximum;
+                        value.proof = Some(independent);
+                    } else if updated
+                        .sub(resources)
+                        .ok()
+                        .and_then(|shift| proof.rebase(shift))
+                        .is_some()
+                    {
+                        if matches!(played, Move::Play(_)) {
+                            // Closing the pass run inserts its first visits into the child's map.
+                            // Reverse iteration preserves the earliest occurrence when setting absence.
+                            proof.insert_closed(
+                                self.history_core(position).unwrap(),
+                                Resources::default(),
+                            );
+                            for visit in history.passes().iter().rev() {
+                                let id = self.game.proof_board_id(&visit.board).unwrap();
+                                let core = history_proof::core_id(
+                                    self.game.point_count(),
+                                    id,
+                                    visit.turn,
+                                    visit.ko_points.first().copied(),
+                                );
+                                proof.insert_closed(core, visit.first.resources.sub(resources)?);
+                            }
+                        }
+                        value.proof = Some(proof);
+                    }
+                }
+                value
             }
         };
+        if let Some(proof) = &mut line.proof {
+            proof.maximum += 1;
+        }
         if self.traces(mode) {
             line.moves.push_front(played);
         }
         Ok(line)
     }
 
-    fn proof_key(
+    fn history_core(&self, position: &Position<G::Board>) -> Option<history_proof::Core> {
+        let id = self.game.proof_board_id(&position.board)?;
+        let banned = position.ko_bans.iter().position(|&banned| banned);
+        if banned.is_some_and(|point| position.ko_bans[point + 1..].contains(&true)) {
+            return None;
+        }
+        Some(history_proof::core_id(
+            self.game.point_count(),
+            id,
+            position.turn,
+            banned,
+        ))
+    }
+
+    fn tracks_guards(&self, mode: Mode) -> bool {
+        self.guarded.is_some()
+            && self.can_rebase_bounds
+            && !matches!(mode, Mode::PassAdjudication)
+            && matches!(self.strategy(mode), Strategy::Compare(_))
+    }
+
+    fn known_line(&self, value: Value, end: TraceEnd, mode: Mode) -> Evaluation {
+        let mut line = Evaluation::leaf(value, end);
+        if self.tracks_guards(mode) {
+            line.proof =
+                Claim::for_comparison(&line.value, self.strategy(mode)).map(HistoryProof::new);
+        }
+        line
+    }
+
+    fn proof_key(&self, history: &History<G::Board>) -> ProofKey {
+        match history.boundary().filter(|_| self.can_rebase_bounds) {
+            Some(boundary) => ProofKey::AfterGrowth {
+                start: boundary.key.clone(),
+                moves: encode_bound_path(history.moves_from(boundary.ply)),
+            },
+            None => ProofKey::FromRoot(encode_bound_path(history.moves_from(0))),
+        }
+    }
+
+    fn bound_origin(&self, history: &History<G::Board>, mode: Mode<'_>) -> Option<ValueOrigin> {
+        let boundary = history.boundary().filter(|_| self.can_rebase_bounds)?;
+        Some(ValueOrigin {
+            resources: self.resources_at_root(mode).add(boundary.resources).ok()?,
+            consumption: history.consumption(boundary.ply),
+        })
+    }
+
+    fn with_restored_bounds(
         &self,
-        position: &Position<G::Board>,
-        history: &[HistoryEntry<G::Board>],
-        boundary: Option<HistoryBoundary>,
-    ) -> ProofKey {
-        let start = boundary.map_or(0, |boundary| boundary.ply);
-        let moves = encode_bound_path(history[start..].iter().map(|entry| entry.played));
-        match boundary {
-            None => ProofKey::FromRoot(moves),
-            Some(boundary) => {
-                let origin = history.get(start).map_or(position, |entry| &entry.position);
-                ProofKey::AfterGrowth {
-                    start: GrowthKey::new(boundary.board_id, origin.turn, &origin.ko_bans),
-                    moves,
-                }
-            }
+        cached: ValueBounds<&Value>,
+        history: &History<G::Board>,
+        mode: Mode<'_>,
+        cutoff: impl FnOnce(ValueBounds<&Value>) -> Option<Value>,
+    ) -> Option<Value> {
+        if !self.can_rebase_bounds || history.boundary().is_none() {
+            return cutoff(cached);
+        }
+        let mut origin = None;
+        let mut restore = |value: &Value| match value {
+            Value::Ko { .. } if value != &Value::KO_CEILING => origin
+                .get_or_insert_with(|| self.bound_origin(history, mode))
+                .as_ref()?
+                .root_value(value),
+            _ => Some(value.clone()),
+        };
+        let lower = cached.lower.and_then(&mut restore);
+        let upper = cached.upper.and_then(restore);
+        cutoff(ValueBounds {
+            lower: lower.as_ref(),
+            upper: upper.as_ref(),
+        })
+    }
+
+    fn local_bound(
+        &self,
+        bound: &Value,
+        history: &History<G::Board>,
+        mode: Mode<'_>,
+        retain_coarse: bool,
+    ) -> Option<Value> {
+        if !self.can_rebase_bounds || history.boundary().is_none() {
+            return Some(bound.clone());
+        }
+        match bound {
+            value if value == &Value::KO_CEILING => retain_coarse.then(|| value.clone()),
+            Value::Ko { .. } => self.bound_origin(history, mode)?.relative_value(bound),
+            _ => Some(bound.clone()),
         }
     }
 
@@ -936,15 +1112,14 @@ impl<G: Game> Search<'_, G> {
         &self,
         position: &Position<G::Board>,
         resources: Resources,
-        history: &mut Vec<HistoryEntry<G::Board>>,
+        history: &mut History<G::Board>,
         mode: Mode,
         bounds: Bounds,
-    ) -> Result<SearchLine, SolveError> {
-        let boundary = self
-            .can_rebase_bounds
-            .then(|| history.last().and_then(|entry| entry.boundary))
-            .flatten();
-        let start = boundary.map_or(0, |boundary| boundary.ply);
+    ) -> Result<Evaluation, SolveError> {
+        let boundary = history
+            .boundary()
+            .filter(|_| self.can_rebase_bounds)
+            .map(|boundary| boundary.ply);
         // A pass adjudication always compares with neutral Ko, including while
         // the outer search is finding a trace or using a different threshold.
         // Only cache its first position after irreversible growth. The suffix
@@ -959,34 +1134,34 @@ impl<G: Game> Search<'_, G> {
             Mode::PassAdjudication => (
                 &self.adjudication_bounds,
                 &neutral_test,
-                boundary.is_some() && start == history.len(),
+                boundary == Some(history.len()),
             ),
         };
-        let key = eligible.then(|| self.proof_key(position, history, boundary));
-        let value_origin = |history: &[HistoryEntry<G::Board>]| -> Option<ValueOrigin> {
-            let resources = history
-                .get(start)
-                .map_or(resources, |entry| entry.resources);
-            Some(ValueOrigin {
-                resources: self.resources_at_root(mode).add(resources).ok()?,
-                consumption: TieBreak::from_history(&history[..start]),
-            })
-        };
+        let guard_core = self
+            .tracks_guards(mode)
+            .then(|| self.history_core(position))
+            .flatten();
+        if history.passes().is_empty() {
+            if let Some(core) = &guard_core {
+                if let Some((result, proof)) = self
+                    .guarded
+                    .as_ref()
+                    .unwrap()
+                    .borrow()
+                    .lookup(*core, self, history, resources)
+                {
+                    let mut line = Evaluation::leaf(result.into(), TraceEnd::Board);
+                    line.proof = Some(proof);
+                    return Ok(line);
+                }
+            }
+        }
+        let key = eligible.then(|| self.proof_key(history));
         if let Some(key) = &key {
             if let Some(value) = cache.borrow().get(key).and_then(|cached| {
-                if boundary.is_some() {
-                    let restore = |value: &Value| match value {
-                        Value::Ko { .. } => value_origin(history)?.root_value(value),
-                        _ => Some(value.clone()),
-                    };
-                    let restored = ValueBounds {
-                        lower: cached.lower.and_then(restore),
-                        upper: cached.upper.and_then(restore),
-                    };
-                    restored.cutoff(strategy, &bounds).cloned()
-                } else {
-                    cached.cutoff(strategy, &bounds).cloned()
-                }
+                self.with_restored_bounds(cached, history, mode, |current| {
+                    current.cutoff(strategy, &bounds).cloned()
+                })
             }) {
                 // In refinement a cached cutoff is strictly outside the exact
                 // root value, so this bound cannot be part of the final line.
@@ -995,21 +1170,47 @@ impl<G: Game> Search<'_, G> {
                     stats.rebased_cache_hits += 1;
                     self.stats.set(stats);
                 }
-                return Ok(SearchLine::leaf(value, TraceEnd::Board));
+                return Ok(Evaluation::leaf(value, TraceEnd::Board));
             }
         }
-        let line = match self.evaluate_position(position, resources, history, mode, bounds)? {
+        if history.passes().is_empty()
+            && matches!(
+                strategy,
+                Strategy::Compare(Comparison::AtLeast(Value::Alive))
+            )
+        {
+            if let Some(core) = guard_core {
+                let guarded = self.guarded.as_ref().unwrap().borrow();
+                if let Some(proof) = guarded.lookup_not_alive(core, self, history, resources) {
+                    let mut line = Evaluation::leaf(Value::KO_CEILING, TraceEnd::Board);
+                    line.proof = Some(proof);
+                    return Ok(line);
+                }
+            }
+        }
+        let mut line = match self.evaluate_position(position, resources, history, mode, bounds)? {
             // The board cache already holds the result or its certificate.
             EvaluatedPosition::BoardResolved(line) => return Ok(line),
             EvaluatedPosition::HistoryDependent(line) => line,
         };
+        if let (Some(core), Some(proof)) = (guard_core, &mut line.proof) {
+            let requires_old_visit = history.first_visits().iter().any(|v| v.matches(position));
+            proof.inspect(core, requires_old_visit);
+            if history.passes().is_empty() && !requires_old_visit {
+                self.guarded
+                    .as_ref()
+                    .unwrap()
+                    .borrow_mut()
+                    .add(core, proof.clone());
+            }
+        }
         if let (Some(key), Strategy::Compare(comparison)) = (key, strategy) {
-            let value = if boundary.is_some() && matches!(line.value, Value::Ko { .. }) {
-                value_origin(history).and_then(|origin| origin.relative_value(&line.value))
-            } else {
-                Some(line.value.clone())
-            };
-            if let Some(value) = value {
+            if let Some(value) = self.local_bound(
+                &line.value,
+                history,
+                mode,
+                self.cache_rebased_alive_exclusions,
+            ) {
                 cache
                     .borrow_mut()
                     .record(key, comparison.holds(&line.value), value);
@@ -1022,29 +1223,32 @@ impl<G: Game> Search<'_, G> {
         &self,
         position: &Position<G::Board>,
         resources: Resources,
-        history: &mut Vec<HistoryEntry<G::Board>>,
+        history: &mut History<G::Board>,
         mode: Mode,
         bounds: Bounds,
     ) -> Result<EvaluatedPosition, SolveError> {
         match self.inspect_position(position, history, mode) {
             PositionStatus::Board(result) => Ok(EvaluatedPosition::BoardResolved(
-                SearchLine::leaf(result.into(), TraceEnd::Board),
+                Evaluation::leaf(result.into(), TraceEnd::Board),
             )),
-            PositionStatus::Repeat(earlier) => self
-                .repetition_value(resources, history, earlier, mode)
-                .map(EvaluatedPosition::HistoryDependent),
+            PositionStatus::Repeat(earlier) => {
+                let line = self.repetition_value(resources, history, earlier, mode)?;
+                Ok(EvaluatedPosition::HistoryDependent(
+                    self.known_line(line.value, line.end, mode),
+                ))
+            }
             PositionStatus::Adjudicate => {
                 let value = match mode {
                     Mode::Normal | Mode::Opening(_) => self.after_pass_revisit(&position.board)?,
                     Mode::PassAdjudication => Value::Alive,
                 };
-                Ok(EvaluatedPosition::HistoryDependent(SearchLine::leaf(
+                Ok(EvaluatedPosition::HistoryDependent(Evaluation::leaf(
                     value,
                     TraceEnd::PassAdjudication,
                 )))
             }
             PositionStatus::InfinitePass(earlier, span) => {
-                history[earlier].starts_infinite_pass = Some(span);
+                history.set_wait(earlier, Some(span));
                 let result = self.choose_move(
                     position,
                     resources,
@@ -1053,7 +1257,7 @@ impl<G: Game> Search<'_, G> {
                     bounds,
                     TurnAlternative::Pass,
                 );
-                history[earlier].starts_infinite_pass = None;
+                history.set_wait(earlier, None);
                 let mut line = result?;
                 if self.traces(mode) {
                     line.infinite_passes.insert(0, span.trace_index(earlier));
@@ -1074,25 +1278,36 @@ impl<G: Game> Search<'_, G> {
                 // A bound outside the trace window cannot tie the selected
                 // line. Otherwise the ordinary search still picks the trace.
                 if self.can_rebase_bounds && !matches!(self.strategy(mode), Strategy::Direct) {
-                    let start = history
-                        .last()
-                        .and_then(|entry| entry.boundary)
-                        .map_or(0, |boundary| boundary.ply);
-                    let mut earlier = history[start..]
-                        .iter()
-                        .map(|entry| (&entry.position.board, entry.position.turn));
-                    if let Some(result) = self.game.cached_terminal_proof(
-                        &position.board,
-                        position.turn,
-                        &mut earlier,
-                    ) {
+                    let mut earlier = history.earlier();
+                    let certificate = if self.tracks_guards(mode) {
+                        self.game
+                            .cached_terminal_certificate(
+                                &position.board,
+                                position.turn,
+                                &mut earlier,
+                            )
+                            .map(|(result, distance)| (result, Some(distance)))
+                    } else {
+                        self.game
+                            .cached_terminal_proof(&position.board, position.turn, &mut earlier)
+                            .map(|result| (result, None))
+                    };
+                    if let Some((result, distance)) = certificate {
                         let value = Value::from(result);
                         if !self.traces(mode)
                             || matches!(mode, Mode::PassAdjudication)
                             || bounds.lower.as_ref().is_some_and(|bound| &value < bound)
                             || bounds.upper.as_ref().is_some_and(|bound| &value > bound)
                         {
-                            return Ok(EvaluatedPosition::BoardResolved(SearchLine::leaf(
+                            if let Some(distance) = distance {
+                                let mut line = Evaluation::leaf(value, TraceEnd::Board);
+                                line.proof =
+                                    Claim::for_comparison(&line.value, self.strategy(mode)).map(
+                                        |claim| HistoryProof::terminal(claim, result, distance),
+                                    );
+                                return Ok(EvaluatedPosition::BoardResolved(line));
+                            }
+                            return Ok(EvaluatedPosition::BoardResolved(Evaluation::leaf(
                                 value,
                                 TraceEnd::Board,
                             )));
@@ -1116,11 +1331,11 @@ impl<G: Game> Search<'_, G> {
         &self,
         position: &Position<G::Board>,
         resources: Resources,
-        history: &mut Vec<HistoryEntry<G::Board>>,
+        history: &mut History<G::Board>,
         mode: Mode,
         bounds: Bounds,
         alternative: TurnAlternative,
-    ) -> Result<SearchLine, SolveError> {
+    ) -> Result<Evaluation, SolveError> {
         Ok(self
             .best_choice(position, resources, history, mode, bounds, alternative)?
             .expect("pass or settlement is available"))
@@ -1130,11 +1345,11 @@ impl<G: Game> Search<'_, G> {
         &self,
         position: &Position<G::Board>,
         resources: Resources,
-        history: &mut Vec<HistoryEntry<G::Board>>,
+        history: &mut History<G::Board>,
         mode: Mode<'_>,
         bounds: Bounds,
         alternative: TurnAlternative,
-    ) -> Result<Option<SearchLine>, SolveError> {
+    ) -> Result<Option<Evaluation>, SolveError> {
         let adjudicating = matches!(mode, Mode::PassAdjudication);
         let optimized_normal = !adjudicating && self.pass_rule != PassRule::FirstRevisit;
         let strategy = self.strategy(mode);
@@ -1185,14 +1400,33 @@ impl<G: Game> Search<'_, G> {
             };
         let preferred = hint_key.and_then(|key| self.move_hints.borrow().get(&key).copied());
         let mut ordered = (optimized_normal || adjudicating).then(|| {
-            order_moves(
-                self.game,
-                position,
-                moves.by_ref(),
-                strategy.continuing_order(mode),
-                preferred,
-            )
+            let mut order = strategy.continuing_order(mode);
+            // The warm-up measures ordinary branching. Once it finishes,
+            // DFS can forecast short capture proofs while ordering candidates.
+            if self.proof_number_checkpoint.is_none() {
+                order = order.with_capture_proofs();
+            }
+            order_moves(self.game, position, moves.by_ref(), order, preferred)
         });
+        if matches!(mode, Mode::Normal) && alternative == TurnAlternative::Pass && !trace {
+            if let (Some(moves), Strategy::Compare(comparison)) = (&mut ordered, strategy) {
+                if let Some(work) = self.scout_work(comparison, history.len()) {
+                    return self.scout_choices(
+                        position,
+                        resources,
+                        history,
+                        comparison,
+                        work,
+                        moves.by_ref().collect(),
+                    );
+                }
+            }
+        }
+        let mut universal = self.tracks_guards(mode);
+        let mut all = None;
+        if let Some(line) = &best {
+            universal &= accumulate_guard(&mut all, line, position.turn);
+        }
         let mut bounds = bounds;
         while let Some((played, board)) = match ordered.as_mut() {
             Some(ordered) => ordered.next(),
@@ -1207,6 +1441,9 @@ impl<G: Game> Search<'_, G> {
                 mode,
                 bounds.clone(),
             )?;
+            if universal {
+                universal = accumulate_guard(&mut all, &value, position.turn);
+            }
             if best
                 .as_ref()
                 .is_none_or(|old| value.is_preferred_to(old, position.turn))
@@ -1232,9 +1469,8 @@ impl<G: Game> Search<'_, G> {
                             && !ordered.as_ref().unwrap().as_slice().iter().any(
                                 |(played, board)| {
                                     *played < line.moves[0]
-                                        && history.iter().any(|entry| {
-                                            entry.position.turn == turn.opponent()
-                                                && entry.position.board == *board
+                                        && history.earlier().any(|(seen, side)| {
+                                            side == turn.opponent() && seen == board
                                         })
                                 },
                             );
@@ -1253,8 +1489,29 @@ impl<G: Game> Search<'_, G> {
                 break;
             }
         }
+        if let Some(line) = &mut best {
+            if matches!(strategy, Strategy::Compare(test) if test.holds(&line.value) != (position.turn == Side::Defense))
+            {
+                line.proof = if universal { all } else { None };
+            }
+        }
         Ok(best)
     }
+}
+
+fn accumulate_guard(all: &mut Option<HistoryProof>, line: &Evaluation, turn: Side) -> bool {
+    let Some(proof) = &line.proof else {
+        return false;
+    };
+    if proof.claim.favorable_to(turn) {
+        return false;
+    }
+    if let Some(all) = all {
+        all.combine(proof.clone());
+    } else {
+        *all = Some(proof.clone());
+    }
+    true
 }
 
 /// Evaluates the root with an empty path.
@@ -1394,7 +1651,25 @@ pub(super) fn solve_from<G: Game>(
     pass_rule: PassRule,
 ) -> SearchReport {
     let mut search = Search::new(game, initial_resources, move_budget, trace, pass_rule);
-    let result = search.evaluate(root, path);
+    let multiple_root_bans = root
+        .ko_bans
+        .iter()
+        .filter(|&&banned| banned)
+        .nth(1)
+        .is_some();
+    if pass_rule == PassRule::AttackDuty
+        && search.can_rebase_bounds
+        && game.proof_board_id(&root.board).is_some()
+        && !multiple_root_bans
+    {
+        search.guarded = Some(RefCell::new(HistoryProofs::new(
+            trace,
+            search.uses_wide_search(),
+        )));
+    }
+    let result = search
+        .evaluate(root, path)
+        .map(|evaluation| evaluation.line);
     SearchReport {
         result,
         stats: search.stats.get(),
@@ -1411,13 +1686,18 @@ impl<'g, G: Game> Search<'g, G> {
     ) -> Self {
         // Each ply changes either component by at most one. Preserve the
         // ordinary overflow checks if an initial balance is near an i64 limit.
-        let max_plies =
-            (isize::MAX as usize / std::mem::size_of::<HistoryEntry<G::Board>>()) as i64;
+        let max_plies = History::<G::Board>::maximum_plies() as i64;
         let safe_range = (i64::MIN + max_plies)..=(i64::MAX - max_plies);
         Self {
             game,
             initial_resources,
             move_budget,
+            scout_limit: Cell::new(None),
+            guarded: None,
+            cache_rebased_alive_exclusions: false,
+            proof_number_deadline: None,
+            proof_number_checkpoint: None,
+            initial_proof_requested: Cell::new(None),
             stats: Cell::new(SearchStats::default()),
             pass_results: RefCell::new(Vec::new()),
             trace,
@@ -1435,7 +1715,7 @@ impl<'g, G: Game> Search<'g, G> {
         &mut self,
         root: &Position<G::Board>,
         path: &[Move],
-    ) -> Result<SearchLine, SolveError> {
+    ) -> Result<Evaluation, SolveError> {
         if self.pass_rule == PassRule::FirstRevisit || !path.is_empty() {
             return self.continuation(root, path, Bounds::default());
         }
@@ -1456,7 +1736,7 @@ impl<'g, G: Game> Search<'g, G> {
                 Resources::default(),
                 played,
                 next,
-                &mut Vec::new(),
+                &mut History::default(),
                 Mode::Normal,
                 Bounds::default(),
             );
@@ -1467,7 +1747,7 @@ impl<'g, G: Game> Search<'g, G> {
     fn evaluate_by_comparison(
         &mut self,
         root: &Position<G::Board>,
-    ) -> Result<SearchLine, SolveError> {
+    ) -> Result<Evaluation, SolveError> {
         let trace = self.trace;
         self.trace = false;
         let line = self.exact_value(root)?;
@@ -1476,8 +1756,16 @@ impl<'g, G: Game> Search<'g, G> {
         }
 
         match line.value {
-            Value::Alive => return self.forced_extreme_line(root, BoardResult::Alive),
-            Value::Dead => return self.forced_extreme_line(root, BoardResult::Dead),
+            Value::Alive => {
+                return self
+                    .forced_extreme_line(root, BoardResult::Alive)
+                    .map(Evaluation::new)
+            }
+            Value::Dead => {
+                return self
+                    .forced_extreme_line(root, BoardResult::Dead)
+                    .map(Evaluation::new)
+            }
             Value::Ko { .. } => {}
         }
 
@@ -1485,33 +1773,66 @@ impl<'g, G: Game> Search<'g, G> {
         // to prune the ordinary search for the shortest optimal continuation.
         self.trace = true;
         self.strategy = Strategy::Refine;
-        self.continuation(root, &[], Bounds::exact(line.value))
+        self.continuation(root, &[], Bounds::exact(line.line.value))
     }
 
-    fn exact_value(&mut self, root: &Position<G::Board>) -> Result<SearchLine, SolveError> {
+    fn exact_value(&mut self, root: &Position<G::Board>) -> Result<Evaluation, SolveError> {
         let mut lower = Value::Dead;
         let mut upper = Value::Alive;
-        let mut comparison = Comparison::AtLeast(Value::Alive);
+        self.strategy = Strategy::Compare(Comparison::AtLeast(Value::Alive));
+        let mut line = self.initial_comparison(root)?;
         loop {
-            self.strategy = Strategy::Compare(comparison);
-            let line = self.continuation(root, &[], Bounds::default())?;
-            let Strategy::Compare(current) = &self.strategy else {
+            let Strategy::Compare(comparison) = &self.strategy else {
                 unreachable!()
             };
             // If the comparison holds, a defending node selects a proven move
             // and an attacking node has checked all replies. Taking the minimum
             // of those replies preserves their lower bound. The dual gives the
             // upper bound when the comparison fails.
-            if current.holds(&line.value) {
+            let next = if comparison.holds(&line.value) {
                 lower = line.value.clone().max(lower);
-                comparison = Comparison::GreaterThan(lower.clone());
+                Comparison::GreaterThan(lower.clone())
             } else {
                 upper = line.value.clone().min(upper);
-                comparison = Comparison::AtLeast(upper.clone());
-            }
+                let threshold = if upper == Value::KO_CEILING {
+                    // The first comparison established only the category.
+                    Value::NEUTRAL_KO
+                } else {
+                    upper.clone()
+                };
+                Comparison::AtLeast(threshold)
+            };
             if lower == upper {
                 return Ok(line);
             }
+            self.strategy = Strategy::Compare(next);
+            line = match self.try_proof_number_comparison(root)? {
+                Some(line) => line,
+                None => self.continuation(root, &[], Bounds::default())?,
+            };
+        }
+    }
+
+    fn try_proof_number_comparison(
+        &mut self,
+        root: &Position<G::Board>,
+    ) -> Result<Option<Evaluation>, SolveError> {
+        let Some(deadline) = self
+            .proof_number_deadline
+            .filter(|&limit| self.stats.get().total_moves() < limit)
+        else {
+            return Ok(None);
+        };
+        let original_budget = self.move_budget.replace(deadline);
+        let result = self.proof_number_comparison(root, &[]);
+        self.move_budget = original_budget;
+        match result {
+            Ok(line) => Ok(Some(line)),
+            Err(SolveError::BudgetExceeded) => {
+                self.proof_number_deadline = None;
+                Ok(None)
+            }
+            Err(error) => Err(error),
         }
     }
 
@@ -1520,7 +1841,22 @@ impl<'g, G: Game> Search<'g, G> {
         root: &Position<G::Board>,
         path: &[Move],
         bounds: Bounds,
-    ) -> Result<SearchLine, SolveError> {
+    ) -> Result<Evaluation, SolveError> {
+        match self.replay(root, path)? {
+            Replayed::Position {
+                position,
+                resources,
+                mut history,
+            } => self.value(&position, resources, &mut history, Mode::Normal, bounds),
+            Replayed::Terminal(result) => Ok(Evaluation::leaf(result.into(), TraceEnd::Board)),
+        }
+    }
+
+    fn replay(
+        &self,
+        root: &Position<G::Board>,
+        path: &[Move],
+    ) -> Result<Replayed<G::Board>, SolveError> {
         if root.ko_bans.len() != self.game.point_count() {
             return Err(SolveError::InvalidKoBans {
                 expected: self.game.point_count(),
@@ -1529,14 +1865,14 @@ impl<'g, G: Game> Search<'g, G> {
         }
         let mut position = root.clone();
         let mut resources = Resources::default();
-        let mut history: Vec<HistoryEntry<G::Board>> = Vec::new();
+        let mut history = History::default();
         for (index, &played) in path.iter().enumerate() {
             match self.inspect_position(&position, &history, Mode::Normal) {
                 PositionStatus::BoardPlayOrSettle if played == Move::Pass => {
                     return Err(SolveError::IllegalMove(played));
                 }
                 PositionStatus::InfinitePass(earlier, span) => {
-                    history[earlier].starts_infinite_pass = Some(span);
+                    history.set_wait(earlier, Some(span));
                 }
                 PositionStatus::BoardPlayOrSettle => {}
                 PositionStatus::Board(_)
@@ -1553,17 +1889,21 @@ impl<'g, G: Game> Search<'g, G> {
                 Advance::Done(result) => {
                     return match path.get(index + 1) {
                         Some(&extra) => Err(SolveError::MoveAfterLeaf(extra)),
-                        None => Ok(SearchLine::leaf(result.into(), TraceEnd::Board)),
+                        None => Ok(Replayed::Terminal(result)),
                     };
                 }
                 Advance::Next(next, updated) => {
-                    self.record_move(&mut history, position, resources, played, &next);
+                    self.record_move(&mut history, &position, resources, played, &next, updated);
                     position = next;
                     resources = updated;
                 }
             }
         }
-        self.value(&position, resources, &mut history, Mode::Normal, bounds)
+        Ok(Replayed::Position {
+            position,
+            resources,
+            history,
+        })
     }
 }
 
@@ -1680,20 +2020,14 @@ mod tests {
             passes: -1,
             ko_threats: 0,
         };
-        let mut history: Vec<_> = [
+        let mut history = History::default();
+        for (position, resources) in [
             (initial, Resources::default()),
             (other_phase.clone(), unbalanced),
             (own_phase, Resources::default()),
-        ]
-        .into_iter()
-        .map(|(position, resources)| HistoryEntry {
-            position,
-            resources,
-            played: Move::Pass,
-            starts_infinite_pass: None,
-            boundary: None,
-        })
-        .collect();
+        ] {
+            history.push(&position, resources, Move::Pass, None);
+        }
 
         assert!(matches!(
             search.inspect_position(&other_phase, &history, Mode::Normal),
@@ -1709,9 +2043,7 @@ mod tests {
             ),
             Err(SolveError::BudgetExceeded)
         ));
-        assert!(history
-            .iter()
-            .all(|entry| entry.starts_infinite_pass.is_none()));
+        assert!((0..history.len()).all(|ply| history.wait_at(ply).is_none()));
         assert_eq!(search.stats.get().normal_moves, 1);
         assert_eq!(search.stats.get().pass_adjudications, 1);
         assert!(search.pass_results.borrow().is_empty());
@@ -1730,7 +2062,7 @@ mod tests {
             ko_threats: 1,
         };
         let mut search = Search::new(&game, resources, Some(50_000), true, PassRule::Infinite);
-        let line = search.evaluate_by_comparison(&root).unwrap();
+        let line = search.evaluate_by_comparison(&root).unwrap().line;
         assert_eq!(line.value, Value::Alive);
         assert_eq!(line.infinite_passes, [2, 6]);
         assert_eq!(line.end, TraceEnd::PassAdjudication);

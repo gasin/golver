@@ -12,6 +12,8 @@ from pathlib import Path
 
 KEY = ("fixture", "turn", "target", "mode")
 KO = ("ko_pass_delta", "ko_threat_delta", "ko_pass_order", "ko_threat_order")
+CACHE_COUNTS = ("cached_boards", "cached_nonterminal_boards")
+MODEL_SETTINGS = ("cnn_model_sha256", "cnn_min_candidates")
 TRACE = ("sgf_path", "trace_end", "first_seen_at", "infinite_passes")
 REQUIRED = {*KEY, *KO, *TRACE, "limit", "result", "input_sgf", "visited_boards",
             "evaluations", "normal", "pass_adjudication", "median_ms", "runs"}
@@ -71,12 +73,20 @@ def validate_row(row):
         raise ValueError("unrecognized result or mode")
     if row["turn"] not in {"B", "W"} or not re.fullmatch(r"[a-s]{2}", row["target"]):
         raise ValueError("invalid turn or target")
+    if any(field in row for field in MODEL_SETTINGS):
+        digest, threshold = (row.get(field, "") for field in MODEL_SETTINGS)
+        if not re.fullmatch(r"[a-f0-9]{64}", digest) or int(threshold) < 2:
+            raise ValueError("invalid CNN model hash or minimum candidate count")
 
     work, limit, boards = (int(row[k]) for k in ("evaluations", "limit", "visited_boards"))
     normal, passes = int(row["normal"]), int(row["pass_adjudication"])
     if not (0 <= work <= limit and 1 <= boards <= work + 1
             and normal >= 0 and passes >= 0 and normal + passes == work):
         raise ValueError("inconsistent work counts")
+    if "cached_boards" in row:
+        cached = int(row["cached_boards"])
+        if cached < boards or not 0 <= int(row.get("cached_nonterminal_boards", "0")) <= cached:
+            raise ValueError("inconsistent board cache counts")
     if result == "Unknown" and work != limit:
         raise ValueError("Unknown before the evaluation budget is exhausted")
     median = float(row["median_ms"])
@@ -154,29 +164,39 @@ def verdict(before, after):
     return ("changed" if differences else "same"), differences
 
 
-def compare(before, after):
-    if before.keys() != after.keys():
+def compare(before, after, subset=False):
+    if after.keys() - before.keys() or (not subset and before.keys() != after.keys()):
         missing = sorted(before.keys() - after.keys())
         added = sorted(after.keys() - before.keys())
         raise ValueError(f"different case sets. Missing in candidate: {missing}. Added: {added}")
+    if subset:
+        before = {key: row for key, row in before.items() if key in after}
     for key, old in before.items():
         new = after[key]
         for field in ("input_sgf", "limit"):
             if old[field] != new[field]:
                 raise ValueError(f"{key}: {field} changed; compare the same setup and budget")
+        for field in MODEL_SETTINGS:
+            if old.get(field) != new.get(field):
+                raise ValueError(f"{key}: {field} changed; compare the same CNN settings")
 
+    metrics = [field for field in CACHE_COUNTS
+               if field in next(iter(before.values())) and field in next(iter(after.values()))]
+    columns = [column for field in metrics for column in (f"old_{field}", f"new_{field}", f"{field}_delta")]
     output = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
     output.writerow([*KEY, "verdict", "old_result", "new_result", "old_boards", "new_boards",
-                     "boards_delta", "eval_delta", "old_ms", "new_ms", "differences"])
+                     "boards_delta", "eval_delta", "old_ms", "new_ms", "differences", *columns])
     counts = Counter()
     for key, old in before.items():
         new = after[key]
         status, differences = verdict(old, new)
         counts[status] += 1
+        changes = [value for field in metrics
+                   for value in (old[field], new[field], int(new[field]) - int(old[field]))]
         output.writerow([*key, status, old["result"], new["result"], old["visited_boards"],
                          new["visited_boards"], int(new["visited_boards"]) - int(old["visited_boards"]),
                          int(new["evaluations"]) - int(old["evaluations"]),
-                         old["median_ms"], new["median_ms"], ",".join(differences)])
+                         old["median_ms"], new["median_ms"], ",".join(differences), *changes])
         for field in differences:
             if field != "result":
                 print(f"{' / '.join(key)} {field}: {old[field]!r} -> {new[field]!r}", file=sys.stderr)
@@ -189,22 +209,23 @@ def compare(before, after):
 
 def main():
     parser = argparse.ArgumentParser(
-        description=__doc__, usage="%(prog)s BASELINE CANDIDATE | %(prog)s --check FILE"
+        description=__doc__, usage="%(prog)s [--subset] BASELINE CANDIDATE | %(prog)s --check FILE"
     )
     parser.add_argument("baseline", type=Path, nargs="?", help="baseline snapshot")
     parser.add_argument("candidate", type=Path, nargs="?", help="candidate snapshot")
     parser.add_argument("--check", type=Path, metavar="FILE", help="validate a single snapshot")
+    parser.add_argument("--subset", action="store_true", help="compare only the cases measured in the candidate")
     args = parser.parse_args()
     try:
         if args.check is not None:
-            if args.baseline is not None or args.candidate is not None:
+            if args.baseline is not None or args.candidate is not None or args.subset:
                 parser.error("--check takes one file and cannot be combined with a comparison")
             rows = read_snapshot(args.check)
             print(f"Validated {len(rows)} rows in {args.check}")
             return 0
         if args.baseline is None or args.candidate is None:
             parser.error("provide BASELINE and CANDIDATE or use --check FILE")
-        return compare(read_snapshot(args.baseline), read_snapshot(args.candidate))
+        return compare(read_snapshot(args.baseline), read_snapshot(args.candidate), args.subset)
     except (OSError, csv.Error, ValueError) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")
 

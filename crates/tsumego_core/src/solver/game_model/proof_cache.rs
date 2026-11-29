@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use smallvec::SmallVec;
 
-use super::{Bounds, Move, Side, Strategy, Value};
+use super::{Bounds, Comparison, Move, Side, Strategy, Value};
 
 pub(super) struct ValueBounds<T = Value> {
     pub(super) lower: Option<T>,
@@ -101,7 +101,7 @@ impl Values {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct GrowthKey {
     board_id: usize,
     turn: Side,
@@ -130,21 +130,54 @@ pub(super) enum ProofKey {
     AfterGrowth { start: GrowthKey, moves: Box<[u8]> },
 }
 
-type Paths = HashMap<Box<[u8]>, ValueBounds<Rc<Value>>>;
+pub(super) struct PathCache<T> {
+    from_root: HashMap<Box<[u8]>, T>,
+    after_growth: HashMap<GrowthKey, HashMap<Box<[u8]>, T>>,
+}
+
+impl<T> Default for PathCache<T> {
+    fn default() -> Self {
+        Self {
+            from_root: HashMap::new(),
+            after_growth: HashMap::new(),
+        }
+    }
+}
+
+impl<T> PathCache<T> {
+    pub(super) fn get(&self, key: &ProofKey) -> Option<&T> {
+        match key {
+            ProofKey::FromRoot(moves) => self.from_root.get(moves),
+            ProofKey::AfterGrowth { start, moves } => self.after_growth.get(start)?.get(moves),
+        }
+    }
+
+    pub(super) fn entry(
+        &mut self,
+        key: ProofKey,
+    ) -> std::collections::hash_map::Entry<'_, Box<[u8]>, T> {
+        match key {
+            ProofKey::FromRoot(moves) => self.from_root.entry(moves),
+            ProofKey::AfterGrowth { start, moves } => {
+                self.after_growth.entry(start).or_default().entry(moves)
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct ProofCache {
-    from_root: Paths,
-    after_growth: HashMap<GrowthKey, Paths>,
+    paths: PathCache<ValueBounds<Rc<Value>>>,
     values: Values,
 }
 
 impl ProofCache {
+    pub(super) fn is_empty(&self) -> bool {
+        self.paths.from_root.is_empty() && self.paths.after_growth.is_empty()
+    }
+
     pub(super) fn get(&self, key: &ProofKey) -> Option<ValueBounds<&Value>> {
-        let bounds = match key {
-            ProofKey::FromRoot(moves) => self.from_root.get(moves),
-            ProofKey::AfterGrowth { start, moves } => self.after_growth.get(start)?.get(moves),
-        }?;
+        let bounds = self.paths.get(key)?;
         Some(ValueBounds {
             lower: bounds.lower.as_deref(),
             upper: bounds.upper.as_deref(),
@@ -152,13 +185,7 @@ impl ProofCache {
     }
 
     pub(super) fn record(&mut self, key: ProofKey, is_lower: bool, value: Value) {
-        let (paths, moves) = match key {
-            ProofKey::FromRoot(moves) => (&mut self.from_root, moves),
-            ProofKey::AfterGrowth { start, moves } => {
-                (self.after_growth.entry(start).or_default(), moves)
-            }
-        };
-        let bounds = paths.entry(moves).or_default();
+        let bounds = self.paths.entry(key).or_default();
         if let Some(slot) = bounds.slot_to_improve(is_lower, &value) {
             let previous = slot.replace(self.values.intern(value));
             if let Some(previous) = previous {
@@ -191,13 +218,24 @@ pub(super) fn encode_bound_path(moves: impl ExactSizeIterator<Item = Move>) -> B
 }
 
 impl<T: Borrow<Value>> ValueBounds<T> {
+    pub(super) fn comparison_cutoff(&self, comparison: &Comparison) -> Option<&Value> {
+        self.lower
+            .as_ref()
+            .map(Borrow::borrow)
+            .filter(|value| comparison.holds(value))
+            .or_else(|| {
+                self.upper
+                    .as_ref()
+                    .map(Borrow::borrow)
+                    .filter(|value| !comparison.holds(value))
+            })
+    }
+
     pub(super) fn cutoff(&self, strategy: &Strategy, window: &Bounds) -> Option<&Value> {
         let lower = self.lower.as_ref().map(Borrow::borrow);
         let upper = self.upper.as_ref().map(Borrow::borrow);
         match strategy {
-            Strategy::Compare(comparison) => lower
-                .filter(|value| comparison.holds(value))
-                .or_else(|| upper.filter(|value| !comparison.holds(value))),
+            Strategy::Compare(comparison) => self.comparison_cutoff(comparison),
             Strategy::Refine => lower
                 .filter(|value| window.upper.as_ref().is_some_and(|bound| *value > bound))
                 .or_else(|| {

@@ -2,7 +2,7 @@
 
 ## 現在の本線
 
-履歴付きの深さ優先探索を使う。標準の初期局面では一手の勝ちを確認し、比較探索 `Compare` で値を確定する。手順を求める場合、`Alive`・`Dead` では同じ値を保つ手から、勝つ側は決着までが最短、負ける側は最長になるものを選ぶ。`Ko` は値の窓を絞った `Refine` で同じコウ値に至る最短手順を復元する。枝刈りには比較探索で得た上下界と、通常探索の着手キャッシュから作る終端証明を使う。 [探索の段階](SEARCH.md#比較探索と最善手順) · [キャッシュの再利用条件](SEARCH.md#キャッシュと履歴依存)
+履歴付きの比較探索で値を確定し、手順の復元は確定値を受け取って別に行う。通常の比較は深さ優先で進み、CNN を指定した広い局面では、履歴付きの証明数探索、初手への応手の分割、有限手数の盤面終端証明を予算に応じて試す。補助探索で得た境界も、通常の比較と同じ再訪・裁定・資源の規則に従う。 [探索の段階](SEARCH.md#比較探索と最善手順) · [キャッシュの再利用条件](SEARCH.md#キャッシュと履歴依存)
 
 ## 抽象操作と契約
 
@@ -25,7 +25,7 @@ evaluate(state):
 | 盤面操作 | 問題設定・盤面・手番・着手から盤上着手の結果を決める。盤面終端は盤面で決める。実盤面と抽象遷移図は同じ探索に渡せる。 | [`Game`](../crates/tsumego_core/src/solver/game_model.rs)、[`LocalGame`](../crates/tsumego_core/src/solver/local_game.rs) |
 | ゲーム規則 | 値の探索、手順復元、指定手順の再生は、同じ履歴と規則から同じ再訪先・無限パス区間・可能な選択を得る。 | [再訪の分類](../crates/tsumego_core/src/solver/game_model/repetition.rs)、[盤面終端の照合と着手の適用](../crates/tsumego_core/src/solver/game_model.rs) |
 | 着手順 | 通常探索・連続パス後の判定・生死の手数探索で、合法手を試す優先順位を共有する。有利な盤面終端への着手を先頭に置くことは、一手勝ちの打ち切りの前提。同順位の手は入力順を保つ。 | [試行順と同順位のテスト](../crates/tsumego_core/src/solver/game_model/move_order.rs) |
-| 枝刈り | 下界と上界で正確な値を挟む。比較が確定しても、同じ値になりうる枝は、手数や辞書順で最善手順が変わり得る限り読む。 | [`exact_value`](../crates/tsumego_core/src/solver/game_model.rs)、[`choose_move`](../crates/tsumego_core/src/solver/game_model.rs) |
+| 比較と枝刈り | 証明済みの下界と上界で値を挟む。全応手が必要な比較は、途中の応手が残っていれば続ける。同じ値になりうる枝は、手数や辞書順で最善手順が変わり得る限り読む。 | [通常比較](../crates/tsumego_core/src/solver/game_model.rs)、[証明数探索](../crates/tsumego_core/src/solver/game_model/proof_number.rs)、[補助探索への予算配分](../crates/tsumego_core/src/solver/game_model/terminal_probe.rs) |
 | キャッシュ | 盤上着手の結果は盤面・手番・点で再利用できる。終端証明は履歴との照合を経て使う。比較探索の上下界は履歴を含むキーと資源の復元条件に従う。 | [盤面と着手](../crates/tsumego_core/src/solver/local_game.rs)、[終端証明](../crates/tsumego_core/src/solver/terminal_proofs.rs)、[上下界の保存](../crates/tsumego_core/src/solver/game_model/proof_cache.rs) |
 | 結果と手順 | 値が同じでも、勝つ側・負ける側それぞれの手数と辞書順まで照合する。再判定の選択は追加0手。予算切れを報告する。 | [生死の手数と手順復元](../crates/tsumego_core/src/solver/game_model/extreme_trace.rs)、[コウの手順復元](../crates/tsumego_core/src/solver/game_model.rs)、[Wasm の再生](../crates/tsumego_wasm/src/lib.rs) |
 
@@ -40,5 +40,3 @@ evaluate(state):
 | 値は少ない評価で確定し、手順つきで増える | 生死なら抵抗側の最長手順の証明、コウなら同値の最短手順の再探索。 |
 
 意図して規則を変える場合は、違いが現れる最小の遷移図または SGF と、その局面の期待値を残す。探索だけを改善するときも同じ回帰テストを使える。 [フィクスチャの使い分け](../fixtures/README.md)
-
-盤面遷移の事前展開、証明のための動的な追加展開、履歴を正規化して上下界を共有する方式は試作段階。

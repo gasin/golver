@@ -125,6 +125,31 @@ fn reports_budget_and_reuses_pass_adjudication_in_four_line_ko() {
 }
 
 #[test]
+fn chosei_revisits_the_root_without_spending_resources() {
+    let sgf = include_str!("../../../fixtures/benchmarks/chosei.sgf");
+    let (problem, points) = parse_sgf_with_move_points(sgf, 361).unwrap();
+    let points = points.unwrap();
+    let game = LocalGame::new(&problem, &points).unwrap();
+    let root = game.initial_position();
+    let cycle = ["ea", "da", "fa", "ca"]
+        .map(|point| Move::Play(points.iter().position(|p| p.to_sgf() == point).unwrap()));
+    let expected = Value::Ko {
+        entry_resources: Resources::default(),
+        tie_break: TieBreak::default(),
+    };
+    assert_eq!(
+        solve_after(&game, &root, Resources::default(), &cycle),
+        Ok(expected)
+    );
+    let mut extra = cycle.to_vec();
+    extra.push(Move::Pass);
+    assert_eq!(
+        solve_after(&game, &root, Resources::default(), &extra),
+        Err(SolveError::MoveAfterLeaf(Move::Pass)),
+    );
+}
+
+#[test]
 fn six_line_benchmarks_return_the_canonical_traces_within_the_preview_budget() {
     let ko = Value::Ko {
         entry_resources: Resources {
