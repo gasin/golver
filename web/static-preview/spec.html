@@ -19,23 +19,45 @@
     </nav>
   </header>
   <main class="spec">
-    <h1>モデル仕様</h1>
-    <p>golver は、限られた範囲で打ち、指定した石の連の生死を争うゲームとして詰碁を扱います。生存対象と同じ色が守り、反対の色が攻めです。</p>
-    <nav aria-label="モデル仕様の目次">
+    <header class="spec-intro">
+      <h1>モデル仕様</h1>
+      <p>限られた着手範囲の中で、対象の石が生きられるかを判定します。生存対象と同じ色が<strong>守り</strong>、反対の色が<strong>攻め</strong>です。</p>
+    </header>
+
+    <nav class="spec-index" aria-label="モデル仕様の目次">
+      <h2>目次</h2>
       <ul>
         <li><a href="#state">問題と状態</a></li>
         <li><a href="#outside-stones">盤上着手と終端</a></li>
-        <li><a href="#resources">資源差</a></li>
+        <li><a href="#resources">パスとコウ材</a></li>
         <li><a href="#repetition">再訪とコウ</a></li>
         <li><a href="#waiting">永久待ちの裁定</a></li>
         <li><a href="#value">値の比較と最善値</a></li>
       </ul>
     </nav>
 
-    <section id="state" aria-labelledby="state-heading">
-      <h2 id="state-heading">問題と状態</h2>
-      <p>問題ごとに初期盤面、初手、生存対象の連を指す代表点一つ、着手点の集合 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi></mrow><annotation encoding="application/x-tex">Q</annotation></semantics></math> を定めます。</p>
-      <div class="spec-equation" role="group" aria-label="局面と状態の型" tabindex="0">
+    <div class="spec-content">
+      <div class="spec-overview">
+        <h2>判定の流れ</h2>
+        <ol>
+          <li><a href="#outside-stones">まず盤面を見る</a>。対象が取られたか、生きが確定したかを調べます。</li>
+          <li><a href="#repetition">同じ局面に戻ったら周期を見る</a>。盤上着手を含む周期は資源差で判定し、パスだけなら待ちの規則を使います。</li>
+          <li><a href="#value">続く局面では手を比較する</a>。守りはより高い値を選び、攻めはより低い値を選びます。</li>
+        </ol>
+      </div>
+
+      <section id="state" aria-labelledby="state-heading">
+        <h2 id="state-heading">問題と状態</h2>
+        <p>問題には初期盤面、初手、生存対象の連を指す代表点、着手範囲を指定します。</p>
+        <dl class="spec-terms">
+          <dt>局面</dt><dd>石の配置、手番、コウ禁じ手の集合の組です。この三つがすべて一致すると、同じ局面への再訪になります。</dd>
+          <dt>状態</dt><dd>局面に加え、初手からの資源差、着手の履歴、交互パスの無限区間を持ちます。履歴には各手の直前の局面と資源差も残します。</dd>
+        </dl>
+        <p>初期状態ではコウ禁じ手、履歴、無限区間は空です。資源差も <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, 0)</annotation></semantics></math> から始まります。</p>
+        <details class="spec-reference">
+          <summary>数式と Lean の定義</summary>
+          <p class="spec-notation-note"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math> は可能な盤面の有限集合、<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi></mrow><annotation encoding="application/x-tex">Q</annotation></semantics></math> は着手範囲です。<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">P</mi><mo stretchy="false">(</mo><mi>Q</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{P}(Q)</annotation></semantics></math> は着手範囲の部分集合全体です。初期資源差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>e</mi></mrow><annotation encoding="application/x-tex">e</annotation></semantics></math> は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, 0)</annotation></semantics></math> とします。</p>
+          <div class="spec-equation" role="group" aria-label="局面と状態の型" tabindex="0">
         <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em">
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mi>P</mi></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mo stretchy="false">{</mo><mtext>攻め</mtext><mo separator="true">,</mo><mtext> </mtext><mtext>守り</mtext><mo stretchy="false">}</mo></mrow></mstyle></mtd></mtr>
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mi>C</mi></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>B</mi><mo>×</mo><mi>P</mi><mo>×</mo><mi mathvariant="script">P</mi><mo stretchy="false">(</mo><mi>Q</mi><mo stretchy="false">)</mo></mrow></mstyle></mtd></mtr>
@@ -58,13 +80,7 @@ s_0 &amp;= ((b_0,t_0,\varnothing),(0,0),[\,],[\,])
 \end{aligned}</annotation>
       </semantics></math>
       </div>
-      <p><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math> は可能な盤面の有限集合、<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">P</mi><mo stretchy="false">(</mo><mi>Q</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{P}(Q)</annotation></semantics></math> は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi></mrow><annotation encoding="application/x-tex">Q</annotation></semantics></math> の部分集合全体です。</p>
-      <dl class="spec-terms">
-        <dt>局面 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi><mo>=</mo><mo stretchy="false">(</mo><mi>b</mi><mo separator="true">,</mo><mi>t</mi><mo separator="true">,</mo><mi>K</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">c = (b, t, K)</annotation></semantics></math></dt><dd>盤面 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi></mrow><annotation encoding="application/x-tex">b</annotation></semantics></math>、手番 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math>、コウ禁じ手の集合 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math> の組です。再訪はこの三つがすべて一致したときに起こります。</dd>
-        <dt>状態 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mo stretchy="false">(</mo><mi>c</mi><mo separator="true">,</mo><mi>v</mi><mo separator="true">,</mo><mi>H</mi><mo separator="true">,</mo><mi>I</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">s = (c, v, H, I)</annotation></semantics></math></dt><dd>局面、累積資源差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math>、手順の履歴 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math>、無限パス区間の記録 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi></mrow><annotation encoding="application/x-tex">I</annotation></semantics></math> を持ちます。履歴には各手の直前の局面と資源差、およびその手を記録します。</dd>
-      </dl>
-      <p>初期状態では <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math>、<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math>、<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi></mrow><annotation encoding="application/x-tex">I</annotation></semantics></math> は空で、<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi><mo>=</mo><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">v = (0, 0)</annotation></semantics></math> です。問題全体に共通する初期資源差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>e</mi></mrow><annotation encoding="application/x-tex">e</annotation></semantics></math> も <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, 0)</annotation></semantics></math> とします。</p>
-      <details class="spec-lean">
+          <details class="spec-lean">
         <summary>対応する Lean 定義</summary>
         <p class="spec-source">lean/GameModel.lean</p>
         <pre tabindex="0"><code>structure Core (Board : Type) (pointCount : Nat) where
@@ -84,12 +100,26 @@ s_0 &amp;= ((b_0,t_0,\varnothing),(0,0),[\,],[\,])
   /-- Indices in physical history, newest interval first. -/
   intervals : List Interval</code></pre>
       </details>
-    </section>
+        </details>
+      </section>
 
-    <section id="outside-stones" aria-labelledby="outside-stones-heading">
-      <h2 id="outside-stones-heading">盤上着手と終端</h2>
-      <p>通常の手番では、パスか <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi></mrow><annotation encoding="application/x-tex">Q</annotation></semantics></math> 内の合法な盤上着手を選べます。着手は空点に限り、相手の石を取った後で、打った石の連に呼吸点が必要です。連・呼吸点・捕獲は盤全体で判定します。守りは、対象連と盤端だけで囲む一目の眼、および上下左右の一方に対象連、残る三方に攻め側の外部石がある駄目には打てません。</p>
-      <div class="spec-equation" role="group" aria-label="通常の合法手と盤面終端の型" tabindex="0">
+      <section id="outside-stones" aria-labelledby="outside-stones-heading">
+        <h2 id="outside-stones-heading">盤上着手と終端</h2>
+        <p>通常の手番では、パスか、着手範囲内の空点に打てます。相手の石を取った後、打った石の連には呼吸点が必要です。連・呼吸点・捕獲は盤全体で調べます。</p>
+        <p>守りには着手の制限が二つあります。</p>
+        <ul class="spec-list">
+          <li>対象連と盤端だけで囲む一目の眼には打てません。</li>
+          <li>上下左右の一方に対象連、残る三方に攻めの外部石がある駄目には打てません。</li>
+        </ul>
+        <p>初期盤面で着手範囲外に空の呼吸点を持つ連や、固定石を含む連は<strong>外部石</strong>です。外部石と、それにつながった同色の石は捕獲されません。</p>
+        <p>初期盤面と各着手の直後に、再訪の判定に先立って盤面での決着を確認します。</p>
+        <dl class="spec-terms">
+          <dt>死に</dt><dd>対象の連が初めて捕獲され、代表点から守りの石がなくなった時点で確定します。</dd>
+          <dt>生き</dt><dd>対象の連が外部石につながるか、無条件生が盤面から確認できる場合に確定します。たとえば、対象連と盤端だけで囲む一目の眼が二つあれば無条件生です。</dd>
+        </dl>
+        <details class="spec-reference">
+          <summary>数式と Lean の定義</summary>
+          <div class="spec-equation" role="group" aria-label="通常の合法手と盤面終端の型" tabindex="0">
         <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em">
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mi mathvariant="normal">P</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">e</mi></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>:</mo><mi>B</mi><mo>×</mo><mi>P</mi><mo>×</mo><mi>Q</mi><mo>⟶</mo><mrow><mi mathvariant="normal">O</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">n</mi></mrow><mo stretchy="false">(</mo><mi>B</mi><mo stretchy="false">)</mo></mrow></mstyle></mtd></mtr>
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mi mathvariant="normal">T</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">l</mi></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>:</mo><mi>B</mi><mo>⟶</mo><mrow><mi mathvariant="normal">O</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">n</mi></mrow><mo stretchy="false">(</mo><mo stretchy="false">{</mo><mtext>死に</mtext><mo separator="true">,</mo><mtext> </mtext><mtext>生き</mtext><mo stretchy="false">}</mo><mo stretchy="false">)</mo></mrow></mstyle></mtd></mtr>
@@ -103,13 +133,7 @@ s_0 &amp;= ((b_0,t_0,\varnothing),(0,0),[\,],[\,])
 \end{aligned}</annotation>
       </semantics></math>
       </div>
-      <p>初期盤面で <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi></mrow><annotation encoding="application/x-tex">Q</annotation></semantics></math> の外に空の呼吸点を持つ連や、固定石を含む連は外部石として扱います。探索中は、それらに同色でつながった石も捕獲されません。</p>
-      <p>盤面の終端を、初期盤面と各着手の直後に、再訪より先に確認します。</p>
-      <dl class="spec-terms">
-        <dt>死に</dt><dd>対象の連が初めて捕獲され、代表点から守りの石がなくなった時点で確定します。</dd>
-        <dt>生き</dt><dd>対象の連が外部石を含む場合や、無条件生が盤面から確認できる場合に確定します。たとえば、対象連と盤端だけで囲む一目の眼が二つあれば無条件生です。</dd>
-      </dl>
-      <details class="spec-lean">
+          <details class="spec-lean">
         <summary>対応する Lean 定義</summary>
         <p class="spec-source">lean/GameModel.lean</p>
         <pre tabindex="0"><code>def Game.legalMoves (game : Game Board pointCount) (core : Core Board pointCount) :
@@ -117,18 +141,25 @@ s_0 &amp;= ((b_0,t_0,\varnothing),(0,0),[\,],[\,])
   .pass :: ((List.finRange pointCount).map Move.play).filter
     (fun move =&gt; (game.boardAfter core move).isSome)</code></pre>
       </details>
-    </section>
+        </details>
+      </section>
 
-    <section id="resources" aria-labelledby="resources-heading">
-      <h2 id="resources-heading">資源差</h2>
-      <p>資源差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi><mo>=</mo><mo stretchy="false">(</mo><mtext>パス差</mtext><mo separator="true">,</mo><mtext>コウ材差</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">v=(\text{パス差},\text{コウ材差})</annotation></semantics></math> は守りに有利な向きを正とします。パス差は「守りのパス数 − 攻めのパス数」、コウ材差は「攻めのコウ材使用数 − 守りのコウ材使用数」です。</p>
-      <dl class="spec-terms">
-        <dt>パス</dt><dd>盤面はそのままで、守りなら <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mo>+</mo><mn>1</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(+1, 0)</annotation></semantics></math>、攻めなら <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mo>−</mo><mn>1</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(-1, 0)</annotation></semantics></math> を加えます。</dd>
-        <dt>コウの取り返し</dt><dd><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math> に含まれる点への着手にはコウ材を一つ使い、守りなら <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, -1)</annotation></semantics></math>、攻めなら <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, +1)</annotation></semantics></math> を加えます。コウ材は使用量として記録し、残数による制限は設けません。</dd>
-        <dt>ほかの盤上着手</dt><dd>資源差は変わりません。</dd>
-      </dl>
-      <p>手番を交代すると、新しい手番の側が合法な盤上着手でその手の直前の盤面へ戻せる点を、次の <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math> とします。実盤面ではパスの直後に <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math> が空になります。</p>
-      <div class="spec-equation" role="group" aria-label="着手後に継続する場合の状態遷移" tabindex="0">
+      <section id="resources" aria-labelledby="resources-heading">
+        <h2 id="resources-heading">パスとコウ材</h2>
+        <p>資源差は <strong>（パス差、コウ材差）</strong> の組です。パス差は守りのパス数から攻めのパス数を引き、コウ材差は攻めの使用数から守りの使用数を引きます。どちらも正の値ほど守りに有利です。</p>
+        <table class="spec-table" aria-label="着手による資源差の変化">
+          <thead><tr><th scope="col">手</th><th scope="col">守りが打つ</th><th scope="col">攻めが打つ</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">パス</th><td><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mo>+</mo><mn>1</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(+1, 0)</annotation></semantics></math></td><td><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mo>−</mo><mn>1</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(-1, 0)</annotation></semantics></math></td></tr>
+            <tr><th scope="row">コウの取り返し</th><td><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, -1)</annotation></semantics></math></td><td><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, +1)</annotation></semantics></math></td></tr>
+            <tr><th scope="row">ほかの盤上着手</th><td><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, 0)</annotation></semantics></math></td><td><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, 0)</annotation></semantics></math></td></tr>
+          </tbody>
+        </table>
+        <p>相手の直前の着手を打ち消し、着手前と同じ盤面に戻す手が<strong>コウ禁じ手</strong>です。そこに打つ手はコウ材を一つ使います。コウ材の残数による制限はありません。パスの後はコウ禁じ手がなくなります。</p>
+        <details class="spec-reference">
+          <summary>数式と Lean の定義</summary>
+          <p class="spec-notation-note"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo stretchy="false">(</mo><mi>c</mi><mo separator="true">,</mo><mi>m</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">d(c, m)</annotation></semantics></math> は表に示した資源差の変化、<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>I</mi><mo>∗</mo></msup></mrow><annotation encoding="application/x-tex">I^\ast</annotation></semantics></math> はその手を選ぶまでに認識した無限区間の記録です。</p>
+          <div class="spec-equation" role="group" aria-label="着手後に継続する場合の状態遷移" tabindex="0">
         <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em">
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msup><mi>b</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mrow><mo fence="true">{</mo><mtable rowspacing="0.36em" columnalign="left left" columnspacing="1em">
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="false"><mi>b</mi></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="false"><mrow><mi>m</mi><mo>=</mo><mrow><mi mathvariant="normal">P</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">s</mi></mrow></mrow></mstyle></mtd></mtr>
@@ -149,8 +180,7 @@ s&#x27; &amp;= ((b&#x27;,t&#x27;,K&#x27;),\ v+d(c,m),\ H\mathbin{+\!\!+}[(c,v,m)
 \end{aligned}</annotation>
       </semantics></math>
       </div>
-      <p><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo stretchy="false">(</mo><mi>c</mi><mo separator="true">,</mo><mi>m</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">d(c, m)</annotation></semantics></math> は上で定めた資源差の増分、<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>I</mi><mo>∗</mo></msup></mrow><annotation encoding="application/x-tex">I^\ast</annotation></semantics></math> はその手を選ぶ時点までに認識した無限区間の記録です。</p>
-      <details class="spec-lean">
+          <details class="spec-lean">
         <summary>対応する Lean 定義</summary>
         <p class="spec-source">lean/GameModel.lean</p>
         <pre tabindex="0"><code>def Core.resourceChange (core : Core Board pointCount) (move : Move pointCount) : Resources :=
@@ -160,12 +190,22 @@ s&#x27; &amp;= ((b&#x27;,t&#x27;,K&#x27;),\ v+d(c,m),\ H\mathbin{+\!\!+}[(c,v,m)
   | .play point, .defense =&gt; if core.koBan.get point then ⟨0, -1⟩ else Resources.zero
   | .play point, .attack =&gt; if core.koBan.get point then ⟨0, 1⟩ else Resources.zero</code></pre>
       </details>
-    </section>
+        </details>
+      </section>
 
-    <section id="repetition" aria-labelledby="repetition-heading">
-      <h2 id="repetition-heading">再訪とコウ</h2>
-      <p>同じ局面が最初に現れた時点を <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi></mrow><annotation encoding="application/x-tex">j</annotation></semantics></math> とし、そこから現在までを一周期とします。周期に盤上着手が含まれる場合は、現在の資源差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math> と周期入り時点の資源差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">v_j</annotation></semantics></math> の差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi><mo>−</mo><msub><mi>v</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">v - v_j</annotation></semantics></math> で、その枝の値を決めます。符号はまずパス差を見て、それがゼロならコウ材差を見ます。</p>
-      <div class="spec-equation" role="group" aria-label="再訪値の定義" tabindex="0">
+      <section id="repetition" aria-labelledby="repetition-heading">
+        <h2 id="repetition-heading">再訪とコウ</h2>
+        <p>同じ局面が最初に現れた時点から現在までが一周期です。周期に盤上着手が含まれるときは、<strong>周期中に資源差がどう変わったか</strong>で、その枝の値を決めます。パス差の変化を先に見て、それがゼロならコウ材差の変化を見ます。</p>
+        <dl class="spec-terms">
+          <dt>正に変化</dt><dd>一巡ごとに守りに有利になるので「生き」。</dd>
+          <dt>負に変化</dt><dd>一巡ごとに攻めに有利になるので「死に」。</dd>
+          <dt>変化なし</dt><dd>「コウ」。<strong>周期入り時点の資源差</strong>と、初手から周期を閉じる手までの消費順が、そのコウの値になります。</dd>
+        </dl>
+        <p class="spec-example"><strong>例</strong>　周期入りの差が <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, +1)</annotation></semantics></math> で、周期中に双方がコウ材を一つずつ使ったとします。一巡による変化は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, 0)</annotation></semantics></math> なので、その枝の値は資源差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, +1)</annotation></semantics></math> を持つ「コウ」です。</p>
+        <details class="spec-reference">
+          <summary>数式と Lean の定義</summary>
+          <p class="spec-notation-note"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">v_j</annotation></semantics></math> は周期入り時点の資源差です。<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mi>U</mi><mo stretchy="false">(</mo><mi>H</mi><mo separator="true">,</mo><mi>I</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">u = U(H, I)</annotation></semantics></math> は初手から周期を閉じる手までのパス順とコウ材順です。</p>
+          <div class="spec-equation" role="group" aria-label="再訪値の定義" tabindex="0">
         <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em">
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mi>j</mi></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>min</mi><mo>⁡</mo><mo stretchy="false">{</mo><mi>i</mi><mo>∣</mo><msub><mi>c</mi><mi>i</mi></msub><mo>=</mo><mi>c</mi><mo stretchy="false">}</mo><mo separator="true">,</mo><mspace width="2em"/><mi mathvariant="normal">Δ</mi><mo>=</mo><mi>v</mi><mo>−</mo><msub><mi>v</mi><mi>j</mi></msub></mrow></mstyle></mtd></mtr>
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi></mrow><mo stretchy="false">(</mo><mi>s</mi><mo separator="true">,</mo><mi>j</mi><mo stretchy="false">)</mo></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mrow><mo fence="true">{</mo><mtable rowspacing="0.36em" columnalign="left left" columnspacing="1em">
@@ -185,13 +225,7 @@ j &amp;= \min\{i\mid c_i=c\}, \qquad \Delta = v-v_j\\
 \end{aligned}</annotation>
       </semantics></math>
       </div>
-      <dl class="spec-terms">
-        <dt>正</dt><dd>周期を繰り返すほど守りに有利になるため「生き」。</dd>
-        <dt>負</dt><dd>周期を繰り返すほど攻めに有利になるため「死に」。</dd>
-        <dt>ゼロ</dt><dd><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>コウ</mtext><mo stretchy="false">(</mo><mi>r</mi><mo separator="true">,</mo><mi>u</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{コウ}(r,u)</annotation></semantics></math>。<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mo>=</mo><mi>e</mi><mo>+</mo><msub><mi>v</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">r = e + v_j</annotation></semantics></math> は周期入り時点の資源差、<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi><mo>=</mo><mi>U</mi><mo stretchy="false">(</mo><mi>H</mi><mo separator="true">,</mo><mi>I</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">u = U(H, I)</annotation></semantics></math> は初手から周期を閉じる手までのパス順とコウ材順です。</dd>
-      </dl>
-      <p>たとえば、周期入りの差が <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, +1)</annotation></semantics></math> で、一周期の消費が双方のコウ材一つずつなら、周期内の変化は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, 0)</annotation></semantics></math> です。その枝の値は資源差 <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, +1)</annotation></semantics></math> を持つ「コウ」になります。</p>
-      <details class="spec-lean">
+          <details class="spec-lean">
         <summary>対応する Lean 定義</summary>
         <p class="spec-source">lean/InfinitePass.lean</p>
         <pre tabindex="0"><code>def repeatAt (e : Resources) (state : State Board pointCount)
@@ -201,18 +235,25 @@ j &amp;= \min\{i\mid c_i=c\}, \qquad \Delta = v-v_j\\
   | .gt =&gt; .alive
   | .eq =&gt; .ko (e.add earlier.resources) (makeTieBreak state.intervals state.finite.history)</code></pre>
       </details>
-    </section>
+        </details>
+      </section>
 
-    <section id="waiting" aria-labelledby="waiting-heading">
-      <h2 id="waiting-heading">永久待ちの裁定</h2>
-      <p>コウ禁じ手が空の状態から連続2パスで同じ局面へ戻ると、その2手を交互パスの無限区間として記録します。資源差は相殺され、パス順には最初にパスした側を区間の開始側として残します。コウ禁じ手を解消するための先行パスや、区間の直後に手番を渡す追加の1パスは、有限パスとして数えます。</p>
-      <p>区間の直後は盤上に打つか、追加で1回パスできます。その後は盤上に打つか、双方が待ち続ける場合の値で裁定します。裁定自体は着手にも資源消費にも数えません。裁定値は、待ちの盤面で攻めが自分の手番から仕掛けた場合の最善値をもとに決めます。</p>
-      <dl class="spec-terms">
-        <dt>仕掛けがない</dt><dd>裁定は「生き」。</dd>
-        <dt>仕掛けの値が生き・死に</dt><dd>その値を裁定に使います。</dd>
-        <dt>仕掛けの値がコウ</dt><dd>同じ盤面を攻め番・資源差ゼロ・空の履歴から読み直します。攻めが中立のコウ（資源差ゼロ、消費順も空）より有利な値を保証できれば「死に」とし、それ以外は元のコウの値を使います。</dd>
-      </dl>
-      <details class="spec-lean">
+      <section id="waiting" aria-labelledby="waiting-heading">
+        <h2 id="waiting-heading">永久待ちの裁定</h2>
+        <ol class="spec-list">
+          <li>コウ禁じ手がない局面から、連続2パスで同じ局面へ戻ると<strong>無限区間</strong>に入ります。この2パスの資源差は相殺され、パス順には開始側を記録します。</li>
+          <li>区間の直後は、盤上に打つか、追加で1回パスして手番を渡せます。その先では盤上着手か、双方が待ち続ける場合の裁定を選びます。</li>
+        </ol>
+        <p>コウ禁じ手を解消する先行パスと、手番を渡す追加のパスは有限パスです。裁定自体は着手にも資源消費にも数えません。</p>
+        <h3>双方が待ち続けた場合</h3>
+        <p>攻めが自分の手番から仕掛けた場合の最善値を調べます。</p>
+        <dl class="spec-terms">
+          <dt>仕掛けがない</dt><dd>裁定は「生き」。</dd>
+          <dt>仕掛けが生き・死に</dt><dd>その値で裁定します。</dd>
+          <dt>仕掛けがコウ</dt><dd>同じ盤面を、攻め番・資源差ゼロ・空の履歴から読み直します。攻めが中立のコウより有利な値を保証できれば「死に」とし、それ以外は元のコウの値を使います。</dd>
+        </dl>
+        <p>中立のコウは、資源差が <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0, 0)</annotation></semantics></math> で、パス順もコウ材順も空の値です。</p>
+        <details class="spec-lean">
         <summary>対応する Lean 定義</summary>
         <p class="spec-source">lean/WaitAdjudication.lean</p>
         <pre tabindex="0"><code>def attackDuty (g : Game B n) (board : B) : Option InfinitePass.Value → InfinitePass.Value
@@ -222,14 +263,23 @@ j &amp;= \min\{i\mid c_i=c\}, \qquad \Delta = v-v_j\\
     else .ko resources order
   | some value =&gt; value</code></pre>
       </details>
-    </section>
+      </section>
 
-    <section id="value" aria-labelledby="value-heading">
-      <h2 id="value-heading">値の比較と最善値</h2>
-      <p>守りから見た値の順序は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>死に</mtext><mo>&lt;</mo><mtext>コウ</mtext><mo>&lt;</mo><mtext>生き</mtext></mrow><annotation encoding="application/x-tex">\text{死に}&lt;\text{コウ}&lt;\text{生き}</annotation></semantics></math> です。コウ同士は、パス差、コウ材差、パス順、コウ材順の順に比べ、最初に差が出た項目で決めます。</p>
-      <p>消費順は列の先頭から比較します。パスは守りを <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">+1</annotation></semantics></math>、攻めを <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">-1</annotation></semantics></math>、コウ材は守りを <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">-1</annotation></semantics></math>、攻めを <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">+1</annotation></semantics></math> とし、片方の列が終わった箇所では <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn></mrow><annotation encoding="application/x-tex">0</annotation></semantics></math> と比較します。無限区間は交互パスの列として照合し、同じ側から始まる無限区間同士に達したら、双方の区間を飛ばして後続を比べます。</p>
-      <p>各手番で守りは選択肢の値を最大化し、攻めは最小化します。双方がそう打ったときの初期状態の値が問題の判定です。値や手順を確定できなかった場合は「未確定」と表示します。</p>
-      <div class="spec-equation" role="group" aria-label="最善値の定義" tabindex="0">
+      <section id="value" aria-labelledby="value-heading">
+        <h2 id="value-heading">値の比較と最善値</h2>
+        <p class="spec-value-order">守りから見た順序は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>死に</mtext><mo>&lt;</mo><mtext>コウ</mtext><mo>&lt;</mo><mtext>生き</mtext></mrow><annotation encoding="application/x-tex">\text{死に}&lt;\text{コウ}&lt;\text{生き}</annotation></semantics></math> です。</p>
+        <p>コウ同士では、<strong>パス差、コウ材差、パス順、コウ材順</strong>の順で見て、最初に差が出た項目で決めます。</p>
+        <dl class="spec-terms">
+          <dt>資源差</dt><dd>大きい方が守りに有利です。</dd>
+          <dt>消費順</dt><dd>列の先頭から比べます。パスは守りが <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">+1</annotation></semantics></math>、攻めが <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">-1</annotation></semantics></math>。コウ材は守りが <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">-1</annotation></semantics></math>、攻めが <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">+1</annotation></semantics></math> です。片方の列が終わった箇所は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn></mrow><annotation encoding="application/x-tex">0</annotation></semantics></math> とします。</dd>
+          <dt>無限区間の比較</dt><dd>交互パスとして照合します。双方の無限区間で次にパスする側が一致したら、両方の区間を飛ばしてその先を比べます。</dd>
+        </dl>
+        <p>各手番で守りは選べる手の値を最大化し、攻めは最小化します。双方が最善を選んだときの初期状態の値が問題の判定です。判定や手順が確定しなければ「未確定」と表示します。</p>
+        <p><a href="./compare.html">例題を守りに有利な順で見る</a></p>
+        <details class="spec-reference">
+          <summary>数式と Lean の定義</summary>
+          <p class="spec-notation-note"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math> はその状態で選べる手と裁定の集合です。問題の値は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo stretchy="false">(</mo><msub><mi>s</mi><mn>0</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">V(s_0)</annotation></semantics></math> です。</p>
+          <div class="spec-equation" role="group" aria-label="最善値の定義" tabindex="0">
         <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em">
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mi mathvariant="normal">V</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">e</mi></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mtext>死に</mtext><mo>∣</mo><mtext>コウ</mtext><mo stretchy="false">(</mo><mi>r</mi><mo separator="true">,</mo><mi>u</mi><mo stretchy="false">)</mo><mo>∣</mo><mtext>生き</mtext></mrow></mstyle></mtd></mtr>
         <mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mi>V</mi><mo stretchy="false">(</mo><mi>s</mi><mo stretchy="false">)</mo></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mrow><mo fence="true">{</mo><mtable rowspacing="0.36em" columnalign="left left" columnspacing="1em">
@@ -260,8 +310,7 @@ V(s&#x27;) &amp; \text{それ以外}
 \end{aligned}</annotation>
       </semantics></math>
       </div>
-      <p><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math> はその状態で選べる手と裁定の集合です。問題の値は <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo stretchy="false">(</mo><msub><mi>s</mi><mn>0</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">V(s_0)</annotation></semantics></math> です。</p>
-      <details class="spec-lean">
+          <details class="spec-lean">
         <summary>対応する Lean 定義</summary>
         <p class="spec-source">lean/InfinitePass.lean</p>
         <pre tabindex="0"><code>def Value.compare : Value → Value → Ordering
@@ -281,7 +330,9 @@ V(s&#x27;) &amp; \text{それ以外}
   (∀ choice ∈ options, AtLeastFor turn q choice.2.value.score) ∧
     ∃ choice ∈ options, q = choice.2.value.score</code></pre>
       </details>
-    </section>
+        </details>
+      </section>
+    </div>
   </main>
 </body>
 </html>

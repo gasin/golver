@@ -5,7 +5,6 @@ let defaults = [
 ];
 const storageKey = 'golver.saved-sgf.v1';
 const example = document.querySelector('#example');
-const newProblem = document.querySelector('#new-problem');
 const board = document.querySelector('#board');
 const boardFrame = document.querySelector('#board-frame');
 const boardColumns = document.querySelector('#board-columns');
@@ -142,7 +141,7 @@ function setMode(value, focus = false) {
   const editing = mode === 'edit';
   workspace.dataset.mode = mode;
   reader.hidden = editing;
-  library.hidden = newProblem.hidden = editing;
+  library.hidden = editing;
   editor.hidden = boardTools.hidden = !editing;
   if (editing) sgfPanel.open = true;
   modeHeading.textContent = editing ? '盤面を編集' : '詰碁を読む';
@@ -212,7 +211,7 @@ function renderResult(status, ko) {
 
 function updateControls() {
   const editing = mode === 'edit';
-  example.disabled = newProblem.disabled = toggleSaved.disabled = busy;
+  example.disabled = toggleSaved.disabled = busy;
   toggleMode.disabled = busy || current === null;
   problemTitle.disabled = sgfInput.disabled = busy;
   load.disabled = busy || !sgfInput.value.trim() || sgfInput.value.trim() === boardSgf;
@@ -226,7 +225,7 @@ function updateControls() {
   save.disabled = download.disabled = !canEdit || !hasTarget;
   save.textContent = savedId ? '登録した問題を更新' : 'このブラウザに登録';
 
-  solveNote.textContent = !current ? '問題を選ぶか、新規作成してください。'
+  solveNote.textContent = !current ? '問題を選んでください。'
     : !hasTarget ? '編集画面で生存対象を指定してください。'
     : points === null ? '編集画面で着手点を指定してください。'
     : !current.trace && !busy ? '計算すると最善手順を一手ずつ確認できます。'
@@ -573,16 +572,6 @@ function selectExample(value) {
   });
 }
 
-newProblem.addEventListener('click', () => run(() => {
-  const size = 5;
-  savedId = null;
-  problemTitle.value = '';
-  selectedProblem = 'draft';
-  setTool('B');
-  updateExamples();
-  setMode('edit', true);
-  render({ size, board: Array(size * size).fill(null), target: null, turn: 'B', move_points: null, trace: null }, true);
-}));
 toggleMode.addEventListener('click', () => {
   announce('');
   setMode(mode === 'edit' ? 'view' : 'edit', true);

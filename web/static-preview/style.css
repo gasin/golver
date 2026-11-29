@@ -55,23 +55,56 @@ h3 { font-size: 1rem; }
 .site-nav [aria-current="page"] { color: var(--brand); background: #f2f5f1; }
 
 .spec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
   max-width: 46rem;
   padding-block: clamp(1.5rem, 4vw, 3rem);
-  line-height: 1.75;
+  line-height: 1.8;
 }
 .spec h1 { margin-bottom: .65rem; }
-.spec nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .3rem 1rem;
+.spec-intro p { max-width: 38rem; color: var(--ink-muted); }
+.spec-index {
+  padding: .75rem .95rem;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  background: #fff;
+}
+.spec-index h2 { color: var(--ink-muted); font-size: .95rem; }
+.spec-index ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .25rem .5rem;
   padding: 0;
-  margin: 1rem 0 0;
+  margin: .4rem 0 0;
   list-style: none;
 }
-.spec nav a { color: var(--brand); font-weight: 650; text-underline-offset: .2em; }
-.spec section { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1.25rem; }
-.spec h2 { margin-bottom: .55rem; }
-.spec section p + p, .spec-equation + p { margin-top: .55rem; }
+.spec a { color: var(--brand); font-weight: 650; text-underline-offset: .2em; }
+.spec-index a { display: block; padding: .22rem 0; font-size: .925rem; line-height: 1.45; }
+.spec-overview, .spec-example {
+  padding: .7rem clamp(.75rem, 2.5vw, 1.1rem);
+  border-radius: .6rem;
+  background: #e8efe9;
+}
+.spec-overview ol, .spec-list { margin: .45rem 0; padding-inline-start: 1.55rem; }
+.spec-overview li + li, .spec-list li + li { margin-top: .3rem; }
+.spec section { border-top: 1px solid var(--line); margin-top: 1.8rem; padding-top: 1.3rem; scroll-margin-top: 1rem; }
+.spec section h2 { margin-bottom: .6rem; font-size: clamp(1.25rem, 3vw, 1.5rem); }
+.spec section h3 { margin-top: .8rem; }
+.spec section p + p, .spec-table + p { margin-top: .7rem; }
+.spec-table { width: 100%; border-collapse: collapse; margin-block: .75rem; background: #fff; font-size: .94rem; }
+.spec-table th, .spec-table td { padding: .43rem .6rem; border-bottom: 1px solid var(--line); text-align: left; }
+.spec-table thead { background: #e8efe9; }
+.spec-value-order math { font-size: 1.12rem; color: var(--brand); }
+.spec-reference {
+  margin-top: .9rem;
+  padding: .55rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  background: #fff;
+}
+.spec-reference summary, .spec-lean summary { color: var(--brand); font-weight: 650; cursor: pointer; }
+.spec-notation-note { margin-top: .55rem; }
 .spec-equation, .spec-lean pre {
   overflow-x: auto;
   margin: .75rem 0;
@@ -83,7 +116,6 @@ h3 { font-size: 1rem; }
 }
 .spec-equation math { min-width: max-content; }
 .spec-lean { margin-top: .85rem; }
-.spec-lean summary { color: var(--brand); font-weight: 650; cursor: pointer; }
 .spec-lean .spec-source { margin-top: .55rem; color: var(--ink-muted); font-size: .875rem; }
 .spec-lean pre { margin: .25rem 0 .7rem; font-size: .875rem; line-height: 1.5; }
 .spec-terms {
@@ -94,6 +126,19 @@ h3 { font-size: 1rem; }
 }
 .spec-terms dt { color: var(--brand); font-weight: 700; }
 .spec-terms dd { margin: 0; }
+@media (min-width: 57rem) {
+  .spec {
+    grid-template-columns: 11.5rem minmax(0, 46rem);
+    grid-template-areas: ". intro" "index content";
+    justify-content: center;
+    gap: 1rem clamp(1rem, 3vw, 2.3rem);
+    max-width: 63rem;
+  }
+  .spec-intro { grid-area: intro; }
+  .spec-content { grid-area: content; }
+  .spec-index { grid-area: index; position: sticky; top: 1rem; align-self: start; }
+  .spec-index ul { grid-template-columns: minmax(0, 1fr); }
+}
 .comparison {
   max-width: 46rem;
   padding-block: clamp(1.3rem, 4vw, 3rem);
@@ -246,7 +291,6 @@ textarea:focus-visible, summary:focus-visible, .board-scroll:focus-visible {
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primary:not(:disabled):hover { background: color-mix(in srgb, var(--accent), #000 15%); }
 #toggle-mode { color: var(--accent); border-color: var(--accent); }
-#new-problem { color: var(--brand); min-width: max-content; }
 input[type="text"], textarea { width: 100%; }
 select {
   max-width: 100%;

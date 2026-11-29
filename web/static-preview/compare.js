@@ -146,31 +146,28 @@ function renderMetrics(ko) {
 }
 
 function renderDetail(example) {
-  const { target_color: defender, turn, scene } = example;
+  const { target_color: defender, scene } = example;
   const content = detail.content.cloneNode(true);
   const sides = content.querySelector('.compare-sides');
   const board = content.querySelector('.compare-board');
   sides.textContent = `守り ${colors[defender]}`;
   if (!scene) {
-    sides.textContent += ` ／ 初手 ${colors[turn]}`;
     renderBoard(board, example, example.board);
     return content;
   }
 
   content.querySelector('.compare-scene').hidden = false;
-  const event = content.querySelector('.compare-event');
-  const prefix = `${scene.move_number}手目 · ${colors[scene.color]}が`;
   if (scene.point === null) {
-    event.textContent = `${prefix}パス`;
+    const event = content.querySelector('.compare-event');
+    event.textContent = `${colors[scene.color]}パス`;
+    event.hidden = false;
     renderBoard(board, example, scene.board);
     return content;
   }
 
   const toggle = content.querySelector('.compare-toggle');
-  const move = `${prefix} ${boardCoordinate(scene.point, example.size)} でコウ取り`;
   let before = false;
   function showPosition() {
-    event.textContent = `${move}（${before ? '直前' : '直後'}）`;
     toggle.textContent = before ? '直後の局面を見る' : '直前の局面を見る';
     renderBoard(board, example, before ? scene.before : scene.board, before ? null : scene.point);
   }

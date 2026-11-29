@@ -31,11 +31,29 @@ const titles = {
 const presets = ['one_move_capture', 'seki_pass_settlement', 'ordinary_ko_model', 'two_stage_ko_reference',
   'one_approach_ko_reference', 'mannen_ko_reference', 'bent_four_reference',
   'ko_bent_four', 'false_two_stage_ko_reference', 'six_by_six_ko'];
+const comparisonTitles = {
+  'mannen_ko_reference.sgf': '万年コウ（攻め番）',
+  'mannen_ko_reference--black_target_black_first.sgf': '万年コウ（守り番）',
+  'two_stage_ko_reference.sgf': '二段コウ（黒番）',
+  'two_stage_ko_reference--white_first.sgf': '二段コウ（白番）',
+};
+const comparisonScenarios = {
+  two_stage_ko_reference: {
+    white_first: {
+      to_play: 'W',
+      infinite_pass: {
+        status: 'Ko', pass_difference: 0, ko_threat_difference: -1,
+        passes: [], ko_threats: ['B', 'W', 'B'],
+      },
+    },
+  },
+};
 const index = [];
 const examples = new Map();
 const comparison = [];
 let checked = 0;
-for (const { slug, source, scenarios, expected } of fixtures) {
+for (const { slug, source, scenarios: fixtureScenarios, expected } of fixtures) {
+  const scenarios = { ...fixtureScenarios, ...comparisonScenarios[slug] };
   const sgf = await readFile(source, 'utf8');
   const base = JSON.parse(ready.preview_sgf(sgf, undefined, false));
   if (base.move_points === null) continue;
@@ -120,7 +138,8 @@ for (const { slug, source, scenarios, expected } of fixtures) {
     const preset = name === 'base' && order !== -1 ? { order } : undefined;
     const entry = { title, turn, target, target_color: board[y * size + x].color, url: `./examples/${file}`, result, ko, search_work, preset };
     index.push(entry);
-    if (preset && result !== 'Unknown') {
+    const comparisonTitle = comparisonTitles[file];
+    if ((preset || comparisonTitle) && result !== 'Unknown') {
       let scene;
       if (result === 'Ko' && trace.first_ko_or_pass !== undefined) {
         const index = trace.first_ko_or_pass;
@@ -132,7 +151,8 @@ for (const { slug, source, scenarios, expected } of fixtures) {
         };
       }
       comparison.push({
-        id: slug, title, turn, target, target_color: entry.target_color, result, ko, size,
+        id: file.slice(0, -4), title: comparisonTitle ?? title, turn, target,
+        target_color: entry.target_color, result, ko, size,
         board, move_points: setup.move_points, scene,
       });
     }
