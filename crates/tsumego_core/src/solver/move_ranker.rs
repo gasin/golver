@@ -1,5 +1,6 @@
 //! Local CNN used as an optional ordering hint for continuing moves.
 
+use smallvec::SmallVec;
 use thiserror::Error;
 
 use super::game_model::Side;
@@ -20,7 +21,9 @@ type Pixel = [f32; CHANNELS];
 pub struct InvalidMoveRanker;
 
 pub struct MoveRanker {
+    #[cfg(test)]
     features: [[f32; KERNEL]; CHANNELS],
+    feature_products: Box<[[Pixel; 256]]>,
     feature_bias: Pixel,
     scores: [f32; KERNEL],
     score_bias: f32,
@@ -42,16 +45,107 @@ impl MoveRanker {
         }
         let bias_start = CHANNELS * KERNEL;
         let scores_start = bias_start + CHANNELS;
+        let features: [[f32; KERNEL]; CHANNELS] = std::array::from_fn(|channel| {
+            weights[channel * KERNEL..(channel + 1) * KERNEL]
+                .try_into()
+                .unwrap()
+        });
+        // The first layer receives eight binary channels packed into each byte.
+        // Cache each dot product in the same per-input order as convolution.
+        let feature_products = (0..9)
+            .map(|offset| {
+                std::array::from_fn(|bits| {
+                    std::array::from_fn(|channel| {
+                        let weights = &features[channel][offset * CHANNELS..][..CHANNELS];
+                        weights
+                            .iter()
+                            .enumerate()
+                            .map(|(input, &weight)| ((bits >> input) & 1) as f32 * weight)
+                            .sum()
+                    })
+                })
+            })
+            .collect();
         Ok(Self {
-            features: std::array::from_fn(|channel| {
-                weights[channel * KERNEL..(channel + 1) * KERNEL]
-                    .try_into()
-                    .unwrap()
-            }),
+            #[cfg(test)]
+            features,
+            feature_products,
             feature_bias: weights[bias_start..scores_start].try_into().unwrap(),
             scores: weights[scores_start..WEIGHTS - 1].try_into().unwrap(),
             score_bias: weights[WEIGHTS - 1],
         })
+    }
+
+    fn hidden_pixel(&self, input: &[u8], window: [usize; 9]) -> Pixel {
+        let mut channels = self.feature_bias;
+        for (table, index) in self.feature_products.iter().zip(window) {
+            for (channel, &product) in channels.iter_mut().zip(&table[usize::from(input[index])]) {
+                *channel += product;
+            }
+        }
+        channels.map(|channel| channel.max(0.0))
+    }
+}
+
+// A fixed-size cache of pure model scores, scoped to a single LocalGame solve.
+const SCORE_CACHE_ROWS: usize = 4096;
+const SCORE_CACHE_POINTS: usize = SCORE_CACHE_ROWS * 64;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ScoreKey {
+    pub board: usize,
+    pub turn: Side,
+    pub ko_ban: Option<usize>,
+}
+
+struct ScoreRow {
+    key: ScoreKey,
+    scores: Vec<Option<f32>>,
+}
+
+#[derive(Default)]
+pub(super) struct ScoreCache {
+    rows: Vec<Option<ScoreRow>>,
+}
+
+impl ScoreCache {
+    pub(super) fn scores(
+        &mut self,
+        key: ScoreKey,
+        point_count: usize,
+        candidates: &[usize],
+        evaluate: impl FnOnce(&[usize]) -> Vec<f32>,
+    ) -> Vec<f32> {
+        if self.rows.is_empty() {
+            let rows = SCORE_CACHE_ROWS.min(SCORE_CACHE_POINTS / point_count.max(1));
+            self.rows.resize_with(rows, || None);
+        }
+        let index =
+            (key.board.wrapping_mul(2) + usize::from(key.turn == Side::Defense)) % self.rows.len();
+        let row = self.rows[index].get_or_insert_with(|| ScoreRow {
+            key,
+            scores: vec![None; point_count],
+        });
+        if row.key != key {
+            row.key = key;
+            row.scores.fill(None);
+        }
+        let missing: SmallVec<[usize; 32]> = candidates
+            .iter()
+            .copied()
+            .filter(|&point| row.scores[point].is_none())
+            .collect();
+        if !missing.is_empty() {
+            let evaluated = evaluate(&missing);
+            for point in missing {
+                row.scores[point] = Some(evaluated[point]);
+            }
+        }
+        let mut result = vec![0.0; point_count];
+        for &point in candidates {
+            result[point] = row.scores[point].unwrap();
+        }
+        result
     }
 }
 
@@ -92,7 +186,7 @@ impl Features<'_> {
 pub(super) struct Workspace {
     stride: usize,
     windows: Vec<Option<[usize; 9]>>,
-    input: Vec<Pixel>,
+    input: Vec<u8>,
     hidden: Vec<Pixel>,
     read: Vec<bool>,
     computed: Vec<bool>,
@@ -113,7 +207,7 @@ impl Workspace {
         Self {
             stride,
             windows,
-            input: vec![[0.0; CHANNELS]; area],
+            input: vec![0; area],
             hidden: vec![[0.0; CHANNELS]; area],
             read: vec![false; area],
             computed: vec![false; area],
@@ -144,20 +238,10 @@ impl Workspace {
                             (pixel % self.stride - 1) as u8,
                             (pixel / self.stride - 1) as u8,
                         );
-                        let bits = read(point);
-                        self.input[pixel] =
-                            std::array::from_fn(|channel| f32::from((bits >> channel) & 1));
+                        self.input[pixel] = read(point);
                         self.read[pixel] = true;
                     }
-                    self.hidden[neighbor] = std::array::from_fn(|channel| {
-                        convolve(
-                            &self.input,
-                            needed,
-                            &model.features[channel],
-                            model.feature_bias[channel],
-                        )
-                        .max(0.0)
-                    });
+                    self.hidden[neighbor] = model.hidden_pixel(&self.input, needed);
                     self.computed[neighbor] = true;
                 }
             }
@@ -213,6 +297,79 @@ mod tests {
             }
         }
         sum
+    }
+
+    #[test]
+    fn score_cache_accounts_for_ko_bans_and_changing_candidates() {
+        let mut cache = ScoreCache::default();
+        let key = ScoreKey {
+            board: 0,
+            turn: Side::Attack,
+            ko_ban: None,
+        };
+        assert_eq!(
+            cache.scores(key, 3, &[1], |points| {
+                assert_eq!(points, [1]);
+                vec![0.0, 2.0, 0.0]
+            }),
+            [0.0, 2.0, 0.0]
+        );
+        assert_eq!(
+            cache.scores(key, 3, &[0, 1], |points| {
+                assert_eq!(points, [0]);
+                vec![1.0, 0.0, 0.0]
+            }),
+            [1.0, 2.0, 0.0]
+        );
+        assert_eq!(
+            cache.scores(key, 3, &[0], |_| panic!("cached")),
+            [1.0, 0.0, 0.0]
+        );
+        let ko = ScoreKey {
+            ko_ban: Some(0),
+            ..key
+        };
+        assert_eq!(
+            cache.scores(ko, 3, &[0], |points| {
+                assert_eq!(points, [0]);
+                vec![3.0, 0.0, 0.0]
+            }),
+            [3.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            cache.scores(key, 3, &[0], |_| vec![1.0, 0.0, 0.0]),
+            [1.0, 0.0, 0.0]
+        );
+    }
+
+    #[test]
+    fn packed_features_preserve_ordered_convolution_bits() {
+        let mut bytes = MODEL_HEADER.to_vec();
+        for index in 0..WEIGHTS {
+            let weight = ((index % 37) as f32 - 18.25) / 26.19;
+            bytes.extend(weight.to_le_bytes());
+        }
+        let model = MoveRanker::from_bytes(&bytes).unwrap();
+        let window = std::array::from_fn(|index| index);
+        for seed in 0..=u8::MAX {
+            let packed: [u8; 9] =
+                std::array::from_fn(|index| seed.wrapping_mul(19).wrapping_add(index as u8));
+            let pixels: [Pixel; 9] =
+                packed.map(|bits| std::array::from_fn(|channel| f32::from((bits >> channel) & 1)));
+            let expected: Pixel = std::array::from_fn(|channel| {
+                convolve(
+                    &pixels,
+                    window,
+                    &model.features[channel],
+                    model.feature_bias[channel],
+                )
+                .max(0.0)
+            });
+            assert_eq!(
+                model.hidden_pixel(&packed, window).map(f32::to_bits),
+                expected.map(f32::to_bits)
+            );
+        }
     }
 
     #[test]

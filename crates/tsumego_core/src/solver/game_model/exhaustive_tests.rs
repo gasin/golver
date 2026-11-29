@@ -191,7 +191,6 @@ fn exhaustive_child<G: Game>(
                 resources,
                 played,
                 starts_infinite_pass: None,
-                boundary: None,
             });
             exhaustive_value(search, &next, updated, history, mode)
         }
@@ -356,7 +355,8 @@ fn adjudication_restores_growth_bounds_before_comparing_against_neutral() {
         for path in [&direct[..], &after_pass[..], &after_pass[..], &direct[..]] {
             let mut position = root.clone();
             let mut resources = Resources::default();
-            let mut history = Vec::new();
+            let mut history = History::default();
+            let mut reference_history = Vec::new();
             for &played in path {
                 let board = search.board_after(&position, played).unwrap();
                 let Advance::Next(next, updated) =
@@ -364,14 +364,20 @@ fn adjudication_restores_growth_bounds_before_comparing_against_neutral() {
                 else {
                     panic!()
                 };
-                search.record_move(&mut history, position, resources, played, &next);
+                reference_history.push(HistoryEntry {
+                    position: position.clone(),
+                    resources,
+                    played,
+                    starts_infinite_pass: None,
+                });
+                search.record_move(&mut history, &position, resources, played, &next, updated);
                 position = next;
                 resources = updated;
             }
             let mode = Mode::PassAdjudication;
             assert_eq!(position.board, 4);
-            assert_eq!(history.last().unwrap().boundary.unwrap().ply, path.len());
-            let expected = exhaustive_value(&search, &position, resources, history.clone(), mode);
+            assert_eq!(history.boundary().unwrap().ply, path.len());
+            let expected = exhaustive_value(&search, &position, resources, reference_history, mode);
             let actual = search
                 .value(&position, resources, &mut history, mode, Bounds::default())
                 .unwrap();
@@ -411,6 +417,10 @@ impl Game for TwoBoardGame {
             BoardResult::Alive
         };
         (self.terminal(&next) == Some(terminal)).then_some((0, next))
+    }
+
+    fn proof_board_id(&self, board: &usize) -> Option<usize> {
+        Some(*board)
     }
 
     fn move_order_key(&self, board: &usize) -> Option<u64> {
@@ -599,7 +609,7 @@ fn optimized_search_matches_exhaustive_search_under_each_pass_rule() {
                             }
                         };
                         let direct = search.continuation(&root, &[], Bounds::default()).unwrap();
-                        check_line(direct, "direct");
+                        check_line(direct.line, "direct");
                         let compared =
                             solve_with_report_for_rule(&game, &root, initial, 50_000, rule)
                                 .result
@@ -609,6 +619,14 @@ fn optimized_search_matches_exhaustive_search_under_each_pass_rule() {
                             solve_with_rule(&game, &root, initial, &[], Some(50_000), rule)
                                 .unwrap();
                         assert_eq!(value_only, expected.value, "value only: {context}");
+                        if rule == PassRule::AttackDuty {
+                            let mut guarded = Search::new(&game, initial, Some(50_000), true, rule);
+                            guarded.guarded = Some(RefCell::new(HistoryProofs::new(true, true)));
+                            check_line(
+                                guarded.evaluate(&root, &[]).unwrap().line,
+                                "with guarded Alive exclusion",
+                            );
+                        }
                         checked += 1;
                     }
                 }
@@ -676,7 +694,7 @@ fn extreme_trace_rejects_a_shorter_line_that_requires_an_opponent_mistake() {
             Move::Play(0)
         ]
     );
-    assert_eq!(search.evaluate_by_comparison(&root).unwrap(), expected);
+    assert_eq!(search.evaluate_by_comparison(&root).unwrap().line, expected);
 }
 
 // Each row lists moves for the first player and their opponent. The two

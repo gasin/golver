@@ -9,6 +9,16 @@ pub(super) enum ContinuingOrder {
     InputOrder,
     Heuristic,
     Comparison,
+    ComparisonWithCaptureProofs,
+}
+
+impl ContinuingOrder {
+    pub(super) fn with_capture_proofs(self) -> Self {
+        match self {
+            Self::Comparison => Self::ComparisonWithCaptureProofs,
+            other => other,
+        }
+    }
 }
 
 /// Earlier variants are tried first. A favorable board terminal must precede
@@ -49,12 +59,34 @@ pub(super) fn order_moves<G: Game>(
         Side::Defense => BoardResult::Alive,
     };
     let next_turn = turn.opponent();
-    let rank_min = if matches!(continuing_order, ContinuingOrder::Comparison) {
+    let rank_min = if matches!(
+        continuing_order,
+        ContinuingOrder::Comparison | ContinuingOrder::ComparisonWithCaptureProofs
+    ) {
         game.min_ranked_candidates()
     } else {
         None
     };
     let mut moves: Vec<_> = moves.collect();
+    if rank_min.is_some()
+        && matches!(
+            continuing_order,
+            ContinuingOrder::ComparisonWithCaptureProofs
+        )
+        && turn == Side::Attack
+        && game.point_count() >= 16
+        && game.move_order_score(&position.board, Side::Attack) == 2
+    {
+        let permanent = game.permanent_stone_measure(&position.board);
+        for (played, board) in &moves {
+            if *played != Move::Pass
+                && game.move_order_score(board, Side::Attack) == 1
+                && game.permanent_stone_measure(board) > permanent
+            {
+                game.prepare_capture_proof(board);
+            }
+        }
+    }
     let mut leading = 0;
     let mut continuing = 0;
     moves.sort_by_cached_key(|(played, board)| {
@@ -74,15 +106,15 @@ pub(super) fn order_moves<G: Game>(
                     } else {
                         Priority::Continuing(match continuing_order {
                             ContinuingOrder::InputOrder => ContinuingPriority::default(),
-                            ContinuingOrder::Heuristic | ContinuingOrder::Comparison => {
-                                ContinuingPriority {
-                                    eyes: -i32::from(game.move_order_eyes(board))
-                                        * turn.defender_sign() as i32,
-                                    missing_replies: game.remaining_replies(board, next_turn),
-                                    board_score: game.move_order_score(board, turn),
-                                    permanent_stones: Reverse(game.permanent_stone_measure(board)),
-                                }
-                            }
+                            ContinuingOrder::Heuristic
+                            | ContinuingOrder::Comparison
+                            | ContinuingOrder::ComparisonWithCaptureProofs => ContinuingPriority {
+                                eyes: -i32::from(game.move_order_eyes(board))
+                                    * turn.defender_sign() as i32,
+                                missing_replies: game.remaining_replies(board, next_turn),
+                                board_score: game.move_order_score(board, turn),
+                                permanent_stones: Reverse(game.permanent_stone_measure(board)),
+                            },
                         })
                     }
                 }
@@ -222,6 +254,10 @@ mod tests {
         let mut ranked = expected;
         ranked.swap(6, 7);
         assert_eq!(order(Play(7), ContinuingOrder::Comparison, 2), ranked);
+        assert_eq!(
+            order(Play(7), ContinuingOrder::ComparisonWithCaptureProofs, 2),
+            ranked
+        );
 
         assert!(Pass < Play(0), "equal lines still prefer pass lexically");
     }
