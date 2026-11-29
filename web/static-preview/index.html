@@ -69,10 +69,16 @@
         </div>
         <p id="solve-note" class="muted" hidden></p>
         <div id="ko-classification" aria-live="polite" hidden>
-          <div id="ko-values"></div>
-          <p class="muted ko-note">差が正なら生存側に有利です。∞ は交互パスの無限区間を表します。</p>
+          <dl class="ko-deltas" aria-label="周期入り時の資源差">
+            <div><dt>パス差</dt><dd id="ko-pass-difference"></dd></div>
+            <div><dt>コウ材差</dt><dd id="ko-threat-difference"></dd></div>
+          </dl>
+          <p class="muted ko-note">周期入り時の差です。正の値は生存側に有利です。</p>
+          <dl class="ko-orders">
+            <div><dt id="ko-pass-label">パス順</dt><dd id="ko-pass-order"></dd></div>
+            <div><dt id="ko-threat-label">コウ材順</dt><dd id="ko-threat-order"></dd></div>
+          </dl>
         </div>
-        <p id="search-count" class="muted" hidden></p>
         <section id="trace" class="trace" aria-labelledby="trace-heading" hidden>
           <h3 id="trace-heading">最善手順</h3>
           <p id="trace-reason" class="muted"></p>
@@ -88,7 +94,6 @@
             </table>
             <p id="resource-waits" class="muted" hidden></p>
           </div>
-          <ol id="trace-moves" class="trace-moves"></ol>
         </section>
       </section>
 

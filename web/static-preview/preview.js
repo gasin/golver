@@ -37,8 +37,10 @@ const save = document.querySelector('#save');
 const download = document.querySelector('#download');
 const result = document.querySelector('#result');
 const koClassification = document.querySelector('#ko-classification');
-const koValues = document.querySelector('#ko-values');
-const searchCount = document.querySelector('#search-count');
+const koPassDifference = document.querySelector('#ko-pass-difference');
+const koThreatDifference = document.querySelector('#ko-threat-difference');
+const koPassOrder = document.querySelector('#ko-pass-order');
+const koThreatOrder = document.querySelector('#ko-threat-order');
 const notice = document.querySelector('#notice');
 const tracePanel = document.querySelector('#trace');
 const traceHeading = document.querySelector('#trace-heading');
@@ -46,7 +48,6 @@ const traceReason = document.querySelector('#trace-reason');
 const tracePosition = document.querySelector('#trace-position');
 const resourceTotals = document.querySelector('#resource-totals');
 const resourceWaits = document.querySelector('#resource-waits');
-const traceMoves = document.querySelector('#trace-moves');
 const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
 
@@ -158,31 +159,41 @@ function stoneColor(value) {
   return value === 'B' ? '黒' : '白';
 }
 
-function formatConsumption(steps) {
-  return steps.map(step => typeof step === 'string'
-    ? stoneColor(step)
-    : `（${step.repeat.map(stoneColor).join(' → ')}）∞`).join(' → ') || 'なし';
+function colorChip(color) {
+  const chip = document.createElement('span');
+  chip.className = 'ko-color';
+  chip.dataset.color = color;
+  chip.textContent = stoneColor(color);
+  return chip;
 }
 
-function koDetails(ko) {
-  const details = document.createElement('dl');
-  details.className = 'ko-details';
-  details.setAttribute('aria-label', 'コウの種別');
-  for (const [label, value] of [
-    ['パス差', differenceFormat.format(ko.pass_difference)],
-    ['コウ材差', differenceFormat.format(ko.ko_threat_difference)],
-    ['パス順', formatConsumption(ko.passes)],
-    ['コウ材順', formatConsumption(ko.ko_threats)],
-  ]) {
-    const pair = document.createElement('div');
-    const term = document.createElement('dt');
-    const description = document.createElement('dd');
-    term.textContent = label;
-    description.textContent = value;
-    pair.append(term, description);
-    details.append(pair);
+function renderConsumption(target, steps, label) {
+  if (!steps.length) {
+    target.textContent = 'なし';
+    return;
   }
-  return details;
+
+  const order = document.createElement('ol');
+  order.className = 'ko-sequence';
+  order.setAttribute('aria-labelledby', label);
+  for (const step of steps) {
+    const item = document.createElement('li');
+    if (typeof step === 'string') {
+      item.append(colorChip(step));
+    } else {
+      item.className = 'ko-repeat';
+      item.append(...step.repeat.map(colorChip));
+      const infinity = document.createElement('span');
+      infinity.setAttribute('aria-hidden', 'true');
+      infinity.textContent = '∞';
+      const meaning = document.createElement('span');
+      meaning.className = 'sr-only';
+      meaning.textContent = 'の交互パスが続く無限区間';
+      item.append(infinity, meaning);
+    }
+    order.append(item);
+  }
+  target.replaceChildren(order);
 }
 
 function renderResult(status, ko) {
@@ -190,7 +201,11 @@ function renderResult(status, ko) {
   result.hidden = !status;
   result.dataset.outcome = status in outcomes ? status : '';
   koClassification.hidden = status !== 'Ko' || !ko;
-  koValues.replaceChildren(...(koClassification.hidden ? [] : [koDetails(ko)]));
+  if (koClassification.hidden) return;
+  koPassDifference.textContent = differenceFormat.format(ko.pass_difference);
+  koThreatDifference.textContent = differenceFormat.format(ko.ko_threat_difference);
+  renderConsumption(koPassOrder, ko.passes, 'ko-pass-label');
+  renderConsumption(koThreatOrder, ko.ko_threats, 'ko-threat-label');
 }
 
 function updateControls() {
@@ -284,20 +299,8 @@ function render(preview, replaceSgf = false) {
   board.hidden = false;
   renderHeading();
   renderResult(preview.result, preview.ko);
-  renderSearchCount(preview.search_work, preview.result);
   renderBoard();
   renderTrace();
-}
-
-function renderSearchCount(work, status) {
-  searchCount.hidden = !work;
-  searchCount.textContent = '';
-  if (!work) return;
-  const number = value => numberFormat.format(value);
-  const count = status === 'Unknown'
-    ? `${number(work.evaluations)}回／上限 ${number(work.limit)}回`
-    : `${number(work.evaluations)}回`;
-  searchCount.textContent = `探索回数 ${count}（通常 ${number(work.normal)}回、連続パス判定 ${number(work.pass_adjudication)}回）`;
 }
 
 function renderBoard() {
@@ -450,19 +453,6 @@ function renderTrace() {
     ? (current.result === 'Dead' ? '対象の連を捕獲して確定' : '対象の連の無条件生が確定')
     : trace.reason === 'passes' ? '連続パス後に終局を選択。攻め側の仕掛けを評価して確定'
     : `${trace.first_seen_at === 0 ? '初期局面' : `${trace.first_seen_at}手目の局面`}と同じ探索状態に戻ったため確定`;
-  const labels = ['初期局面', ...trace.steps.map((step, i) => {
-    const interval = trace.infinite_passes?.includes(i) ? '（ここからの2パスが無限待ちを表す）' : '';
-    return `${i + 1} ${moveLabel(step, i)}${interval}`;
-  })];
-  traceMoves.replaceChildren(...labels.map((label, index) => {
-    const item = document.createElement('li');
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.addEventListener('click', () => showMove(index));
-    item.append(button);
-    return item;
-  }));
   updateTracePosition();
 }
 
@@ -478,15 +468,11 @@ function showMove(index) {
 function updateTracePosition() {
   const trace = displayedTrace();
   const count = trace.steps.length;
-  const step = viewedMove === 0 ? null : displayedTrace().steps[viewedMove - 1];
+  const step = viewedMove === 0 ? null : trace.steps[viewedMove - 1];
   tracePosition.textContent = step ? `${viewedMove} / ${count}手 ${moveLabel(step, viewedMove - 1)}` : `初期局面（全${count}手）`;
   renderResources(trace);
   previous.disabled = busy || viewedMove === 0;
   next.disabled = busy || viewedMove === count;
-  Array.from(traceMoves.querySelectorAll('button')).forEach((button, index) => {
-    if (index === viewedMove) button.setAttribute('aria-current', 'step');
-    else button.removeAttribute('aria-current');
-  });
 }
 
 function renderResources(trace) {
@@ -515,11 +501,10 @@ function renderResources(trace) {
 }
 
 function clearTrace() {
-  current.trace = current.result = current.ko = current.search_work = null;
+  current.trace = current.result = current.ko = null;
   viewedMove = 0;
   tracePanel.hidden = true;
   renderResult();
-  renderSearchCount();
 }
 
 function addMark(point, style) {
@@ -553,7 +538,7 @@ function selectExample(value) {
         const response = await fetch(fixture.url);
         if (!response.ok) throw new Error('例題を読み込めませんでした。');
         preview = await requestPreview({ sgf: await response.text() });
-        preview = { ...preview, result: fixture.result, ko: fixture.ko, search_work: fixture.search_work };
+        preview = { ...preview, result: fixture.result, ko: fixture.ko };
         savedId = null;
         problemTitle.value = '';
       } else {
@@ -620,13 +605,11 @@ load.addEventListener('click', () => run(async () => {
   boardHeading.scrollIntoView({ block: 'nearest' });
 }));
 solve.addEventListener('click', () => run(async () => {
-  renderSearchCount();
   renderResult('計算中…');
   solve.textContent = '計算中…';
   try { render(await requestBoard(true)); }
   catch (error) {
     renderResult(current.result, current.ko);
-    renderSearchCount(current.search_work, current.result);
     throw error;
   }
 }));
