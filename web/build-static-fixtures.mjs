@@ -3,7 +3,7 @@ import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkNativeTraces } from './check-native-traces.mjs';
-import { editorSetup } from './static-preview/setup.js';
+import { editorSetup, koThreatsForTrace } from './static-preview/setup.js';
 
 const output = resolve(process.argv[2]);
 let input = '';
@@ -23,8 +23,18 @@ const titles = {
   bent_four_reference: '隅の曲がり四目',
   pass_wait_ko: '5路盤のパス待ち',
   pass_clears_ko_ban: 'コウの取り返しを見送るパス',
-  seki_pass_settlement: '4路盤のセキ',
+  seki_pass_settlement: 'セキ',
   '6x6_life': '6路盤の死活',
+};
+// Only representative starting positions appear in the problem picker.
+const presets = {
+  one_move_capture: { order: 0, description: '隅の白石をどう取るかを調べる、小さな例題です。' },
+  seki_pass_settlement: { order: 1, description: '互いに相手の石を先に取れないセキの例です。' },
+  ordinary_ko_model: { order: 2, description: '取り返しにコウ材が必要になる、基本のコウです。' },
+  two_stage_ko_reference: { order: 3, description: '決着までに二つの段階を踏むコウです。' },
+  one_approach_ko_reference: { order: 4, description: 'コウを取り切る前に一手ヨセる必要がある局面です。' },
+  mannen_ko_reference: { order: 5, description: '仕掛ける手順とパスの扱いが関わるコウです。' },
+  bent_four_reference: { order: 6, description: '隅に曲がり四目が残る形です。' },
 };
 const index = [];
 const examples = new Map();
@@ -75,6 +85,11 @@ for (const { slug, source, scenarios, expected } of fixtures) {
         assert.equal(trace.steps[start + 1]?.point, null, `${label}: interval must contain two passes`);
         previousIntervalEnd = start + 1;
       }
+      if (ko && trace.reason === 'repetition') {
+        const koThreats = koThreatsForTrace(board, trace.steps);
+        assert.deepEqual(trace.steps.filter((_, i) => koThreats[i]).map(step => step.color), ko.ko_threats,
+          `${label}: replayed ko threat consumption`);
+      }
       let previous = board;
       let consecutivePasses = 0;
       for (const [ply, step] of trace.steps.entries()) {
@@ -104,7 +119,8 @@ for (const { slug, source, scenarios, expected } of fixtures) {
     const [x, y] = [...target].map(c => c.charCodeAt(0) - 97);
     const file = name === 'base' ? `${slug}.sgf` : `${slug}--${name}.sgf`;
     examples.set(file, normalized + '\n');
-    index.push({ title, turn, target, target_color: board[y * size + x].color, url: `./examples/${file}`, result, ko, search_work });
+    const preset = name === 'base' && Object.hasOwn(presets, slug) ? presets[slug] : undefined;
+    index.push({ title, turn, target, target_color: board[y * size + x].color, url: `./examples/${file}`, result, ko, search_work, preset });
   }
 }
 assert.ok(checked > 0, 'no static preview fixture expectations checked');

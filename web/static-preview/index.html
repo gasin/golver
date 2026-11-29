@@ -3,91 +3,120 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="SGF の詰碁をブラウザ内で計算できます。">
-  <title>golver 詰碁プレビュー</title>
+  <meta name="description" content="詰碁の死活と最善手順をブラウザで調べるツールです。">
+  <title>golver — 詰碁の死活解析</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./preview.js"></script>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>golver <span>詰碁プレビュー</span></h1>
-      <label class="field" for="example">問題を選ぶ</label>
-      <div class="actions">
-        <select id="example"></select>
-        <button type="button" id="new-problem">新規作成</button>
-        <a href="#fixture-results">探索結果一覧</a>
-      </div>
-    </header>
+  <header class="site-header">
+    <div class="site-bar">
+      <div class="brand"><span>golver</span><small>詰碁の死活解析</small></div>
+      <button type="button" id="new-problem">新規作成</button>
+    </div>
+  </header>
 
+  <main id="workspace" data-mode="view">
+    <div class="workspace-heading">
+      <h1 id="mode-heading" tabindex="-1">詰碁を読む</h1>
+      <button type="button" id="toggle-mode" disabled>盤面を編集</button>
+    </div>
+
+    <div id="library" class="library">
+      <label for="example">問題を選ぶ</label>
+      <select id="example"></select>
+    </div>
+
+    <p id="notice" class="notice" role="status"></p>
     <div class="layout">
-      <section class="panel" aria-labelledby="board-heading">
-        <h2 id="board-heading">盤面</h2>
-        <div class="editor-options">
-          <label>盤サイズ <select id="board-size"></select></label>
-          <label>初手 <select id="to-play"><option value="B">黒</option><option value="W">白</option></select></label>
-          <label>編集ツール
-            <select id="tool">
-              <option value="B">黒石</option>
-              <option value="W">白石</option>
-              <option value="erase">石を消す</option>
-              <option value="target">生存対象</option>
-              <option value="fixed">固定石</option>
-              <option value="moves" selected>着手点</option>
-            </select>
-          </label>
+      <section class="panel board-panel" aria-labelledby="board-heading">
+        <header class="board-header">
+          <div>
+            <h2 id="board-heading">盤面</h2>
+            <p id="preset-description" class="muted" hidden></p>
+          </div>
+          <p id="turn" class="board-turn"></p>
+        </header>
+        <div id="board-tools" hidden>
+          <fieldset class="tools">
+            <legend>編集ツール</legend>
+            <div class="tool-grid">
+              <label><input type="radio" name="tool" value="B">黒石</label>
+              <label><input type="radio" name="tool" value="W">白石</label>
+              <label><input type="radio" name="tool" value="erase">石を消す</label>
+              <label><input type="radio" name="tool" value="target">生存対象</label>
+              <label><input type="radio" name="tool" value="moves" checked>着手点</label>
+              <label><input type="radio" name="tool" value="fixed">固定石</label>
+            </div>
+          </fieldset>
+          <p id="edit-note" class="muted" aria-live="polite"></p>
         </div>
-        <p id="turn" class="muted"></p>
-        <div class="board-scroll" tabindex="0" aria-label="碁盤" role="region">
-          <div id="board" class="board"></div>
+        <div class="board-scroll" tabindex="0" aria-label="碁盤" aria-describedby="board-description" role="region">
+          <div id="board" class="board" hidden></div>
         </div>
-        <p id="edit-note" class="muted" aria-live="polite"></p>
-        <div class="actions">
+        <p id="board-description" class="sr-only"></p>
+        <ul id="board-legend" class="board-legend" aria-label="盤面の凡例" hidden>
+          <li id="legend-target" hidden><span class="legend-target" aria-hidden="true"></span>生存対象</li>
+          <li id="legend-moves" hidden><span class="legend-moves" aria-hidden="true"></span>着手点</li>
+          <li id="legend-fixed" hidden><span class="legend-fixed" aria-hidden="true"></span>固定石</li>
+          <li id="legend-last" hidden><span class="legend-last" aria-hidden="true"></span>直前の手</li>
+        </ul>
+      </section>
+
+      <section id="reader" class="panel side-panel" aria-labelledby="result-heading">
+        <h2 id="result-heading">死活判定</h2>
+        <div class="result-line">
+          <output id="result" aria-live="polite" hidden></output>
           <button type="button" id="solve" class="primary" disabled>死活を計算</button>
-          <output id="result" aria-live="polite"></output>
         </div>
+        <p id="solve-note" class="muted" hidden></p>
         <div id="ko-classification" aria-live="polite" hidden>
           <div id="ko-values"></div>
-          <p class="muted ko-note">差は周期入り時点で、正は生存側に有利。∞ は交互パスの無限区間です。</p>
+          <p class="muted ko-note">差が正なら生存側に有利です。∞ は交互パスの無限区間を表します。</p>
         </div>
-        <p id="search-count" class="muted" aria-live="polite" hidden></p>
+        <p id="search-count" class="muted" hidden></p>
         <section id="trace" class="trace" aria-labelledby="trace-heading" hidden>
           <h3 id="trace-heading">最善手順</h3>
           <p id="trace-reason" class="muted"></p>
-          <div class="actions">
+          <div class="trace-nav">
             <button type="button" id="previous">前の手</button>
-            <button type="button" id="next">次の手</button>
             <span id="trace-position" aria-live="polite"></span>
+            <button type="button" id="next">次の手</button>
+          </div>
+          <div class="trace-resources">
+            <table aria-label="この手までに消費した資源">
+              <thead><tr><th scope="col">消費資源</th><th scope="col">有限パス</th><th scope="col">コウ材</th></tr></thead>
+              <tbody id="resource-totals"></tbody>
+            </table>
+            <p id="resource-waits" class="muted" hidden></p>
           </div>
           <ol id="trace-moves" class="trace-moves"></ol>
         </section>
       </section>
 
-      <section class="panel" aria-labelledby="sgf-heading">
-        <h2 id="sgf-heading">問題登録と SGF</h2>
-        <label class="field" for="problem-title">問題名</label>
-        <input id="problem-title" type="text" maxlength="80" placeholder="例　一手で取る">
-        <div class="actions">
-          <button type="button" id="save" class="primary" disabled>このブラウザに登録</button>
-          <button type="button" id="download" disabled>SGF をダウンロード</button>
+      <section id="editor" class="panel side-panel" aria-labelledby="edit-heading" hidden>
+        <h2 id="edit-heading">盤面設定</h2>
+        <div class="editor-options">
+          <label>盤サイズ <select id="board-size"></select></label>
+          <label>初手 <select id="to-play"><option value="B">黒</option><option value="W">白</option></select></label>
         </div>
-        <p id="notice" class="notice" role="status"></p>
-        <label class="field" for="sgf">SGF を貼り付け</label>
-        <textarea id="sgf" rows="5" spellcheck="false" autocapitalize="off"></textarea>
-        <div class="actions">
+
+        <div class="editor-save">
+          <label for="problem-title">問題名</label>
+          <input id="problem-title" type="text" maxlength="80" placeholder="例　一手で取る">
+          <div class="actions">
+            <button type="button" id="save" class="primary" disabled>このブラウザに登録</button>
+            <button type="button" id="download" disabled>SGF をダウンロード</button>
+          </div>
+        </div>
+        <details class="sgf-import">
+          <summary>SGF を読み込む</summary>
+          <label for="sgf">SGF を貼り付け</label>
+          <textarea id="sgf" rows="4" spellcheck="false" autocapitalize="off"></textarea>
           <button type="button" id="load" disabled>盤面に読み込む</button>
-        </div>
+        </details>
       </section>
     </div>
-
-    <section id="fixture-results" class="panel fixture-results" aria-labelledby="fixture-heading">
-      <h2 id="fixture-heading">フィクスチャの探索結果</h2>
-      <p id="fixture-status" class="muted" role="status">探索結果を読み込み中…</p>
-      <table id="fixture-table" hidden>
-        <thead><tr><th scope="col">局面</th><th scope="col">判定</th><th scope="col">評価した手数</th></tr></thead>
-        <tbody id="fixture-rows"></tbody>
-      </table>
-    </section>
   </main>
 </body>
 </html>
