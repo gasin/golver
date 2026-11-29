@@ -1,9 +1,13 @@
 import init, { preview_setup, preview_sgf } from './wasm/tsumego_wasm.js';
 
-const ready = init();
+let ready;
 
 self.onmessage = async ({ data }) => {
   try {
+    ready ??= init().catch(() => {
+      ready = undefined;
+      throw new Error('ソルバを読み込めませんでした。もう一度お試しください。');
+    });
     await ready;
     const result = data.setup === undefined
       ? preview_sgf(data.sgf, undefined, false)
