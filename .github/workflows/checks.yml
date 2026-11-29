@@ -82,6 +82,8 @@ jobs:
         with:
           name: golver-static-site
           path: web/dist-static
+      - name: Install Wrangler
+        run: npm install --prefix "$RUNNER_TEMP/golver-deploy" --no-audit --no-fund wrangler@4.169.1
       - name: Deploy verified files
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -91,6 +93,6 @@ jobs:
           : "${CLOUDFLARE_ACCOUNT_ID:?Set the CLOUDFLARE_ACCOUNT_ID secret}"
           : "${CLOUDFLARE_API_TOKEN:?Set the CLOUDFLARE_API_TOKEN secret}"
           : "${CLOUDFLARE_PAGES_PROJECT:?Set the CLOUDFLARE_PAGES_PROJECT variable}"
-          npx --yes wrangler@4 pages deploy web/dist-static \
+          "$RUNNER_TEMP/golver-deploy/node_modules/.bin/wrangler" pages deploy web/dist-static \
             --project-name="$CLOUDFLARE_PAGES_PROJECT" \
             --branch=main --commit-hash="$GITHUB_SHA"
