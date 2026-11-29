@@ -12,11 +12,13 @@
   <header class="site-header">
     <div class="site-bar">
       <div class="brand"><span>golver</span><small>詰碁の死活解析</small></div>
-      <div class="site-actions">
-        <a class="site-link" href="./spec.html" target="_blank" rel="noopener" aria-label="モデル仕様（新しいタブで開く）">モデル仕様</a>
-        <button type="button" id="new-problem">新規作成</button>
-      </div>
+      <button type="button" id="new-problem">新規作成</button>
     </div>
+    <nav class="site-nav" aria-label="メインナビゲーション">
+      <span aria-current="page">盤面</span>
+      <a href="./spec.html" target="_blank" rel="noopener" aria-label="モデル仕様（新しいタブで開く）">モデル仕様</a>
+      <a href="./compare.html" target="_blank" rel="noopener" aria-label="例題の比較（新しいタブで開く）">例題の比較</a>
+    </nav>
   </header>
 
   <main id="workspace" data-mode="view">
@@ -29,7 +31,6 @@
       <label for="example">問題を選ぶ</label>
       <select id="example"></select>
       <button type="button" id="toggle-saved" aria-controls="example" aria-pressed="false" hidden>保存した問題を表示</button>
-      <a class="model-link" href="./compare.html" target="_blank" rel="noopener" aria-label="例題の比較（新しいタブで開く）">例題の比較</a>
     </div>
 
     <p id="notice" class="notice" role="status"></p>

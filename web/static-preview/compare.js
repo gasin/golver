@@ -1,12 +1,8 @@
 import { boardCoordinate } from './setup.js';
 
 const status = document.querySelector('#comparison-status');
-const layout = document.querySelector('#comparison-layout');
 const scale = document.querySelector('#value-scale');
-const result = document.querySelector('#comparison-result');
 const detail = document.querySelector('#compare-detail');
-const selectors = [document.querySelector('#example-a'), document.querySelector('#example-b')];
-const details = [document.querySelector('#detail-a'), document.querySelector('#detail-b')];
 const outcomes = { Dead: '死に', Ko: 'コウ', Alive: '生き' };
 const colors = { B: '黒', W: '白' };
 const difference = new Intl.NumberFormat('ja', { signDisplay: 'exceptZero' });
@@ -17,34 +13,55 @@ function renderScale(entries, neutral) {
     if (!tiers.has(entry.rank)) tiers.set(entry.rank, []);
     tiers.get(entry.rank).push(entry);
   }
-  const chips = new Map();
-  for (const [rank, examples] of [...tiers].reverse()) {
+  const regions = new Map();
+  for (const [rank, examples] of [...tiers].sort(([a], [b]) => b - a)) {
     const { result, ko } = examples[0];
-    const tier = document.createElement('li');
-    tier.className = 'value-tier';
-    tier.dataset.outcome = result;
-    if (rank === neutral.rank) tier.dataset.neutral = '';
-    const heading = document.createElement('strong');
-    heading.textContent = result !== 'Ko' ? outcomes[result]
+    const name = result !== 'Ko' ? outcomes[result]
       : rank === neutral.rank ? '中立のコウ'
       : rank > neutral.rank ? '守り寄りのコウ' : '攻め寄りのコウ';
-    tier.append(heading);
+    if (!regions.has(name)) {
+      const region = document.createElement('li');
+      region.className = 'value-region';
+      region.dataset.outcome = result;
+      if (rank === neutral.rank) region.dataset.neutral = '';
+      const heading = document.createElement('h2');
+      heading.textContent = name;
+      const rows = document.createElement('ol');
+      rows.className = 'value-rows';
+      rows.setAttribute('role', 'list');
+      region.append(heading, rows);
+      scale.append(region);
+      regions.set(name, rows);
+    }
+
+    const tier = document.createElement('li');
+    tier.className = 'value-tier';
     if (ko) {
-      const metrics = document.createElement('small');
+      const metrics = document.createElement('p');
+      metrics.className = 'value-metrics';
       metrics.textContent = `パス差 ${difference.format(ko.pass_difference)} ／ コウ材差 ${difference.format(ko.ko_threat_difference)}`;
       tier.append(metrics);
     }
-    const names = document.createElement('ul');
+    const problems = document.createElement('ul');
+    problems.className = 'value-problems';
+    problems.setAttribute('role', 'list');
     for (const entry of examples) {
-      const chip = document.createElement('li');
-      chip.textContent = entry.reference ? '比較の基準' : entry.title;
-      if (!entry.reference) chips.set(entry, chip);
-      names.append(chip);
+      const item = document.createElement('li');
+      if (entry.reference) {
+        item.className = 'neutral-reference';
+        item.textContent = '消費順なし';
+      } else {
+        const disclosure = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = entry.title;
+        disclosure.append(summary, renderDetail(entry));
+        item.append(disclosure);
+      }
+      problems.append(item);
     }
-    tier.append(names);
-    scale.append(tier);
+    tier.append(problems);
+    regions.get(name).append(tier);
   }
-  return chips;
 }
 
 function renderBoard(board, example) {
@@ -109,22 +126,17 @@ function renderSequence(cell, sequence) {
   cell.append(list);
 }
 
-function renderDetail(container, example) {
-  const { result, target_color: defender, ko, turn } = example;
+function renderDetail(example) {
+  const { target_color: defender, ko, turn } = example;
   const content = detail.content.cloneNode(true);
-  const outcome = content.querySelector('.compare-outcome');
-  outcome.textContent = outcomes[result];
-  outcome.dataset.outcome = result;
   content.querySelector('.compare-sides').textContent = `守り ${colors[defender]} ／ 初手 ${colors[turn]}`;
   renderBoard(content.querySelector('.compare-board'), example);
   content.querySelector('.compare-metrics').hidden = !ko;
   if (ko) {
-    content.querySelector('[data-metric="pass-difference"]').textContent = difference.format(ko.pass_difference);
-    content.querySelector('[data-metric="ko-threat-difference"]').textContent = difference.format(ko.ko_threat_difference);
     renderSequence(content.querySelector('[data-metric="passes"]'), ko.passes);
     renderSequence(content.querySelector('[data-metric="ko-threats"]'), ko.ko_threats);
   }
-  container.replaceChildren(content);
+  return content;
 }
 
 try {
@@ -132,39 +144,9 @@ try {
   if (!response.ok) throw new Error('Comparison examples are unavailable');
   const entries = await response.json();
   const neutral = entries.find(entry => entry.reference);
-  const examples = entries.filter(entry => !entry.reference).reverse();
-  const chips = renderScale(entries, neutral);
-  for (const select of selectors) {
-    examples.forEach(({ title }, index) => select.add(new Option(title, String(index))));
-  }
-  const defaultExamples = ['ordinary_ko_model', 'two_stage_ko_reference'];
-  selectors.forEach((select, index) => {
-    const preferred = examples.findIndex(example => example.id === defaultExamples[index]);
-    select.selectedIndex = preferred >= 0 ? preferred : index;
-  });
-
-  function renderSelection() {
-    const selected = selectors.map(select => examples[Number(select.value)]);
-    for (const [example, chip] of chips) {
-      chip.querySelector('.selection-chip')?.remove();
-      const label = selected.map((item, index) => item === example ? 'AB'[index] : '').join('');
-      if (label) {
-        const marker = document.createElement('span');
-        marker.className = 'selection-chip';
-        marker.textContent = label;
-        chip.prepend(marker);
-      }
-    }
-    selected.forEach((example, index) => renderDetail(details[index], example));
-    const [a, b] = selected;
-    result.textContent = a.rank === b.rank ? 'A と B はモデル上で同じ値です。'
-      : `${a.rank > b.rank ? 'A' : 'B'} の方が守りに有利です。`;
-  }
-
-  selectors.forEach(select => select.addEventListener('change', renderSelection));
-  renderSelection();
+  renderScale(entries, neutral);
   status.hidden = true;
-  layout.hidden = false;
+  scale.hidden = false;
 } catch {
   status.textContent = '例題の比較を読み込めませんでした。ページを再読み込みしてください。';
 }

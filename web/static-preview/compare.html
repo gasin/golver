@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="golver の例題を死活とコウの値で並べ、盤面と資源差を比べます。">
+  <meta name="description" content="golver の例題を守りに有利な順に並べ、盤面と資源の消費順を確認できます。">
   <title>例題の比較 — golver</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./compare.js"></script>
@@ -12,50 +12,28 @@
   <header class="site-header">
     <div class="site-bar">
       <div class="brand"><span>golver</span><small>詰碁の死活解析</small></div>
-      <div class="site-actions">
-        <a class="site-link" href="./spec.html">モデル仕様</a>
-        <a class="site-link" href="./">盤面へ戻る</a>
-      </div>
     </div>
+    <nav class="site-nav" aria-label="メインナビゲーション">
+      <a href="./">盤面</a>
+      <a href="./spec.html">モデル仕様</a>
+      <span aria-current="page">例題の比較</span>
+    </nav>
   </header>
   <main class="comparison">
     <h1>例題の比較</h1>
-    <p class="comparison-intro">例題をモデルの値で並べました。二題を選ぶと、順位、盤面、コウの資源差と消費順を見比べられます。</p>
+    <p class="comparison-intro">上ほど守りに有利です。同じ段の例題は同じ値です。例題名を開くと盤面と消費順を確認できます。</p>
     <p id="comparison-status" role="status">例題を読み込み中です。</p>
-    <div id="comparison-layout" class="comparison-layout" hidden>
-      <section class="comparison-scale" aria-labelledby="scale-heading">
-        <h2 id="scale-heading">守りから見た順序</h2>
-        <p class="muted">上ほど守りに有利です。同じ段は同じ値です。</p>
-        <ol id="value-scale" class="value-scale"></ol>
-      </section>
-      <section class="compare-selection" aria-labelledby="selection-heading">
-        <h2 id="selection-heading">二題を見比べる</h2>
-        <p id="comparison-result" class="comparison-result" role="status"></p>
-        <div class="compare-cards">
-          <div class="compare-card">
-            <label for="example-a"><span class="selection-chip">A</span> 例題</label>
-            <select id="example-a"></select>
-            <div id="detail-a"></div>
-          </div>
-          <div class="compare-card">
-            <label for="example-b"><span class="selection-chip">B</span> 例題</label>
-            <select id="example-b"></select>
-            <div id="detail-b"></div>
-          </div>
-        </div>
-      </section>
-    </div>
+    <ol id="value-scale" class="value-scale" aria-label="守りに有利な順に並べた例題" role="list" hidden></ol>
   </main>
   <template id="compare-detail">
-    <p class="compare-outcome"></p>
-    <p class="compare-sides"></p>
-    <div class="board compare-board" role="img"></div>
-    <dl class="compare-metrics">
-      <dt>パス差</dt><dd data-metric="pass-difference"></dd>
-      <dt>コウ材差</dt><dd data-metric="ko-threat-difference"></dd>
-      <dt>パス順</dt><dd data-metric="passes"></dd>
-      <dt>コウ材順</dt><dd data-metric="ko-threats"></dd>
-    </dl>
+    <div class="compare-detail">
+      <p class="compare-sides"></p>
+      <div class="board compare-board" role="img"></div>
+      <dl class="compare-metrics">
+        <dt>パス順</dt><dd data-metric="passes"></dd>
+        <dt>コウ材順</dt><dd data-metric="ko-threats"></dd>
+      </dl>
+    </div>
   </template>
 </body>
 </html>
