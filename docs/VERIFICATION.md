@@ -1,5 +1,7 @@
 # ソルバの検証と計測
 
+現行仕様の比較は `cargo build --release --locked -p tsumego_cli` と `bash web/build-static-preview.sh target/release/tsumego_cli` で行う。以下の `sgf_search`、旧ルールの仕様文書、Lean フィクスチャ、CNN の基準値は互換エンジンの検証に用いる。
+
 ## テスト
 
 リポジトリのルートで実行する。Rust と Lean のバージョンはそれぞれ `rust-toolchain.toml` と `lean-toolchain` で固定する。
@@ -87,14 +89,12 @@ done
 
 ### Wasm
 
-Python 3.11 以降と Node.js 22.7 以降を用意する。ネイティブと照合する場合はプレビューと同じく CNN を指定せず、手順つきの行を含む100万評価上限の TSV を渡す。プレビューのビルドだけなら最後のコマンドの引数を省く。
+仕様書の14例と6路盤3題をリリース版の CLI と Wasm で評価する。全合法初手の値、コウの四成分、最善手順、資源を無効にした手数を照合する。ブラウザでの探索は100万評価、例題照合は1,000万評価を上限とする。
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo install --locked wasm-bindgen-cli --version 0.2.108
-cargo bench --locked -p tsumego_integration --bench sgf_search -- \
-  --compare-data --include-benchmarks --runs 1 > /tmp/golver-native-wasm.tsv &&
-bash web/build-static-preview.sh /tmp/golver-native-wasm.tsv
+cargo build --release --locked -p tsumego_cli
+bash web/build-static-preview.sh target/release/tsumego_cli
+node web/bench-static-fixtures.mjs 5
 ```
 
-`node web/bench-static-fixtures.mjs 5` はビルド済みの公開18局面を手順つきで解き、期待値と評価数を照合する。時間は1回の準備実行後の中央値で、探索・盤面再生・JSON の生成と読込を含む。初期化・SGF 読込・画面描画は計時外。画面操作はブラウザで手動確認する。 [探索予算と結果](SEARCH.md#予算と返す結果)
+ビルドには Rust の `wasm32-unknown-unknown` ターゲット、`wasm-bindgen` CLI 0.2.108、Node.js 22 が必要。出力は `web/dist-static/`。仕様例題は [tsumego-spec の例題](https://github.com/gasin/tsumego-spec/tree/1c8a73a1396550d0872d043212b330541d6b29ed/fixtures/board) に基づく。

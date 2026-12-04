@@ -29,8 +29,10 @@ jobs:
         with:
           name: search-benchmark-${{ github.sha }}
           path: ${{ runner.temp }}/search-benchmark.tsv
-      - name: Check preview fixtures and compare native and Wasm traces
-        run: bash web/build-cloudflare-pages.sh "$RUNNER_TEMP/search-benchmark.tsv"
+      - name: Check current-spec fixtures and compare native and Wasm traces
+        run: |
+          cargo build --release --locked -p tsumego_cli
+          bash web/build-cloudflare-pages.sh target/release/tsumego_cli
       - name: Upload verified static site
         if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4

@@ -13,6 +13,8 @@ pub mod local_game;
 pub mod move_ranker;
 pub mod rules;
 pub mod static_life;
+mod spec_engine;
+pub mod tsumego_spec;
 mod terminal_proofs;
 
 pub use static_life::{

@@ -13,7 +13,8 @@ use tsumego_core::{
     analyze_target_life_with_config_trace, validate_v1,
     LifeSearchConfig, LifeStatus, TraceMove, TracePolicy,
 };
-use tsumego_sgf::load_problem_with_move_points;
+use tsumego_core::solver::tsumego_spec;
+use tsumego_sgf::{load_setup, Setup};
 
 #[derive(Parser)]
 #[command(name = "tsumego_cli")]
@@ -39,11 +40,14 @@ enum Cmd {
         #[command(flatten)]
         args: SgfArgs,
     },
-    /// Solve an SGF. An explicit XQ move domain selects the history-based solver.
+    /// Solve an SGF. An explicit XQ domain uses tsumego-spec by default.
     Solve {
         #[command(flatten)]
         args: SgfArgs,
-        /// Use a local CNN model to order continuing moves (requires XQ).
+        /// Use the previous rules for an explicit XQ domain.
+        #[arg(long)]
+        legacy_rules: bool,
+        /// Use a local CNN model with --legacy-rules.
         #[arg(long, value_name = "FILE")]
         model: Option<PathBuf>,
         /// Minimum continuing candidates before calling the CNN.
@@ -115,6 +119,34 @@ fn parse_trace_path(s: &str) -> Option<Vec<TraceMove>> {
     Some(out)
 }
 
+fn print_spec(game: tsumego_spec::Game, budget: u64, trace: bool) {
+    let report = game.solve(budget, trace).unwrap_or_else(|error| {
+        eprintln!("SolveError: {error}");
+        std::process::exit(1);
+    });
+    let Some(solution) = report.solution else {
+        println!("Unknown");
+        return;
+    };
+    if !trace {
+        println!("{}", solution.value.status_name());
+        return;
+    }
+    let name = |point: Option<tsumego_core::Point>| point.map_or_else(|| "pass".to_owned(), |p| p.to_sgf());
+    println!("value={}", solution.value);
+    for (movement, value) in solution.initial {
+        println!("move {} {value}", name(movement));
+    }
+    if let Some(line) = solution.line {
+        let moves = line.steps.iter().map(|step| format!("{}{}", name(step.point), if step.paid_ko { "*" } else { "" }));
+        println!("pv=[{}]", moves.collect::<Vec<_>>().join(" "));
+        if !line.deactivations.is_empty() {
+            println!("deactivations={:?}", line.deactivations);
+        }
+        println!("end={:?}", line.end);
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
     match cli.cmd {
@@ -123,16 +155,16 @@ fn main() {
                 sgf,
                 max_region_points,
             } = args;
-            match load_problem_with_move_points(&sgf, max_region_points) {
+            match load_setup(&sgf, max_region_points) {
                 Err(e) => {
                     eprintln!("LoadProblemError: {}", e);
                     std::process::exit(1);
                 }
-                Ok((problem, move_points)) => {
+                Ok(Setup { problem, targets, move_points }) => {
                     let result = match move_points {
-                        Some(points) => LocalGame::new(&problem, &points)
+                        Some(points) => tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, &points)
                             .map(|_| ())
-                            .map_err(|e| e.to_string()),
+                            .map_err(str::to_owned),
                         None => validate_v1(problem).map(|_| ()).map_err(|e| e.to_string()),
                     };
                     if let Err(error) = result {
@@ -145,6 +177,7 @@ fn main() {
         }
         Cmd::Solve {
             args,
+            legacy_rules,
             model,
             cnn_min_candidates,
             move_budget,
@@ -161,7 +194,7 @@ fn main() {
                 sgf,
                 max_region_points,
             } = args;
-            let (problem, move_points) = match load_problem_with_move_points(&sgf, max_region_points) {
+            let Setup { problem, targets, move_points } = match load_setup(&sgf, max_region_points) {
                 Err(e) => {
                     eprintln!("LoadProblemError: {}", e);
                     std::process::exit(1);
@@ -169,6 +202,24 @@ fn main() {
                 Ok(p) => p,
             };
             if let Some(points) = move_points {
+                if !legacy_rules {
+                    if model.is_some() || full_board_moves || tt_omit_moves_left || show_trace_candidates_at.is_some()
+                        || show_branch_after.is_some() || show_branch_debug || show_cache || show_all_debug {
+                        eprintln!("CNN and legacy debug flags for XQ require --legacy-rules");
+                        std::process::exit(1);
+                    }
+                    let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, &points)
+                        .unwrap_or_else(|error| {
+                            eprintln!("ValidationError: {error}");
+                            std::process::exit(1);
+                        });
+                    print_spec(game, move_budget.unwrap_or(10_000_000) as u64, show_trace);
+                    return;
+                }
+                if targets.len() != 1 {
+                    eprintln!("Legacy rules require exactly one target");
+                    std::process::exit(1);
+                }
                 if full_board_moves
                     || tt_omit_moves_left
                     || show_trace

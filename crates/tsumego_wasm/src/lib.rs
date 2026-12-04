@@ -1,14 +1,10 @@
 use serde::{Deserialize, Serialize};
-use tsumego_core::solver::game_model::{
-    Game, Move, PassConsumption, Resources, SearchLine, SearchStats, Side, SolveError, TraceEnd,
-    Value,
-};
-use tsumego_core::solver::local_game::LocalGame;
+use tsumego_core::solver::tsumego_spec::{self, End, Resource, Value};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
-use tsumego_sgf::{parse_sgf_with_move_points, problem_with_move_points_to_sgf};
+use tsumego_sgf::{parse_setup, setup_to_sgf};
 use wasm_bindgen::prelude::*;
 
-const PREVIEW_MOVE_BUDGET: usize = 1_000_000;
+const PREVIEW_MOVE_BUDGET: u64 = 1_000_000;
 
 #[derive(Serialize)]
 struct Intersection {
@@ -21,76 +17,34 @@ struct Preview {
     size: u8,
     board: Vec<Option<Intersection>>,
     target: String,
+    targets: Vec<String>,
     turn: &'static str,
     move_points: Option<Vec<String>>,
     sgf: String,
     result: Option<&'static str>,
-    ko: Option<KoClassification>,
+    ko: Option<[String; 4]>,
+    initial: Option<Vec<(String, String)>>,
     trace: Option<Trace>,
     search_work: Option<SearchWork>,
 }
 
 #[derive(Serialize)]
-struct KoClassification {
-    pass_difference: i64,
-    ko_threat_difference: i64,
-    passes: Vec<PassStep>,
-    ko_threats: Vec<&'static str>,
-}
-
-#[derive(Serialize)]
-#[serde(untagged)]
-enum PassStep {
-    Once(&'static str),
-    Infinite { repeat: [&'static str; 2] },
-}
-
-impl KoClassification {
-    fn from_value(value: &Value, defender: Color) -> Option<Self> {
-        let Value::Ko {
-            entry_resources,
-            tie_break,
-        } = value
-        else {
-            return None;
-        };
-        let color = |side| match side {
-            Side::Attack => defender.opponent().as_str(),
-            Side::Defense => defender.as_str(),
-        };
-        Some(Self {
-            pass_difference: entry_resources.passes,
-            ko_threat_difference: entry_resources.ko_threats,
-            passes: tie_break
-                .passes
-                .iter()
-                .map(|pass| match *pass {
-                    PassConsumption::Once(side) => PassStep::Once(color(side)),
-                    PassConsumption::Infinite(side) => PassStep::Infinite {
-                        repeat: [color(side), color(side.opponent())],
-                    },
-                })
-                .collect(),
-            ko_threats: tie_break.ko_threats.iter().copied().map(color).collect(),
-        })
-    }
-}
-
-#[derive(Serialize)]
 struct SearchWork {
-    evaluations: usize,
-    normal: usize,
-    pass_adjudication: usize,
-    limit: usize,
+    evaluations: u64,
+    rule_states: u64,
+    attack_states: u64,
+    board_states: u64,
+    limit: u64,
 }
 
-impl From<SearchStats> for SearchWork {
-    fn from(stats: SearchStats) -> Self {
+impl SearchWork {
+    fn new(report: &tsumego_spec::Report, limit: u64) -> Self {
         Self {
-            evaluations: stats.total_moves(),
-            normal: stats.normal_moves,
-            pass_adjudication: stats.pass_adjudication_moves,
-            limit: PREVIEW_MOVE_BUDGET,
+            evaluations: report.rule_states + report.attack_states + report.board_states,
+            rule_states: report.rule_states,
+            attack_states: report.attack_states,
+            board_states: report.board_states,
+            limit,
         }
     }
 }
@@ -121,6 +75,7 @@ struct Setup {
     size: u8,
     board: Vec<Option<SetupStone>>,
     target: Option<String>,
+    targets: Option<Vec<String>>,
     turn: SetupColor,
     move_points: Option<Vec<String>>,
 }
@@ -132,18 +87,20 @@ fn setup_point(name: &str) -> Result<Point, String> {
     }
 }
 
-fn compute_setup(input: &str, calculate: bool) -> Result<String, String> {
+fn compute_setup(input: &str, calculate: bool, work: u64) -> Result<String, String> {
     let setup: Setup = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let width = usize::from(setup.size);
     if !(1..=19).contains(&width) || setup.board.len() != width * width {
         return Err("盤サイズが無効です".into());
     }
-    let target = setup_point(
-        setup
-            .target
-            .as_deref()
-            .ok_or("対象の石を指定してください")?,
-    )?;
+    let names = setup
+        .targets
+        .unwrap_or_else(|| setup.target.into_iter().collect());
+    let targets = names
+        .iter()
+        .map(|name| setup_point(name))
+        .collect::<Result<Vec<_>, _>>()?;
+    let &target = targets.first().ok_or("対象の石を指定してください")?;
     let mut board = Board::new(setup.size);
     for (index, stone) in setup.board.into_iter().enumerate() {
         if let Some(stone) = stone {
@@ -172,11 +129,7 @@ fn compute_setup(input: &str, calculate: bool) -> Result<String, String> {
         target,
         max_region_points: 361,
     };
-    if !calculate {
-        LocalGame::new(&problem, points.as_deref().unwrap_or_default())
-            .map_err(|e| e.to_string())?;
-    }
-    evaluate_preview(&problem, points.as_deref(), calculate)
+    evaluate_preview(&problem, &targets, points.as_deref(), calculate, work)
 }
 
 fn board_cells(board: &Board) -> Vec<Option<Intersection>> {
@@ -196,7 +149,15 @@ fn board_cells(board: &Board) -> Vec<Option<Intersection>> {
 struct TraceStep {
     color: &'static str,
     point: Option<String>,
+    paid_ko: bool,
     board: Vec<Option<Intersection>>,
+    targets: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct Deactivation {
+    after: usize,
+    resource: &'static str,
 }
 
 #[derive(Serialize)]
@@ -204,73 +165,46 @@ struct Trace {
     steps: Vec<TraceStep>,
     reason: &'static str,
     first_seen_at: Option<usize>,
-    infinite_passes: Vec<usize>,
+    deactivations: Vec<Deactivation>,
 }
 
 impl Trace {
-    fn replay(
-        game: &LocalGame<'_>,
-        problem: &Problem,
-        points: &[Point],
-        line: SearchLine,
-    ) -> Result<Self, String> {
-        let root = game.initial_position();
-        let mut board = root.board;
-        let mut side = root.turn;
-        let mut color = problem.to_play;
-        let mut steps = Vec::with_capacity(line.moves.len());
-        for played in line.moves {
-            let point = match played {
-                Move::Pass => None,
-                Move::Play(index) => {
-                    board = game
-                        .place(&board, side, index)
-                        .ok_or("選ばれた着手を再現できませんでした")?;
-                    Some(points[index].to_sgf())
+    fn from_line(line: tsumego_spec::Line, mut color: Color) -> Self {
+        let steps = line
+            .steps
+            .into_iter()
+            .map(|step| {
+                let played = color;
+                color = color.opponent();
+                TraceStep {
+                    color: played.as_str(),
+                    point: step.point.map(Point::to_sgf),
+                    paid_ko: step.paid_ko,
+                    board: board_cells(&step.board),
+                    targets: step.targets.into_iter().map(Point::to_sgf).collect(),
                 }
-            };
-            steps.push(TraceStep {
-                color: color.as_str(),
-                point,
-                board: board_cells(&board),
-            });
-            side = side.opponent();
-            color = color.opponent();
-        }
+            })
+            .collect();
         let (reason, first_seen_at) = match line.end {
-            TraceEnd::Board => ("board", None),
-            TraceEnd::Repetition { first_seen_at } => ("repetition", Some(first_seen_at)),
-            TraceEnd::PassAdjudication => ("passes", None),
+            End::Board => ("board", None),
+            End::Revisit { first_seen_at, .. } => ("repetition", Some(first_seen_at)),
         };
-        Ok(Self {
+        let deactivations = line
+            .deactivations
+            .into_iter()
+            .map(|(after, resource)| Deactivation {
+                after,
+                resource: match resource {
+                    Resource::Pass => "pass",
+                    Resource::Ko => "ko",
+                },
+            })
+            .collect();
+        Self {
             steps,
             reason,
             first_seen_at,
-            infinite_passes: line.infinite_passes,
-        })
-    }
-}
-
-impl Preview {
-    fn new(
-        problem: &Problem,
-        points: Option<&[Point]>,
-        result: Option<&'static str>,
-        ko: Option<KoClassification>,
-        trace: Option<Trace>,
-        search_work: Option<SearchWork>,
-    ) -> Self {
-        Self {
-            size: problem.board.size,
-            board: board_cells(&problem.board),
-            target: problem.target.to_sgf(),
-            turn: problem.to_play.as_str(),
-            move_points: points.map(|points| points.iter().map(|point| point.to_sgf()).collect()),
-            sgf: problem_with_move_points_to_sgf(problem, points),
-            result,
-            ko,
-            trace,
-            search_work,
+            deactivations,
         }
     }
 }
@@ -286,8 +220,13 @@ pub fn preview_sgf(
 }
 
 #[wasm_bindgen]
-pub fn preview_setup(input: &str, calculate: bool) -> Result<String, JsValue> {
-    compute_setup(input, calculate).map_err(|error| JsValue::from_str(&error))
+pub fn preview_setup(input: &str, calculate: bool, work: Option<u32>) -> Result<String, JsValue> {
+    compute_setup(
+        input,
+        calculate,
+        work.map_or(PREVIEW_MOVE_BUDGET, u64::from),
+    )
+    .map_err(|error| JsValue::from_str(&error))
 }
 
 fn compute_preview(
@@ -295,7 +234,11 @@ fn compute_preview(
     move_points: Option<&str>,
     calculate: bool,
 ) -> Result<String, String> {
-    let (problem, mut points) = parse_sgf_with_move_points(sgf, 361).map_err(|e| e.to_string())?;
+    let tsumego_sgf::Setup {
+        problem,
+        targets,
+        move_points: mut points,
+    } = parse_setup(sgf, 361).map_err(|e| e.to_string())?;
     if let Some(overrides) = move_points {
         let supplied: Vec<[u8; 2]> = serde_json::from_str(overrides).map_err(|e| e.to_string())?;
         points = Some(
@@ -305,48 +248,67 @@ fn compute_preview(
                 .collect(),
         );
     }
-    evaluate_preview(&problem, points.as_deref(), calculate)
+    evaluate_preview(
+        &problem,
+        &targets,
+        points.as_deref(),
+        calculate,
+        PREVIEW_MOVE_BUDGET,
+    )
 }
 
 fn evaluate_preview(
     problem: &Problem,
+    targets: &[Point],
     points: Option<&[Point]>,
     calculate: bool,
+    work: u64,
 ) -> Result<String, String> {
-    let (result, ko, trace, search_work) = if calculate {
-        let points = points.ok_or("着手範囲を指定してください")?;
-        let game = LocalGame::new(problem, points).map_err(|e| e.to_string())?;
-        let root = game.initial_position();
-        let report = game.solve_with_report(Resources::default(), PREVIEW_MOVE_BUDGET);
-        let defender = match root.turn {
-            Side::Attack => problem.to_play.opponent(),
-            Side::Defense => problem.to_play,
-        };
-        let work = Some(report.stats.into());
-        match report.result {
-            Ok(line) => (
-                Some(line.value.status_name()),
-                KoClassification::from_value(&line.value, defender),
-                Some(Trace::replay(&game, problem, points, line)?),
-                work,
-            ),
-            Err(SolveError::BudgetExceeded) => (Some("Unknown"), None, None, work),
-            Err(error) => return Err(error.to_string()),
-        }
-    } else {
-        if points.is_some_and(|points| points.iter().any(|&point| !problem.board.in_bounds(point)))
-        {
-            return Err("着手点が盤の外にあります".into());
-        }
-        (None, None, None, None)
+    if points.is_some_and(|points| points.iter().any(|&point| !problem.board.in_bounds(point))) {
+        return Err("着手点が盤の外にあります".into());
+    }
+    let mut preview = Preview {
+        size: problem.board.size,
+        board: board_cells(&problem.board),
+        target: problem.target.to_sgf(),
+        targets: targets.iter().copied().map(Point::to_sgf).collect(),
+        turn: problem.to_play.as_str(),
+        move_points: points.map(|points| points.iter().copied().map(Point::to_sgf).collect()),
+        sgf: setup_to_sgf(problem, targets, points),
+        result: None,
+        ko: None,
+        initial: None,
+        trace: None,
+        search_work: None,
     };
-    serde_json::to_string(&Preview::new(
-        problem,
-        points,
-        result,
-        ko,
-        trace,
-        search_work,
-    ))
-    .map_err(|e| e.to_string())
+    if calculate {
+        let points = points.ok_or("着手範囲を指定してください")?;
+        let game = tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points)?;
+        let report = game.solve(work, true)?;
+        preview.search_work = Some(SearchWork::new(&report, work));
+        if let Some(solution) = report.solution {
+            preview.result = Some(solution.value.status_name());
+            if let Value::Ko(values) = solution.value {
+                preview.ko = Some(values.map(|v| v.to_string()));
+            }
+            preview.initial = Some(
+                solution
+                    .initial
+                    .into_iter()
+                    .map(|(point, value)| {
+                        (
+                            point.map_or_else(|| "pass".to_owned(), Point::to_sgf),
+                            value.to_string(),
+                        )
+                    })
+                    .collect(),
+            );
+            preview.trace = solution
+                .line
+                .map(|line| Trace::from_line(line, problem.to_play));
+        } else {
+            preview.result = Some("Unknown");
+        }
+    }
+    serde_json::to_string(&preview).map_err(|e| e.to_string())
 }

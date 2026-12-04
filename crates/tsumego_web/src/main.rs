@@ -12,14 +12,13 @@ use draft::{draft_to_problem, format_case_toml, load_case_folder, ProblemDraft};
 use serde::Deserialize;
 use serde::Serialize;
 use tower_http::services::{ServeDir, ServeFile};
-use tsumego_core::solver::game_model::{Resources, SolveError};
-use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
+use tsumego_core::solver::tsumego_spec;
 use tsumego_core::{
     analyze_target_life_with_config, format_problem, validate_v1, LifeSearchConfig, LifeStatus,
     Point, Problem,
 };
 use tsumego_sgf::{
-    load_problem_with_move_points, load_sgf_fixture_cases, parse_sgf_with_move_points,
+    load_setup, load_sgf_fixture_cases, parse_setup, Setup,
     problem_with_move_points_to_sgf,
 };
 
@@ -134,10 +133,10 @@ fn preview_from_sgf_str(
     max_region_points: usize,
     life_cfg: LifeSearchConfig,
 ) -> PreviewResponse {
-    match parse_sgf_with_move_points(sgf, max_region_points) {
-        Ok((problem, move_points)) => {
+    match parse_setup(sgf, max_region_points) {
+        Ok(Setup { problem, move_points, targets }) => {
             let (actual_validate, actual_life) =
-                evaluate_problem(&problem, move_points.as_deref(), life_cfg);
+                evaluate_problem(&problem, &targets, move_points.as_deref(), life_cfg);
             PreviewResponse {
                 actual_load: "ok".into(),
                 actual_validate,
@@ -158,18 +157,18 @@ fn preview_from_sgf_str(
 
 fn evaluate_problem(
     problem: &Problem,
+    targets: &[tsumego_core::Point],
     move_points: Option<&[Point]>,
     life_cfg: LifeSearchConfig,
 ) -> (String, String) {
     if let Some(points) = move_points {
-        let game = match LocalGame::new(problem, points) {
+        let game = match tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points) {
             Ok(game) => game,
-            Err(error) => return (error.stable_tag().into(), "-".into()),
+            Err(error) => return (error.into(), "-".into()),
         };
-        let status = match game.solve(Resources::default(), DEFAULT_MOVE_BUDGET) {
-            Ok(value) => value.status_name().to_string(),
-            Err(SolveError::BudgetExceeded) => "Unknown".into(),
-            Err(error) => error.to_string(),
+        let status = match game.solve(1_000_000, false) {
+            Ok(report) => report.solution.map_or("Unknown", |s| s.value.status_name()).into(),
+            Err(error) => error.into(),
         };
         return ("ok".into(), status);
     }
@@ -270,10 +269,10 @@ async fn case_detail(
     let sgf_path = state.fixture_sgf_root.join(&c.file);
 
     let (actual_load, actual_validate, actual_life, board_text) =
-        match load_problem_with_move_points(&sgf_path, c.max_region_points) {
-            Ok((problem, move_points)) => {
+        match load_setup(&sgf_path, c.max_region_points) {
+            Ok(Setup { problem, move_points, targets }) => {
                 let (validate, actual_life) =
-                    evaluate_problem(&problem, move_points.as_deref(), state.life_search);
+                    evaluate_problem(&problem, &targets, move_points.as_deref(), state.life_search);
                 (
                     "ok".to_string(),
                     validate,
@@ -340,7 +339,7 @@ async fn preview_draft(
         Ok(problem) => {
             let points = draft.move_points();
             if let Some(points) = &points {
-                if let Err(error) = LocalGame::new(&problem, points) {
+                if let Err(error) = tsumego_spec::Game::new(&problem.board, problem.to_play, &[problem.target], points) {
                     return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
                 }
             }
@@ -411,7 +410,7 @@ async fn save_fixture_case(
     };
     let points = draft.move_points();
     if let Some(points) = &points {
-        if let Err(error) = LocalGame::new(&problem, points) {
+        if let Err(error) = tsumego_spec::Game::new(&problem.board, problem.to_play, &[problem.target], points) {
             return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
         }
     }
