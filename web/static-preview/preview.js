@@ -1,7 +1,7 @@
 import { editorSetup } from './setup.js';
 
 let defaults = [
-  { title: '一手で取る', url: './examples/one_move_capture.sgf' },
+  { title: 'セキ', url: './examples/seki-001.sgf', spec_example: 'seki' },
 ];
 const storageKey = 'golver.saved-sgf.v1';
 const example = document.querySelector('#example');
@@ -19,17 +19,14 @@ const load = document.querySelector('#load');
 const save = document.querySelector('#save');
 const download = document.querySelector('#download');
 const result = document.querySelector('#result');
-const koClassification = document.querySelector('#ko-classification');
-const koValues = document.querySelector('#ko-values');
+const koSummary = document.querySelector('#ko-summary');
 const searchCount = document.querySelector('#search-count');
 const notice = document.querySelector('#notice');
 const tracePanel = document.querySelector('#trace');
+const traceUnresolved = document.querySelector('#trace-unresolved');
 const traceReason = document.querySelector('#trace-reason');
 const tracePosition = document.querySelector('#trace-position');
 const traceMoves = document.querySelector('#trace-moves');
-const fixtureTable = document.querySelector('#fixture-table');
-const fixtureRows = document.querySelector('#fixture-rows');
-const fixtureStatus = document.querySelector('#fixture-status');
 const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
 
@@ -41,7 +38,7 @@ let worker = null;
 let requestId = 0;
 let viewedMove = 0;
 const numberFormat = new Intl.NumberFormat('ja-JP');
-const differenceFormat = new Intl.NumberFormat('ja-JP', { signDisplay: 'exceptZero' });
+const resultLabels = { Alive: '生き', Dead: '死に', Ko: 'コウ', Unknown: '未確定' };
 
 function savedProblems() {
   try {
@@ -54,83 +51,25 @@ function savedProblems() {
 }
 
 function updateExamples(value) {
-  const options = defaults.map((fixture, index) => new Option(
-    fixture.turn ? `${fixture.title}（${fixtureLabel(fixture)}）` : fixture.title, String(index),
-  ));
+  const specification = document.createElement('optgroup');
+  specification.label = '仕様書の例題';
+  const other = document.createElement('optgroup');
+  other.label = 'その他のサンプル';
+  for (const [index, fixture] of defaults.entries()) {
+    const group = fixture.spec_example ? specification : other;
+    group.append(new Option(fixture.title, String(index)));
+  }
+  const options = [specification, other].filter(group => group.children.length > 0);
   for (const entry of savedProblems()) options.push(new Option(entry.title, entry.id));
   options.push(new Option('編集中の盤面', 'draft'), new Option('貼り付けた SGF', 'paste'));
   example.replaceChildren(...options);
   example.value = value;
 }
 
-function stoneColor(value) {
-  return value === 'B' ? '黒' : '白';
-}
-
-function fixtureLabel(fixture) {
-  return `${stoneColor(fixture.turn)}先・対象 ${stoneColor(fixture.target_color)} ${fixture.target}`;
-}
-
-function formatConsumption(steps) {
-  return steps.map(step => typeof step === 'string'
-    ? stoneColor(step)
-    : `（${step.repeat.map(stoneColor).join(' → ')}）∞`).join(' → ') || 'なし';
-}
-
-function koDetails(ko) {
-  const details = document.createElement('dl');
-  details.className = 'ko-details';
-  details.setAttribute('aria-label', 'コウの種別');
-  for (const [label, value] of [
-    ['パス差', differenceFormat.format(ko.pass_difference)],
-    ['コウ材差', differenceFormat.format(ko.ko_threat_difference)],
-    ['パス順', formatConsumption(ko.passes)],
-    ['コウ材順', formatConsumption(ko.ko_threats)],
-  ]) {
-    const pair = document.createElement('div');
-    const term = document.createElement('dt');
-    const description = document.createElement('dd');
-    term.textContent = label;
-    description.textContent = value;
-    pair.append(term, description);
-    details.append(pair);
-  }
-  return details;
-}
-
 function renderResult(status, ko) {
-  result.textContent = status ?? '';
-  koClassification.hidden = status !== 'Ko' || !ko;
-  koValues.replaceChildren(...(koClassification.hidden ? [] : [koDetails(ko)]));
-}
-
-function renderFixtureResults(fixtures) {
-  const appendText = (row, value) => { row.insertCell().textContent = value; };
-  fixtureRows.replaceChildren();
-  for (const [index, fixture] of fixtures.entries()) {
-    const row = fixtureRows.insertRow();
-    const name = document.createElement('button');
-    name.type = 'button';
-    name.className = 'fixture-link';
-    name.textContent = fixture.title;
-    name.addEventListener('click', async () => {
-      if (busy) return;
-      example.value = String(index);
-      await selectExample(example.value);
-      document.querySelector('#board-heading').scrollIntoView({ block: 'start' });
-    });
-    const meta = document.createElement('span');
-    meta.className = 'fixture-meta muted';
-    meta.textContent = fixtureLabel(fixture);
-    row.insertCell().append(name, meta);
-    const status = row.insertCell();
-    status.textContent = fixture.result === 'Unknown' ? '未確定' : fixture.result;
-    if (fixture.result === 'Ko' && fixture.ko) status.append(koDetails(fixture.ko));
-    appendText(row, numberFormat.format(fixture.search_work.evaluations));
-  }
-  const limit = numberFormat.format(fixtures[0].search_work.limit);
-  fixtureStatus.textContent = `このビルドでの計測値。上限 ${limit} 手。「未確定」は上限到達です。`;
-  fixtureTable.hidden = false;
+  result.textContent = resultLabels[status] ?? status ?? '';
+  koSummary.hidden = status !== 'Ko' || !Array.isArray(ko);
+  koSummary.textContent = koSummary.hidden ? '' : `μ (${ko[0]}, ${ko[1]}) · β (${ko[2]}, ${ko[3]})`;
 }
 
 function updateControls() {
@@ -144,7 +83,7 @@ function updateControls() {
   boardSize.disabled = !canEditBoard;
   toPlay.disabled = !canEditBoard;
   tool.disabled = !canEditBoard;
-  const hasTarget = canUseBoard && current.target !== null;
+  const hasTarget = canUseBoard && current.targets.length > 0;
   solve.disabled = !hasTarget || points === null;
   save.disabled = !hasTarget;
   save.textContent = savedId ? '登録した問題を更新' : 'このブラウザに登録';
@@ -198,19 +137,19 @@ function requestPreview(input) {
 }
 
 function render(preview) {
-  current = preview;
+  current = { ...preview, targets: preview.targets ?? (preview.target ? [preview.target] : []) };
   points = preview.move_points === null ? null : new Set(preview.move_points);
   sgfInput.value = preview.sgf;
   boardSize.value = String(preview.size);
   toPlay.value = preview.turn;
   viewedMove = 0;
   renderResult(preview.result, preview.ko);
-  renderSearchCount(preview.search_work, preview.result);
+  renderSearchCount(preview.search_work, preview.result, preview.precomputed);
   renderBoard();
   renderTrace();
 }
 
-function renderSearchCount(work, status) {
+function renderSearchCount(work, status, precomputed) {
   searchCount.hidden = !work;
   searchCount.textContent = '';
   if (!work) return;
@@ -218,17 +157,18 @@ function renderSearchCount(work, status) {
   const count = status === 'Unknown'
     ? `${number(work.evaluations)}回／上限 ${number(work.limit)}回`
     : `${number(work.evaluations)}回`;
-  searchCount.textContent = `探索回数 ${count}（通常 ${number(work.normal)}回、連続パス判定 ${number(work.pass_adjudication)}回）`;
+  searchCount.textContent = `${precomputed ? '例題の事前計算 ' : ''}探索 ${count}`;
 }
 
 function renderBoard() {
   const step = viewedMove === 0 ? null : current.trace.steps[viewedMove - 1];
   const snapshot = step ? step.board : current.board;
+  const targets = new Set(step ? step.targets : current.targets);
   board.replaceChildren();
   board.style.setProperty('--size', current.size);
   turn.textContent = step ? `${viewedMove}手目 ${moveLabel(step)} の後` : (current.turn === 'B' ? '黒番' : '白番');
   editNote.textContent = step ? '編集するには初期局面に戻ります。'
-    : `${current.target ? `生存対象 ${current.target}` : '生存対象を指定してください'} ／ ${points ? `着手点 ${points.size} 箇所` : '着手点を指定してください'}`;
+    : `${targets.size ? `生存対象 ${[...targets].join('・')}` : '生存対象を指定してください'} ／ ${points ? `着手点 ${points.size} 箇所` : '着手点を指定してください'}`;
   for (const [i, stone] of snapshot.entries()) {
     const x = i % current.size;
     const y = Math.floor(i / current.size);
@@ -241,14 +181,14 @@ function renderBoard() {
     if (y === 0) point.classList.add('edge-top');
     if (y === current.size - 1) point.classList.add('edge-bottom');
     point.setAttribute('aria-label', name);
-    if (stone) addMark(point, 'stone ' + (stone.color === 'B' ? 'black' : 'white') + (stone.fixed ? ' fixed' : ''));
-    if (name === current.target && (!step || stone)) addMark(point, 'target');
+    if (stone) addMark(point, 'stone ' + (stone.color === 'B' ? 'black' : 'white'));
+    if (targets.has(name)) addMark(point, 'target');
     if (step) {
       point.disabled = true;
       if (name === step.point) addMark(point, 'last-move');
     } else {
       if (points?.has(name)) addMark(point, 'move-point');
-      const marked = { moves: points?.has(name) ?? false, target: name === current.target, fixed: stone?.fixed ?? false };
+      const marked = { moves: points?.has(name) ?? false, target: targets.has(name) };
       if (tool.value in marked) point.setAttribute('aria-pressed', String(marked[tool.value]));
     }
     point.addEventListener('click', () => editPoint(i, name));
@@ -264,21 +204,20 @@ function editPoint(index, name) {
     case 'W':
       if (stone?.color === tool.value) return;
       current.board[index] = { color: tool.value, fixed: false };
-      if (current.target === name) current.target = null;
+      current.targets = current.targets.filter(target => target !== name);
       break;
     case 'erase':
       if (!stone) return;
       current.board[index] = null;
-      if (current.target === name) current.target = null;
+      current.targets = current.targets.filter(target => target !== name);
       break;
     case 'target':
-    case 'fixed':
       if (!stone) {
         editNote.textContent = '石のある交点を選んでください。';
         return;
       }
-      if (tool.value === 'target') current.target = name;
-      else stone.fixed = !stone.fixed;
+      current.targets = current.targets.includes(name)
+        ? current.targets.filter(target => target !== name) : [...current.targets, name];
       break;
     case 'moves':
       points ??= new Set();
@@ -312,26 +251,28 @@ function resizeBoard(size) {
     return x < oldSize && y < oldSize ? oldBoard[y * oldSize + x] : null;
   });
   current.size = size;
-  if (current.target && !inBounds(current.target)) current.target = null;
+  current.targets = current.targets.filter(inBounds);
   if (points) points = new Set([...points].filter(inBounds));
   boardChanged();
 }
 
 function moveLabel(step) {
-  return `${step.color === 'B' ? '黒' : '白'} ${step.point ?? 'パス'}`;
+  return `${step.color === 'B' ? '黒' : '白'} ${step.point ?? 'パス'}${step.paid_ko ? '（コウ材付き）' : ''}`;
 }
 
 function renderTrace() {
   const trace = current.trace;
   tracePanel.hidden = !trace;
+  traceUnresolved.hidden = Boolean(trace) || !current.search_work ||
+    !current.result || current.result === 'Unknown';
   if (!trace) return;
   traceReason.textContent = trace.reason === 'board'
-    ? (current.result === 'Dead' ? '対象の連を捕獲して確定' : '対象の連の無条件生が確定')
-    : trace.reason === 'passes' ? '連続パス後に終局を選択。攻め側の仕掛けを評価して確定'
+    ? (current.result === 'Dead' ? 'すべての対象を捕獲して確定' : '残存対象の無条件生が確定')
     : `${trace.first_seen_at === 0 ? '初期局面' : `${trace.first_seen_at}手目の局面`}と同じ探索状態に戻ったため確定`;
   const labels = ['初期局面', ...trace.steps.map((step, i) => {
-    const interval = trace.infinite_passes?.includes(i) ? '（ここからの2パスが無限待ちを表す）' : '';
-    return `${i + 1} ${moveLabel(step)}${interval}`;
+    const retired = trace.deactivations.find(item => item.after === i + 1);
+    const label = retired ? `（${retired.resource === 'pass' ? 'パス' : 'コウ'}資源が無効）` : '';
+    return `${i + 1} ${moveLabel(step)}${label}`;
   })];
   traceMoves.replaceChildren(...labels.map((label, index) => {
     const item = document.createElement('li');
@@ -374,6 +315,7 @@ function clearTrace() {
     }
   }
   tracePanel.hidden = true;
+  traceUnresolved.hidden = true;
   renderResult();
   renderSearchCount();
 }
@@ -403,10 +345,14 @@ function selectExample(value) {
   return run(async () => {
     const builtIn = defaults[value];
     if (builtIn) {
-      const response = await fetch(builtIn.url);
+      const response = await fetch(builtIn.solution?.url ?? builtIn.url);
       if (!response.ok) throw new Error('例題を読み込めませんでした');
-      const preview = await requestPreview({ sgf: await response.text() });
-      render({ ...preview, result: builtIn.result, ko: builtIn.ko, search_work: builtIn.search_work });
+      if (builtIn.solution) {
+        render({ ...await response.json(), precomputed: true });
+      } else {
+        const preview = await requestPreview({ sgf: await response.text() });
+        render({ ...preview, result: builtIn.result, ko: builtIn.ko, search_work: builtIn.search_work });
+      }
       savedId = null;
       problemTitle.value = '';
       tool.value = 'moves';
@@ -492,12 +438,12 @@ download.addEventListener('click', () => run(async () => {
 boardSize.replaceChildren(...Array.from({ length: 19 }, (_, i) => new Option(`${i + 1} 路`, String(i + 1))));
 try {
   const response = await fetch('./examples/index.json');
-  if (!response.ok) throw new Error('探索結果を取得できませんでした');
+  if (!response.ok) throw new Error('例題を読み込めませんでした。');
   const fixtures = await response.json();
-  renderFixtureResults(fixtures);
-  defaults = fixtures;
+  const samples = fixtures.filter(fixture => fixture.spec_example || fixture.sample);
+  if (samples.length) defaults = samples;
 } catch {
-  fixtureStatus.textContent = 'フィクスチャの探索結果を読み込めませんでした。';
+  // The fallback sample is bundled with the site.
 }
 updateExamples('0');
 selectExample('0');

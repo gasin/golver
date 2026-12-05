@@ -9,6 +9,11 @@ pub fn problem_to_sgf(problem: &Problem) -> String {
 
 /// Serialize the setup and, when supplied, the explicit XQ move domain.
 pub fn problem_with_move_points_to_sgf(problem: &Problem, move_points: Option<&[Point]>) -> String {
+    setup_to_sgf(problem, &[problem.target], move_points)
+}
+
+/// Serialize a setup with one or more target representatives.
+pub fn setup_to_sgf(problem: &Problem, targets: &[Point], move_points: Option<&[Point]>) -> String {
     let sz = problem.board.size;
     let mut black: Vec<Point> = Vec::new();
     let mut white: Vec<Point> = Vec::new();
@@ -55,9 +60,14 @@ pub fn problem_with_move_points_to_sgf(problem: &Problem, move_points: Option<&[
             out.push(']');
         }
     }
-    out.push_str("TR[");
-    out.push_str(&problem.target.to_sgf());
-    out.push(']');
+    if !targets.is_empty() {
+        out.push_str("TR");
+        for target in targets {
+            out.push('[');
+            out.push_str(&target.to_sgf());
+            out.push(']');
+        }
+    }
     if !ma.is_empty() {
         out.push_str("MA");
         for p in &ma {
