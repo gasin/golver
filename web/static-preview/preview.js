@@ -19,17 +19,12 @@ const load = document.querySelector('#load');
 const save = document.querySelector('#save');
 const download = document.querySelector('#download');
 const result = document.querySelector('#result');
-const koClassification = document.querySelector('#ko-classification');
-const koValues = document.querySelector('#ko-values');
 const searchCount = document.querySelector('#search-count');
 const notice = document.querySelector('#notice');
 const tracePanel = document.querySelector('#trace');
 const traceReason = document.querySelector('#trace-reason');
 const tracePosition = document.querySelector('#trace-position');
 const traceMoves = document.querySelector('#trace-moves');
-const fixtureTable = document.querySelector('#fixture-table');
-const fixtureRows = document.querySelector('#fixture-rows');
-const fixtureStatus = document.querySelector('#fixture-status');
 const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
 
@@ -59,9 +54,8 @@ function updateExamples(value) {
   const other = document.createElement('optgroup');
   other.label = 'その他のサンプル';
   for (const [index, fixture] of defaults.entries()) {
-    const label = fixture.turn ? `${fixture.title}（${fixtureLabel(fixture)}）` : fixture.title;
     const group = fixture.spec_example ? specification : other;
-    group.append(new Option(label, String(index)));
+    group.append(new Option(fixture.title, String(index)));
   }
   const options = [specification, other].filter(group => group.children.length > 0);
   for (const entry of savedProblems()) options.push(new Option(entry.title, entry.id));
@@ -70,65 +64,8 @@ function updateExamples(value) {
   example.value = value;
 }
 
-function stoneColor(value) {
-  return value === 'B' ? '黒' : '白';
-}
-
-function fixtureLabel(fixture) {
-  return `${stoneColor(fixture.turn)}先・対象 ${stoneColor(fixture.target_color)} ${fixture.target}`;
-}
-
-function koDetails(ko) {
-  const details = document.createElement('dl');
-  details.className = 'ko-details';
-  details.setAttribute('aria-label', 'コウの評価');
-  const labels = ['パスの長期平均', 'コウ材の長期平均', 'パスの一次補正', 'コウ材の一次補正'];
-  for (const [index, label] of labels.entries()) {
-    const pair = document.createElement('div');
-    const term = document.createElement('dt');
-    const description = document.createElement('dd');
-    term.textContent = label;
-    description.textContent = ko[index];
-    pair.append(term, description);
-    details.append(pair);
-  }
-  return details;
-}
-
-function renderResult(status, ko) {
+function renderResult(status) {
   result.textContent = resultLabels[status] ?? status ?? '';
-  koClassification.hidden = status !== 'Ko' || !ko;
-  koValues.replaceChildren(...(koClassification.hidden ? [] : [koDetails(ko)]));
-}
-
-function renderFixtureResults(fixtures) {
-  const appendText = (row, value) => { row.insertCell().textContent = value; };
-  fixtureRows.replaceChildren();
-  for (const [index, fixture] of fixtures.entries()) {
-    const row = fixtureRows.insertRow();
-    const name = document.createElement('button');
-    name.type = 'button';
-    name.className = 'fixture-link';
-    name.textContent = fixture.title;
-    name.addEventListener('click', async () => {
-      if (busy) return;
-      example.value = String(index);
-      await selectExample(example.value);
-      document.querySelector('#board-heading').scrollIntoView({ block: 'start' });
-    });
-    const meta = document.createElement('span');
-    meta.className = 'fixture-meta muted';
-    meta.textContent = fixtureLabel(fixture);
-    row.insertCell().append(name, meta);
-    const status = row.insertCell();
-    const evaluated = fixture.solution ?? fixture;
-    status.textContent = resultLabels[evaluated.result];
-    if (evaluated.result === 'Ko' && evaluated.ko) status.append(koDetails(evaluated.ko));
-    appendText(row, numberFormat.format(fixture.search_work.evaluations));
-  }
-  const limit = numberFormat.format(fixtures[0].search_work.limit);
-  fixtureStatus.textContent = `このビルドでの計測値。上限 ${limit} 手。「未確定」は上限到達です。`;
-  fixtureTable.hidden = false;
 }
 
 function updateControls() {
@@ -202,7 +139,7 @@ function render(preview) {
   boardSize.value = String(preview.size);
   toPlay.value = preview.turn;
   viewedMove = 0;
-  renderResult(preview.result, preview.ko);
+  renderResult(preview.result);
   renderSearchCount(preview.search_work, preview.result, preview.precomputed);
   renderBoard();
   renderTrace();
@@ -216,7 +153,7 @@ function renderSearchCount(work, status, precomputed) {
   const count = status === 'Unknown'
     ? `${number(work.evaluations)}回／上限 ${number(work.limit)}回`
     : `${number(work.evaluations)}回`;
-  searchCount.textContent = `${precomputed ? '例題の事前計算 ' : ''}探索回数 ${count}（裁定 ${number(work.rule_states)}回、無条件生の確認 ${number(work.attack_states)}回、終端証明の展開 ${number(work.board_states)}回）`;
+  searchCount.textContent = `${precomputed ? '例題の事前計算 ' : ''}探索 ${count}`;
 }
 
 function renderBoard() {
@@ -407,7 +344,7 @@ function selectExample(value) {
         render({ ...await response.json(), precomputed: true });
       } else {
         const preview = await requestPreview({ sgf: await response.text() });
-        render({ ...preview, result: builtIn.result, ko: builtIn.ko, search_work: builtIn.search_work });
+        render({ ...preview, result: builtIn.result, search_work: builtIn.search_work });
       }
       savedId = null;
       problemTitle.value = '';
@@ -494,12 +431,11 @@ download.addEventListener('click', () => run(async () => {
 boardSize.replaceChildren(...Array.from({ length: 19 }, (_, i) => new Option(`${i + 1} 路`, String(i + 1))));
 try {
   const response = await fetch('./examples/index.json');
-  if (!response.ok) throw new Error('探索結果を取得できませんでした');
+  if (!response.ok) throw new Error('例題を読み込めませんでした。');
   const fixtures = await response.json();
-  renderFixtureResults(fixtures);
   defaults = fixtures;
 } catch {
-  fixtureStatus.textContent = 'フィクスチャの探索結果を読み込めませんでした。';
+  // The fallback sample is bundled with the site.
 }
 updateExamples('0');
 selectExample('0');
