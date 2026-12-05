@@ -77,7 +77,7 @@ bash web/build-static-preview.sh target/release/tsumego_cli
 node web/bench-static-fixtures.mjs 5
 ```
 
-ビルドでは検証用に1,000万評価を使い、同じ例題の全合法初手の値と代表手順を CLI と Wasm で照合します。既存の [Sites プレビュー](https://golver-sgf-preview.fuzzywhale19.chatgpt.site/) の内容はデプロイした版に従います。
+ビルドでは検証用に1,000万評価を使い、同じ例題の全合法初手の値と代表手順を CLI と Wasm で照合します。公開版は [golver](https://golver.pages.dev/) で確認できます。
 
 ### サーバー版を Codespaces で使う
 
