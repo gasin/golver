@@ -69,7 +69,7 @@ h3 { font-size: 1rem; }
   align-items: center;
   gap: .55rem .85rem;
 }
-.library label, .editor-options label, .editor-save label, .sgf-import label { font-weight: 650; }
+.library label, .editor-options label, .editor-save label { font-weight: 650; }
 .library select { width: min(100%, 22rem); }
 #toggle-saved[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent); }
 .layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
@@ -106,7 +106,7 @@ button { cursor: pointer; font-weight: 650; }
 button:disabled { opacity: .55; cursor: default; }
 button:not(:disabled):hover { border-color: var(--accent, var(--brand)); background: var(--accent-wash, #e8f2ec); }
 button:focus-visible, input:focus-visible, select:focus-visible,
-textarea:focus-visible, summary:focus-visible, .board-scroll:focus-visible {
+textarea:focus-visible, .board-scroll:focus-visible {
   outline: 3px solid #146793;
   outline-offset: 2px;
 }
@@ -156,10 +156,8 @@ output[data-outcome="Ko"] { background: #fbefd8; color: #754819; }
 .tool-grid input { margin: 0; accent-color: var(--accent); }
 #edit-note { margin: .45rem 0 .75rem; }
 .editor-save, .sgf-import { margin-top: 1rem; padding-top: .95rem; border-top: 1px solid var(--panel-line); }
-.editor-save label, .sgf-import label { display: block; margin-bottom: .35rem; font-size: .9rem; }
-.sgf-import label { margin-top: .75rem; }
+.editor-save label { display: block; margin-bottom: .35rem; font-size: .9rem; }
 .sgf-import button { margin-top: .35rem; }
-summary { cursor: pointer; font-weight: 700; }
 
 .trace { margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--panel-line); }
 .trace-nav { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: .35rem; margin-top: .65rem; }

@@ -35,7 +35,6 @@ const editNote = document.querySelector('#edit-note');
 const turn = document.querySelector('#turn');
 const problemTitle = document.querySelector('#problem-title');
 const sgfInput = document.querySelector('#sgf');
-const sgfPanel = sgfInput.closest('details');
 const solve = document.querySelector('#solve');
 const load = document.querySelector('#load');
 const save = document.querySelector('#save');
@@ -134,7 +133,6 @@ function setMode(value) {
   reader.hidden = editing;
   library.hidden = editing;
   editor.hidden = boardTools.hidden = !editing;
-  if (editing) sgfPanel.open = true;
   toggleMode.textContent = editing ? '盤面を閲覧' : '盤面を編集';
   if (editing && viewedMove > 0) {
     viewedMove = 0;
