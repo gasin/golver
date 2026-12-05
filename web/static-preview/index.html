@@ -36,6 +36,10 @@
         <div id="board-tools" hidden>
           <fieldset class="tools">
             <legend>編集ツール</legend>
+            <div class="editor-options">
+              <label>盤サイズ <select id="board-size"></select></label>
+              <label>初手 <select id="to-play"><option value="B">黒</option><option value="W">白</option></select></label>
+            </div>
             <div class="tool-grid">
               <label><input type="radio" name="tool" value="B">黒石</label>
               <label><input type="radio" name="tool" value="W">白石</label>
@@ -85,14 +89,9 @@
 
       <section id="editor" class="panel side-panel" aria-labelledby="edit-heading" hidden>
         <div class="editor-heading">
-          <h2 id="edit-heading">盤面設定</h2>
+          <h2 id="edit-heading">問題登録と SGF</h2>
           <button type="button" id="new-problem">新規作成</button>
         </div>
-        <div class="editor-options">
-          <label>盤サイズ <select id="board-size"></select></label>
-          <label>初手 <select id="to-play"><option value="B">黒</option><option value="W">白</option></select></label>
-        </div>
-
         <div class="editor-save">
           <label for="problem-title">問題名</label>
           <input id="problem-title" type="text" maxlength="80" placeholder="例　アタリ">

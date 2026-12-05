@@ -134,7 +134,7 @@ output[data-outcome="Ko"] { background: #fbefd8; color: #754819; }
 #ko-summary { color: var(--ink-muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
 #search-count, #solve-note { margin-top: .65rem; }
 .editor-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
-.editor-options { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: .75rem; }
+.editor-options { display: flex; flex-wrap: wrap; gap: .75rem; margin-bottom: .65rem; }
 .editor-options label { display: grid; gap: .3rem; font-size: .9rem; }
 .tools { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .tools legend { padding: 0; margin-bottom: .4rem; font-size: .9rem; font-weight: 650; }
