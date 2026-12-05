@@ -1,6 +1,6 @@
 # ソルバの検証と計測
 
-現行仕様の比較は `cargo build --release --locked -p tsumego_cli` と `bash web/build-static-preview.sh target/release/tsumego_cli` で行う。以下の `sgf_search`、旧ルールの仕様文書、Lean フィクスチャ、CNN の基準値は互換エンジンの検証に用いる。
+現行仕様の比較は `cargo build --release --locked -p tsumego_cli` と `bash web/build-static-preview.sh target/release/tsumego_cli` で行う。現行ソルバと互換エンジンはそれぞれの入力と期待値で検証する。
 
 ## テスト
 
@@ -28,7 +28,27 @@ GitHub Actions は push とプルリクエストで通常テスト、Wasm との
 
 ## 性能を測る
 
-### ネイティブ
+### 現行仕様のCNN
+
+CNNは即座に有利な終端に届く手、以前の探索で有力だった手、対象を減らす手の後で、同じ優先度の盤上着手を並べ替える。候補手が既定の4手以上残ると推論する。候補手の合法性、局面評価、枝刈りの条件、同値の最善手順を選ぶ規則には従来の処理を使う。
+
+学習データは、同じ探索窓で枝刈りを確定できた手と、その前に試して枝刈りできなかった手のペア。入力は候補手を中心とした5×5の攻守の石・着手領域・対象・コウ禁・盤内のマスクと、手番・資源の有効状態。原典の問題群ごとに学習用・調整用・評価用を分ける。学習にはNumPyを使う。
+
+```sh
+cargo build --release --locked -p tsumego_cli
+python3 scripts/collect-spec-cnn.py "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR" \
+  --solver target/release/tsumego_cli
+OPENBLAS_NUM_THREADS=1 python3 scripts/train-spec-cnn.py "$CNN_DATA_DIR"
+target/release/tsumego_cli solve --sgf fixtures/benchmarks/6x6_life.sgf \
+  --model "$CNN_DATA_DIR/gotools-spec-order.cnn" --cnn-min-candidates 4 \
+  --show-trace --stats
+```
+
+収集結果と重みはGit管理外の所有者専用ディレクトリに保存する。性能比較は同じコマンドから `--model` と `--cnn-min-candidates` を外して行う。`--stats` は履歴を含む評価数、盤面終端判定の評価数、盤面グラフの展開数を出す。Wasmでも `solve_ranked_sgf` に重みを明示して比較できる。
+
+公開17題を1,000万評価上限で解くと、CLIの手順つき評価は1,452万から443万に減った。全題の値、初手ごとの値、表示手順は一致した。Wasmの100万評価上限では13題から15題に増えた。別に確保したGoTools 96題では、250万評価で84題から85題に増えた。盤面グラフの展開数は着手順によって変わらない。
+
+### 旧仕様のネイティブ計測
 
 既定は18局面。各局面の値のみと手順つきを計測する。`--include-benchmarks` は長生などの個別計測用5局面を加え、計23局面・46行になる。着手点を SGF 座標順に揃え、既定の上限は各100万評価。絞り込みには `--sgf`（複数指定可）や `--mode value`／`--mode trace` を使う。 [個別計測用の入力](../fixtures/benchmarks/README.md)
 
@@ -62,7 +82,7 @@ python3 scripts/compare-search.py --subset docs/benchmarks/cnn-baseline.tsv /tmp
 
 ピークメモリは、`cargo bench --locked -p tsumego_integration --bench sgf_search --no-run` が出力する実行ファイルを Linux の `/usr/bin/time -v` で直接起動し、`Maximum resident set size`（KiB）を読む。測る局面、CNN 設定、値・手順のモード、予算、実行回数を揃える。
 
-### GoTools のローカル計測
+### 旧仕様のGoTools計測
 
 配布条件を確認して公式の `ld40000.zip` を取得し、Git 管理外の専用ディレクトリに置く。以下は対象を5子以上の連に限定し、固定512局面の両手番を CNN ありで測る手順。変換は同じ入力・選定条件なら一度でよい。 [公式配布](https://lie.math.brocku.ca/GoTools/htdocs/download.html) · [利用条件](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs)
 

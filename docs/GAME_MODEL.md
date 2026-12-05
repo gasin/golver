@@ -1,6 +1,6 @@
 # 詰碁のゲームモデル
 
-この文書は `--legacy-rules` で使う互換エンジンを記述する。既定の明示着手範囲ソルバは [tsumego-spec](https://github.com/gasin/tsumego-spec) に従う。
+この文書は旧仕様の互換エンジンを記録する。既定の明示着手範囲ソルバは [tsumego-spec](https://github.com/gasin/tsumego-spec) に従う。
 
 局所盤面、合法な選択、再訪を含む手順、およびその値を定義する。ゲームの値は `Alive`、`Dead`、優劣付きの `Ko` の三種類。実装が予算内に要求された結果を確定できなかった場合の表示は `Unknown` とする。資源差分は守りに有利な方向を正とする。
 

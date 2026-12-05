@@ -1,6 +1,6 @@
 # ソルバの探索設計
 
-この文書は `--legacy-rules` で使う互換エンジンを記述する。既定の明示着手範囲ソルバは [tsumego-spec](https://github.com/gasin/tsumego-spec) に従う。
+この文書は旧仕様の互換エンジンを記録する。既定の明示着手範囲ソルバは [tsumego-spec](https://github.com/gasin/tsumego-spec) に従う。
 
 ## 現在の本線
 

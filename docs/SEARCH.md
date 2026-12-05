@@ -1,6 +1,6 @@
 # Rust の死活探索
 
-この文書は `--legacy-rules` で使う互換エンジンを記述する。既定の明示着手範囲ソルバは [tsumego-spec](https://github.com/gasin/tsumego-spec) に従う。
+この文書は旧仕様の互換エンジンを記録する。既定の明示着手範囲ソルバは [tsumego-spec](https://github.com/gasin/tsumego-spec) に従う。
 
 `LocalGame` が実盤面の合法手と終端を判定し、`game_model` が履歴付きの値と手順を求める。静的プレビューと、`XQ` 付き SGF を解く CLI・Axum 版が使う探索である。コウの値と永久待ちの裁定はゲームモデルで定義する。 [ゲームモデル](GAME_MODEL.md) · [探索の構成](SEARCH_DESIGN.md)
 

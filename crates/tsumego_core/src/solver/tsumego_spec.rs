@@ -2,7 +2,7 @@
 use super::spec_engine as engine;
 use crate::{Board, Color, Point, Stone};
 
-pub use engine::{Rat, Value, MAX_WORK};
+pub use engine::{MoveRanker, OrderExamples, Rat, Value, DEFAULT_CNN_MIN_CANDIDATES, MAX_WORK};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Resource {
@@ -150,16 +150,29 @@ impl Game {
     }
 
     pub fn solve(&self, work: u64, trace: bool) -> Result<Report, &'static str> {
+        self.solve_with_order(work, trace, None, DEFAULT_CNN_MIN_CANDIDATES, 0)
+            .map(|(report, _)| report)
+    }
+
+    /// CNN scores are used only for move ordering. Collects cutoff comparisons when requested.
+    pub fn solve_with_order(
+        &self,
+        work: u64,
+        trace: bool,
+        model: Option<&MoveRanker>,
+        minimum: usize,
+        sample_limit: usize,
+    ) -> Result<(Report, OrderExamples), &'static str> {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
         #[cfg(target_arch = "wasm32")]
-        return self.solve_inner(work, trace);
+        return self.solve_inner(work, trace, model, minimum, sample_limit);
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, || self.solve_inner(work, trace))
+                .spawn_scoped(scope, || self.solve_inner(work, trace, model, minimum, sample_limit))
                 .map_err(|_| "could not start spec solver")?
                 .join()
                 .map_err(|_| "spec solver panicked")?
@@ -201,8 +214,16 @@ impl Game {
         board
     }
 
-    fn solve_inner(&self, work: u64, trace: bool) -> Result<Report, &'static str> {
+    fn solve_inner(
+        &self,
+        work: u64,
+        trace: bool,
+        model: Option<&MoveRanker>,
+        minimum: usize,
+        sample_limit: usize,
+    ) -> Result<(Report, OrderExamples), &'static str> {
         let mut search = engine::Search::new(self.grid.clone(), work, true, true);
+        search.configure_order(model, minimum, sample_limit);
         let solution = match search.solve(self.root, trace) {
             Ok(output) => Some(Solution {
                 value: output.value,
@@ -239,12 +260,15 @@ impl Game {
             Err("work limit reached") => None,
             Err(error) => return Err(error),
         };
-        Ok(Report {
-            solution,
-            rule_states: search.rule_states,
-            attack_states: search.attack_states,
-            board_states: search.board_states,
-        })
+        Ok((
+            Report {
+                solution,
+                rule_states: search.rule_states,
+                attack_states: search.attack_states,
+                board_states: search.board_states,
+            },
+            search.take_order_examples(),
+        ))
     }
 }
 

@@ -22,4 +22,4 @@ bash web/build-static-preview.sh target/release/tsumego_cli
 
 仕様例題と6路盤の全合法初手の値、コウの四成分、最善手順を Rust と Wasm で照合する。現行ソルバは石・着手範囲・隣接点を保って空白を切り詰め、最大128交点を扱う。
 
-`XQ` のない問題は従来の互換解析を使う。旧ルールで `XQ` 付きの SGF を解くには `--legacy-rules` を指定する。CNN の学習済み順位はこの互換モードで利用できる。 [検証とベンチマーク](docs/VERIFICATION.md)
+`XQ` のある問題では `solve --model <重みファイル>` で、学習済み CNN により着手順を変更できる。`XQ` のない問題は従来の互換解析を使う。 [学習と計測](docs/VERIFICATION.md#現行仕様のcnn)

@@ -5,6 +5,10 @@ use std::{
     num::NonZeroU8,
 };
 
+mod cnn_order;
+use cnn_order::MoveOrder;
+pub use cnn_order::{MoveRanker, OrderExamples, DEFAULT_CNN_MIN_CANDIDATES};
+
 pub(super) type Bits = u128;
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -581,7 +585,7 @@ enum Bound {
     Lower(Value),
 }
 
-pub(super) struct Search {
+pub(super) struct Search<'a> {
     grid: Grid,
     remaining: u64,
     pub(super) rule_states: u64,
@@ -596,6 +600,7 @@ pub(super) struct Search {
     use_board_proofs: bool,
     pub(super) board_states: u64,
     board_graph: BoardGraph,
+    move_order: Option<MoveOrder<'a>>,
 }
 
 #[derive(Default)]
@@ -688,7 +693,7 @@ enum Inspection {
 
 pub const MAX_WORK: u64 = 1_000_000_000;
 
-impl Search {
+impl<'a> Search<'a> {
     pub(super) fn new(
         grid: Grid,
         remaining: u64,
@@ -708,7 +713,23 @@ impl Search {
             use_board_proofs,
             board_states: 0,
             board_graph: BoardGraph::default(),
+            move_order: None,
         }
+    }
+
+    pub(super) fn configure_order(
+        &mut self,
+        model: Option<&'a MoveRanker>,
+        minimum: usize,
+        samples: usize,
+    ) {
+        if model.is_some() || samples != 0 {
+            self.move_order = Some(MoveOrder::new(&self.grid, model, minimum, samples));
+        }
+    }
+
+    pub(super) fn take_order_examples(&mut self) -> OrderExamples {
+        self.move_order.take().map_or_else(OrderExamples::default, MoveOrder::into_examples)
     }
 
     fn charge(&mut self) -> Result<()> {
@@ -1118,11 +1139,20 @@ impl Search {
                     child.priority
                 }
             });
+            let rank_from = self.move_order.as_ref().filter(|order| order.ranks_moves())
+                .and_then(|_| children.iter().position(|child| {
+                    child.priority == 3 && Some(child.movement) != hint
+                }));
             let mut best_move = None;
-            for child in children {
+            for index in 0..children.len() {
+                // A terminal move, cached hint or capture may already cut off.
+                if rank_from == Some(index) {
+                    self.move_order.as_mut().unwrap().rank(p, &mut children[index..], self.grid.region);
+                }
+                let child = &children[index];
                 let m = child.movement;
                 let val =
-                    self.child_value(p.child(&child), child.irreversible, epoch, alpha, beta)?;
+                    self.child_value(p.child(child), child.irreversible, epoch, alpha, beta)?;
                 if best_move.is_none() || (maximize && val > best) || (!maximize && val < best) {
                     best_move = Some(m);
                 }
@@ -1138,6 +1168,9 @@ impl Search {
                         || (maximize && best == Value::Alive)
                         || (!maximize && best == Value::Dead))
                 {
+                    if let Some(order) = &mut self.move_order {
+                        order.record(p, &children[..=index], self.grid.region, hint);
+                    }
                     break;
                 }
             }

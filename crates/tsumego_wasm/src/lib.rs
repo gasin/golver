@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use tsumego_core::solver::tsumego_spec::{self, End, Resource, Value};
+use tsumego_core::solver::tsumego_spec::{self, End, MoveRanker, Resource, Value, DEFAULT_CNN_MIN_CANDIDATES};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_setup, setup_to_sgf};
 use wasm_bindgen::prelude::*;
@@ -129,7 +129,7 @@ fn compute_setup(input: &str, calculate: bool, work: u64) -> Result<String, Stri
         target,
         max_region_points: 361,
     };
-    evaluate_preview(&problem, &targets, points.as_deref(), calculate, work)
+    evaluate_preview(&problem, &targets, points.as_deref(), calculate, work, None)
 }
 
 fn board_cells(board: &Board) -> Vec<Option<Intersection>> {
@@ -215,8 +215,26 @@ pub fn preview_sgf(
     move_points: Option<String>,
     calculate: bool,
 ) -> Result<String, JsValue> {
-    compute_preview(sgf, move_points.as_deref(), calculate)
+    compute_preview(sgf, move_points.as_deref(), calculate, PREVIEW_MOVE_BUDGET, None)
         .map_err(|error| JsValue::from_str(&error))
+}
+
+/// Analyze an SGF with optional caller-supplied current-spec CNN weights.
+#[wasm_bindgen]
+pub fn solve_ranked_sgf(
+    sgf: &str,
+    model: Option<Vec<u8>>,
+    work: Option<u32>,
+) -> Result<String, JsValue> {
+    let ranker = model.as_deref().map(MoveRanker::from_bytes).transpose()
+        .map_err(JsValue::from_str)?;
+    compute_preview(
+        sgf,
+        None,
+        true,
+        work.map_or(PREVIEW_MOVE_BUDGET, u64::from),
+        ranker.as_ref(),
+    ).map_err(|error| JsValue::from_str(&error))
 }
 
 #[wasm_bindgen]
@@ -233,6 +251,8 @@ fn compute_preview(
     sgf: &str,
     move_points: Option<&str>,
     calculate: bool,
+    work: u64,
+    ranker: Option<&MoveRanker>,
 ) -> Result<String, String> {
     let tsumego_sgf::Setup {
         problem,
@@ -253,7 +273,8 @@ fn compute_preview(
         &targets,
         points.as_deref(),
         calculate,
-        PREVIEW_MOVE_BUDGET,
+        work,
+        ranker,
     )
 }
 
@@ -263,6 +284,7 @@ fn evaluate_preview(
     points: Option<&[Point]>,
     calculate: bool,
     work: u64,
+    ranker: Option<&MoveRanker>,
 ) -> Result<String, String> {
     if points.is_some_and(|points| points.iter().any(|&point| !problem.board.in_bounds(point))) {
         return Err("着手点が盤の外にあります".into());
@@ -284,7 +306,7 @@ fn evaluate_preview(
     if calculate {
         let points = points.ok_or("着手範囲を指定してください")?;
         let game = tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points)?;
-        let report = game.solve(work, true)?;
+        let (report, _) = game.solve_with_order(work, true, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
         preview.search_work = Some(SearchWork::new(&report, work));
         if let Some(solution) = report.solution {
             preview.result = Some(solution.value.status_name());

@@ -2,10 +2,10 @@
 
 use std::{fs, path::PathBuf};
 
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+
 use clap::Parser;
-use tsumego_core::solver::game_model::{Resources, SolveError};
-use tsumego_core::solver::local_game::{LocalGame, DEFAULT_MOVE_BUDGET};
-use tsumego_core::solver::move_ranker::{MoveRanker, DEFAULT_CNN_MIN_CANDIDATES};
 use tsumego_core::{
     analyze_target_life_cache_snapshot, analyze_target_life_candidates_after_forced_path,
     analyze_target_life_decision_after_forced_path, analyze_target_life_exhaustive_debug,
@@ -13,7 +13,7 @@ use tsumego_core::{
     analyze_target_life_with_config_trace, validate_v1,
     LifeSearchConfig, LifeStatus, TraceMove, TracePolicy,
 };
-use tsumego_core::solver::tsumego_spec;
+use tsumego_core::solver::tsumego_spec::{self, MoveRanker, DEFAULT_CNN_MIN_CANDIDATES};
 use tsumego_sgf::{load_setup, Setup};
 
 #[derive(Parser)]
@@ -44,16 +44,19 @@ enum Cmd {
     Solve {
         #[command(flatten)]
         args: SgfArgs,
-        /// Use the previous rules for an explicit XQ domain.
-        #[arg(long)]
-        legacy_rules: bool,
-        /// Use a local CNN model with --legacy-rules.
+        /// Use a locally trained CNN to order current-spec moves.
         #[arg(long, value_name = "FILE")]
         model: Option<PathBuf>,
         /// Minimum continuing candidates before calling the CNN.
         #[arg(long, requires = "model", default_value_t = DEFAULT_CNN_MIN_CANDIDATES,
               value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(2..))]
         cnn_min_candidates: usize,
+        /// Write up to 512 cutoff comparisons to a private training file.
+        #[arg(long, value_name = "FILE")]
+        collect_cnn: Option<PathBuf>,
+        /// Print the work counters for the current-spec solver to stderr.
+        #[arg(long)]
+        stats: bool,
         /// Maximum move evaluations for the XQ solver.
         #[arg(long)]
         move_budget: Option<usize>,
@@ -119,11 +122,7 @@ fn parse_trace_path(s: &str) -> Option<Vec<TraceMove>> {
     Some(out)
 }
 
-fn print_spec(game: tsumego_spec::Game, budget: u64, trace: bool) {
-    let report = game.solve(budget, trace).unwrap_or_else(|error| {
-        eprintln!("SolveError: {error}");
-        std::process::exit(1);
-    });
+fn print_spec(report: tsumego_spec::Report, trace: bool) {
     let Some(solution) = report.solution else {
         println!("Unknown");
         return;
@@ -177,9 +176,10 @@ fn main() {
         }
         Cmd::Solve {
             args,
-            legacy_rules,
             model,
             cnn_min_candidates,
+            collect_cnn,
+            stats,
             move_budget,
             full_board_moves,
             tt_omit_moves_left,
@@ -202,40 +202,12 @@ fn main() {
                 Ok(p) => p,
             };
             if let Some(points) = move_points {
-                if !legacy_rules {
-                    if model.is_some() || full_board_moves || tt_omit_moves_left || show_trace_candidates_at.is_some()
-                        || show_branch_after.is_some() || show_branch_debug || show_cache || show_all_debug {
-                        eprintln!("CNN and legacy debug flags for XQ require --legacy-rules");
-                        std::process::exit(1);
-                    }
-                    let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, &points)
-                        .unwrap_or_else(|error| {
-                            eprintln!("ValidationError: {error}");
-                            std::process::exit(1);
-                        });
-                    print_spec(game, move_budget.unwrap_or(10_000_000) as u64, show_trace);
-                    return;
-                }
-                if targets.len() != 1 {
-                    eprintln!("Legacy rules require exactly one target");
-                    std::process::exit(1);
-                }
-                if full_board_moves
-                    || tt_omit_moves_left
-                    || show_trace
-                    || show_trace_candidates_at.is_some()
-                    || show_branch_after.is_some()
-                    || show_branch_debug
-                    || show_cache
-                    || show_all_debug
+                if full_board_moves || tt_omit_moves_left || show_trace_candidates_at.is_some()
+                    || show_branch_after.is_some() || show_branch_debug || show_cache || show_all_debug
                 {
-                    eprintln!("Legacy solver flags are unavailable for SGF with an XQ move domain");
+                    eprintln!("Legacy debug flags are unavailable for SGF with an XQ move domain");
                     std::process::exit(1);
                 }
-                let mut game = LocalGame::new(&problem, &points).unwrap_or_else(|error| {
-                    eprintln!("ValidationError: {error}");
-                    std::process::exit(1);
-                });
                 let ranker = model.as_ref().map(|path| {
                     let bytes = fs::read(path).unwrap_or_else(|error| {
                         eprintln!("ModelError: {}: {error}", path.display());
@@ -246,23 +218,42 @@ fn main() {
                         std::process::exit(1);
                     })
                 });
-                if let Some(ranker) = &ranker {
-                    game = game
-                        .with_move_ranker(ranker)
-                        .with_cnn_min_candidates(cnn_min_candidates);
-                }
-                match game.solve(Resources::default(), move_budget.unwrap_or(DEFAULT_MOVE_BUDGET)) {
-                    Ok(value) => println!("{}", value.status_name()),
-                    Err(SolveError::BudgetExceeded) => println!("Unknown"),
-                    Err(error) => {
-                        eprintln!("SolveError: {error}");
+                let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, &points)
+                    .unwrap_or_else(|error| {
+                        eprintln!("ValidationError: {error}");
                         std::process::exit(1);
-                    }
+                    });
+                let (report, examples) = game.solve_with_order(
+                    move_budget.unwrap_or(10_000_000) as u64,
+                    show_trace,
+                    ranker.as_ref(),
+                    cnn_min_candidates,
+                    if collect_cnn.is_some() { 512 } else { 0 },
+                ).unwrap_or_else(|error| {
+                    eprintln!("SolveError: {error}");
+                    std::process::exit(1);
+                });
+                if let Some(path) = collect_cnn {
+                    let mut output = fs::OpenOptions::new();
+                    output.write(true).create_new(true);
+                    #[cfg(unix)]
+                    output.mode(0o600);
+                    output.open(&path)
+                        .and_then(|file| examples.write(std::io::BufWriter::new(file)))
+                        .unwrap_or_else(|error| {
+                            eprintln!("TrainingDataError: {}: {error}", path.display());
+                            std::process::exit(1);
+                        });
                 }
+                if stats {
+                    eprintln!("rule_states={} attack_states={} board_states={}",
+                        report.rule_states, report.attack_states, report.board_states);
+                }
+                print_spec(report, show_trace);
                 return;
             }
-            if model.is_some() || move_budget.is_some() {
-                eprintln!("--model and --move-budget require an XQ move domain");
+            if model.is_some() || move_budget.is_some() || collect_cnn.is_some() || stats {
+                eprintln!("--model, --move-budget, --collect-cnn and --stats require an XQ move domain");
                 std::process::exit(1);
             }
             if let Err(e) = validate_v1(problem.clone()) {
