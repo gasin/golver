@@ -69,6 +69,7 @@ for (const fixture of fixtures) {
     result, ko, search_work, solution: { url: `./examples/${file}`, result, ko },
   };
   if (fixture.spec_example) entry.spec_example = fixture.spec_example;
+  if (fixture.sample) entry.sample = true;
   index.push(entry);
 }
 for (const file of existing) {

@@ -1,7 +1,7 @@
 import { editorSetup } from './setup.js';
 
 let defaults = [
-  { title: '一手で取る', url: './examples/cap-001.sgf' },
+  { title: 'セキ', url: './examples/seki-001.sgf', spec_example: 'seki' },
 ];
 const storageKey = 'golver.saved-sgf.v1';
 const example = document.querySelector('#example');
@@ -436,7 +436,8 @@ try {
   const response = await fetch('./examples/index.json');
   if (!response.ok) throw new Error('例題を読み込めませんでした。');
   const fixtures = await response.json();
-  defaults = fixtures;
+  const samples = fixtures.filter(fixture => fixture.spec_example || fixture.sample);
+  if (samples.length) defaults = samples;
 } catch {
   // The fallback sample is bundled with the site.
 }
