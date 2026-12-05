@@ -66,6 +66,7 @@ for (const fixture of fixtures) {
   const [x, y] = [...target].map(c => c.charCodeAt(0) - 97);
   const entry = { title, url, turn: canonical.turn, target, target_color: canonical.board[y * canonical.size + x].color,
     result, ko, search_work: { ...search_work, limit: 1_000_000 } };
+  if (fixture.spec_example) entry.spec_example = fixture.spec_example;
   if (result === 'Unknown') {
     const file = `${id}.solution.json`;
     entry.solution = { url: `./examples/${file}`, result: verified.result, ko: verified.ko };

@@ -54,9 +54,16 @@ function savedProblems() {
 }
 
 function updateExamples(value) {
-  const options = defaults.map((fixture, index) => new Option(
-    fixture.turn ? `${fixture.title}（${fixtureLabel(fixture)}）` : fixture.title, String(index),
-  ));
+  const specification = document.createElement('optgroup');
+  specification.label = '仕様書の例題';
+  const other = document.createElement('optgroup');
+  other.label = 'その他のサンプル';
+  for (const [index, fixture] of defaults.entries()) {
+    const label = fixture.turn ? `${fixture.title}（${fixtureLabel(fixture)}）` : fixture.title;
+    const group = fixture.spec_example ? specification : other;
+    group.append(new Option(label, String(index)));
+  }
+  const options = [specification, other].filter(group => group.children.length > 0);
   for (const entry of savedProblems()) options.push(new Option(entry.title, entry.id));
   options.push(new Option('編集中の盤面', 'draft'), new Option('貼り付けた SGF', 'paste'));
   example.replaceChildren(...options);
