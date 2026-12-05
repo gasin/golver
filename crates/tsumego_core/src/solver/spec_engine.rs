@@ -6,11 +6,21 @@ use std::{
 };
 
 mod cnn_order;
+mod finish;
 use cnn_order::MoveOrder;
+use finish::FinishSearch;
 pub use cnn_order::{MoveRanker, OrderExamples, DEFAULT_CNN_MIN_CANDIDATES};
 
 pub(super) type Bits = u128;
 type Result<T> = std::result::Result<T, &'static str>;
+
+fn optional_work<T>(result: Result<T>) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err("work limit reached") => Ok(None),
+        Err(error) => Err(error),
+    }
+}
 
 pub(super) fn points(mut mask: Bits) -> impl Iterator<Item = usize> {
     std::iter::from_fn(move || {
@@ -1185,22 +1195,31 @@ impl<'a> Search<'a> {
         result
     }
 
-    fn principal_line(
-        &mut self,
-        mut p: Position,
-        target: Value,
-        mut epoch: Epoch,
-        line: &mut Line,
-    ) -> Result<()> {
+    fn principal_line(&mut self, mut p: Position, target: Value) -> Result<Line> {
+        let winner = match target {
+            Value::Alive => Some(Side::Defense),
+            Value::Dead => Some(Side::Attack),
+            Value::Ko(_) => None,
+        };
+        let mut finish = if let Some(winner) = winner {
+            let mut search = FinishSearch::new(winner);
+            let distance = search.distance(self, p)?;
+            Some((search, distance))
+        } else {
+            None
+        };
+        let mut epoch = Epoch::default();
+        let mut steps = Vec::new();
+        let mut deactivations = Vec::new();
         loop {
             match self.inspect(p, &epoch)? {
                 Inspection::Finish(end) => {
                     assert_eq!(end.value(), target);
-                    line.end = end;
-                    return Ok(());
+                    debug_assert!(finish.as_ref().is_none_or(|(_, distance)| *distance == 0));
+                    return Ok(Line { steps, deactivations, end });
                 }
                 Inspection::Retire(next) => {
-                    line.deactivations.push((p.history.ply, p.resources.pass));
+                    deactivations.push((p.history.ply, p.resources.pass));
                     p = next;
                     epoch = Epoch::default();
                 }
@@ -1209,18 +1228,22 @@ impl<'a> Search<'a> {
                     let mut chosen = None;
                     for successor in self.children(p) {
                         let child = p.child(&successor);
-                        if self.child_value(
-                            child,
-                            successor.irreversible,
-                            &mut epoch,
-                            None,
-                            None,
-                        )? == target
-                        {
+                        let matches = match &mut finish {
+                            Some((search, distance)) => {
+                                search.follows(self, p, &successor, &mut epoch, *distance)?
+                            }
+                            None => self.child_value(
+                                child, successor.irreversible, &mut epoch, None, None,
+                            )? == target,
+                        };
+                        if matches {
                             if successor.irreversible {
                                 epoch = Epoch::default();
                             }
-                            line.steps.push(Step::new(p, successor.movement, child));
+                            steps.push(Step::new(p, successor.movement, child));
+                            if let Some((_, distance)) = &mut finish {
+                                *distance -= 1;
+                            }
                             chosen = Some(child);
                             break;
                         }
@@ -1229,6 +1252,23 @@ impl<'a> Search<'a> {
                 }
             }
         }
+    }
+
+    fn initial_values(&mut self, p: Position, value: Value) -> Result<Vec<(Move, Value)>> {
+        let mut epoch = Epoch::default();
+        epoch.push(p, self.proof(p));
+        // If the side to move has the worst possible result, every legal move
+        // has that same result.
+        let forced = matches!((p.config.turn, value),
+            (Side::Attack, Value::Alive) | (Side::Defense, Value::Dead));
+        self.children(p).into_iter().map(|successor| {
+            let value = if forced {
+                value
+            } else {
+                self.child_value(p.child(&successor), successor.irreversible, &mut epoch, None, None)?
+            };
+            Ok((successor.movement, value))
+        }).collect()
     }
 
     pub(super) fn solve(&mut self, root: Config, trace: bool) -> Result<Output> {
@@ -1259,45 +1299,13 @@ impl<'a> Search<'a> {
             self.prepare_board_proofs(root)?;
             p.node = Some(0);
         }
-        if !trace {
-            return Ok(Output {
-                value: self.value(p, &mut epoch, None, None)?,
-                initial: Vec::new(),
-                line: None,
-            });
+        let value = self.value(p, &mut epoch, None, None)?;
+        let mut output = Output { value, initial: Vec::new(), line: None };
+        if trace {
+            output.line = optional_work(self.principal_line(p, value))?;
+            output.initial = optional_work(self.initial_values(p, value))?.unwrap_or_default();
         }
-        epoch.push(p, self.proof(p));
-        let mut initial = Vec::new();
-        let mut best = None;
-        for successor in self.children(p) {
-            let child = p.child(&successor);
-            let value = self.child_value(child, successor.irreversible, &mut epoch, None, None)?;
-            initial.push((successor.movement, value));
-            if best
-                .as_ref()
-                .is_none_or(|&(current, _, _, _)| match root.turn {
-                    Side::Attack => value < current,
-                    Side::Defense => value > current,
-                })
-            {
-                best = Some((value, successor.movement, child, successor.irreversible));
-            }
-        }
-        let (value, first, child, irreversible) = best.expect("pass is always legal");
-        if irreversible {
-            epoch = Epoch::default();
-        }
-        let mut line = Line {
-            steps: vec![Step::new(p, first, child)],
-            deactivations: Vec::new(),
-            end: Ending::Board(value),
-        };
-        self.principal_line(child, value, epoch, &mut line)?;
-        Ok(Output {
-            value,
-            initial,
-            line: Some(line),
-        })
+        Ok(output)
     }
 }
 

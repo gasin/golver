@@ -143,6 +143,8 @@ fn print_spec(report: tsumego_spec::Report, trace: bool) {
             println!("deactivations={:?}", line.deactivations);
         }
         println!("end={:?}", line.end);
+    } else {
+        println!("pv=Unknown");
     }
 }
 

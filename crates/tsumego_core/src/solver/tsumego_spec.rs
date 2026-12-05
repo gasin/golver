@@ -35,13 +35,14 @@ pub struct Line {
 
 pub struct Solution {
     pub value: Value,
-    /// Exact values of all legal initial moves, requested along with the trace.
+    /// Exact values of all legal initial moves, if determined within the trace budget.
     pub initial: Vec<(Option<Point>, Value)>,
+    /// Present when requested and the full line was determined within budget.
     pub line: Option<Line>,
 }
 
 pub struct Report {
-    /// None indicates budget exhaustion.
+    /// None indicates budget exhaustion before determining the value.
     pub solution: Option<Solution>,
     pub rule_states: u64,
     pub attack_states: u64,
@@ -275,6 +276,25 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trace_budget_can_expire_after_the_value_is_known() {
+        let mut board = Board::new(3);
+        let target = Point::new(0, 0);
+        board.set(target, Some(Stone { color: Color::White, fixed: false }));
+        board.set(Point::new(1, 0), Some(Stone { color: Color::Black, fixed: false }));
+        let game = Game::new(&board, Color::Black, &[target], &[Point::new(0, 1)]).unwrap();
+        let value_only = game.solve(1_000, false).unwrap();
+        let work = value_only.rule_states + value_only.attack_states + value_only.board_states;
+
+        let report = game.solve(work, true).unwrap();
+        let solution = report.solution.expect("the value fits in the same budget");
+        assert_eq!(solution.value, Value::Dead);
+        assert!(solution.line.is_none());
+
+        let report = game.solve(1_000, true).unwrap();
+        assert_eq!(report.solution.unwrap().line.unwrap().steps.len(), 1);
+    }
 
     #[test]
     fn trims_a_corner_without_changing_its_capture_or_coordinates() {

@@ -23,6 +23,7 @@ const koSummary = document.querySelector('#ko-summary');
 const searchCount = document.querySelector('#search-count');
 const notice = document.querySelector('#notice');
 const tracePanel = document.querySelector('#trace');
+const traceUnresolved = document.querySelector('#trace-unresolved');
 const traceReason = document.querySelector('#trace-reason');
 const tracePosition = document.querySelector('#trace-position');
 const traceMoves = document.querySelector('#trace-moves');
@@ -262,6 +263,8 @@ function moveLabel(step) {
 function renderTrace() {
   const trace = current.trace;
   tracePanel.hidden = !trace;
+  traceUnresolved.hidden = Boolean(trace) || !current.search_work ||
+    !current.result || current.result === 'Unknown';
   if (!trace) return;
   traceReason.textContent = trace.reason === 'board'
     ? (current.result === 'Dead' ? 'すべての対象を捕獲して確定' : '残存対象の無条件生が確定')
@@ -312,6 +315,7 @@ function clearTrace() {
     }
   }
   tracePanel.hidden = true;
+  traceUnresolved.hidden = true;
   renderResult();
   renderSearchCount();
 }
