@@ -58,6 +58,10 @@ impl Board {
 pub(super) struct Grid {
     edges: Vec<Bits>,
     region: Bits,
+    width: usize,
+    on_board: Bits,
+    has_west: Bits,
+    has_east: Bits,
 }
 
 impl Grid {
@@ -70,12 +74,16 @@ impl Grid {
             return Err("region is outside grid");
         }
         let mut edges = vec![0; size];
+        let mut has_west = 0;
+        let mut has_east = 0;
         for (i, neighbors) in edges.iter_mut().enumerate() {
             if i % width > 0 {
                 *neighbors |= 1 << (i - 1);
+                has_west |= 1 << i;
             }
             if i % width + 1 < width {
                 *neighbors |= 1 << (i + 1);
+                has_east |= 1 << i;
             }
             if i >= width {
                 *neighbors |= 1 << (i - width);
@@ -84,11 +92,22 @@ impl Grid {
                 *neighbors |= 1 << (i + width);
             }
         }
-        Ok(Self { edges, region })
+        let on_board = Bits::MAX >> (Bits::BITS as usize - size);
+        Ok(Self {
+            edges,
+            region,
+            width,
+            on_board,
+            has_west,
+            has_east,
+        })
     }
 
     fn adjacent(&self, block: Bits) -> Bits {
-        points(block).fold(0, |set, p| set | self.edges[p])
+        ((block & self.has_west) >> 1)
+            | ((block & self.has_east) << 1)
+            | (block >> self.width)
+            | ((block << self.width) & self.on_board)
     }
 
     fn block(&self, p: usize, side: Bits) -> Bits {
@@ -125,6 +144,47 @@ impl Grid {
         }
         let liberties = self.adjacent(self.block(p, b.0[own])) & !b.occupied();
         (liberties != 0).then_some((b, liberties))
+    }
+
+    // Test whether a defending chain can be captured before any other chain
+    // needs to be removed. Consider the attacking blocks after filling its
+    // liberties. Any block with no other liberty needs the final capture to
+    // stay on the board, so at most one such block can be filled.
+    fn can_fill_liberties(&self, board: Board, liberties: Bits) -> bool {
+        if liberties.is_power_of_two() {
+            return true;
+        }
+        let attack_after = board.stones(Side::Attack) | liberties;
+        let empty_after = !board.occupied() & !liberties;
+        let mut rest = liberties;
+        let mut sealed = false;
+        while let Some(q) = points(rest).next() {
+            let block = self.block(q, attack_after);
+            rest &= !block;
+            if self.adjacent(block) & empty_after == 0 {
+                if sealed {
+                    return false;
+                }
+                sealed = true;
+            }
+        }
+        true
+    }
+
+    // Apply the result of the certified filling sequence. Defending chains
+    // never gain stones, so they are removed whole and never split or merge.
+    fn fill_liberties(&self, mut board: Board, liberties: Bits) -> Board {
+        board.0[Side::Attack as usize] |= liberties;
+        let empty_after = !board.occupied();
+        let mut affected = self.adjacent(liberties) & board.stones(Side::Defense);
+        while let Some(q) = points(affected).next() {
+            let block = self.block(q, board.stones(Side::Defense));
+            affected &= !block;
+            if self.adjacent(block) & empty_after == 0 {
+                board.0[Side::Defense as usize] &= !block;
+            }
+        }
+        board
     }
 
     pub(super) fn validate(&self, b: Board, targets: Bits) -> Result<()> {
@@ -264,7 +324,7 @@ pub(super) enum Move {
 pub(super) struct Config {
     pub(super) board: Board,
     pub(super) turn: Side,
-    pub(super) ban: Bits,
+    pub(super) ban: Option<u8>,
     pub(super) goals: Bits,
 }
 
@@ -290,7 +350,24 @@ struct History {
     ply: usize,
 }
 
+#[derive(Clone, Copy)]
+struct Visit {
+    pass: Moments,
+    ko: Moments,
+    pass_count: u64,
+    ply: usize,
+}
+
 impl History {
+    fn checkpoint(self) -> Visit {
+        Visit {
+            pass: self.pass,
+            ko: self.ko,
+            pass_count: self.pass_count,
+            ply: self.ply,
+        }
+    }
+
     fn step(mut self, state: Config, m: Move, fuel: Resources) -> Self {
         self.ply += 1;
         match m {
@@ -300,7 +377,7 @@ impl History {
                     self.pass = self.pass.append(state.turn.sign());
                 }
             }
-            Move::Play(p) if state.ban & (1 << p) != 0 => {
+            Move::Play(p) if state.ban == Some(p as u8) => {
                 assert!(fuel.ko);
                 self.ko = self.ko.append(-state.turn.sign());
             }
@@ -344,7 +421,7 @@ impl History {
         Value::Ko([pm, km, pb, kb])
     }
 
-    fn value(self, before: Self) -> Value {
+    fn value(self, before: Visit) -> Value {
         let [pm, pb] = self
             .frozen_pass
             .unwrap_or_else(|| self.pass.close(before.pass));
@@ -356,7 +433,7 @@ impl History {
 #[derive(Clone, Copy)]
 struct BoardProof {
     winner: Side,
-    distance: usize,
+    distance: u32,
 }
 
 impl BoardProof {
@@ -368,8 +445,7 @@ impl BoardProof {
 struct BoardNode {
     config: Config,
     terminal: Option<Side>,
-    parents: Vec<(usize, bool)>,
-    legal_count: [usize; 2],
+    legal_count: [u8; 2],
     first_edge: usize,
 }
 
@@ -378,16 +454,55 @@ impl BoardNode {
         Self {
             config,
             terminal: None,
-            parents: Vec::new(),
             legal_count: [0; 2],
             first_edge: 0,
         }
     }
 }
 
+struct Parents {
+    offsets: Vec<usize>,
+    links: Vec<u32>,
+}
+
+impl Parents {
+    fn new(nodes: &[BoardNode], edges: &[BoardEdge]) -> Self {
+        let mut offsets = vec![0; nodes.len() + 1];
+        for edge in edges {
+            offsets[edge.child as usize] += 1;
+        }
+        let mut end = 0;
+        for offset in &mut offsets {
+            end += *offset;
+            *offset = end;
+        }
+        let mut links = vec![0; edges.len()];
+        for (id, node) in nodes.iter().enumerate() {
+            let end = nodes
+                .get(id + 1)
+                .map_or(edges.len(), |node| node.first_edge);
+            for edge in &edges[node.first_edge..end] {
+                let offset = &mut offsets[edge.child as usize];
+                *offset -= 1;
+                let paid = edge.point.is_some_and(|q| node.config.ban == Some(q));
+                // A completed graph has at most MAX_WORK nodes. The low bit
+                // records whether the parent move required a ko resource.
+                links[*offset] = (id as u32) << 1 | u32::from(paid);
+            }
+        }
+        Self { offsets, links }
+    }
+
+    fn of(&self, node: usize) -> impl Iterator<Item = (usize, bool)> + '_ {
+        self.links[self.offsets[node]..self.offsets[node + 1]]
+            .iter()
+            .map(|link| ((link >> 1) as usize, link & 1 != 0))
+    }
+}
+
 /// Find configurations from which a player can force a board terminal in
 /// finitely many moves. The two graphs differ in whether ko recaptures are legal.
-fn board_proofs(nodes: &[BoardNode], ko: bool) -> Vec<Option<BoardProof>> {
+fn board_proofs(nodes: &[BoardNode], parents: &Parents, ko: bool) -> Vec<Option<BoardProof>> {
     let mut result = vec![None; nodes.len()];
     let mut remaining: Vec<_> = nodes
         .iter()
@@ -405,7 +520,7 @@ fn board_proofs(nodes: &[BoardNode], ko: bool) -> Vec<Option<BoardProof>> {
     }
     while let Some(i) = queue.pop_front() {
         let proof = result[i].expect("queued nodes have a proof");
-        for &(parent, paid_ko) in &nodes[i].parents {
+        for (parent, paid_ko) in parents.of(i) {
             if result[parent].is_some() || (paid_ko && !ko) {
                 continue;
             }
@@ -472,7 +587,6 @@ pub(super) struct Search {
     pub(super) rule_states: u64,
     pub(super) attack_states: u64,
     /* Only history-independent facts are cached. */
-    can_capture: HashMap<(Board, usize), bool>,
     end: HashMap<(Board, Bits), Option<Side>>,
     alpha_beta: bool,
     move_hints: HashMap<(Config, Resources), Move>,
@@ -486,28 +600,28 @@ pub(super) struct Search {
 
 #[derive(Default)]
 struct Epoch {
-    seen: HashMap<Config, History>,
-    graph_seen: HashMap<u32, History>,
+    seen: HashMap<Config, Visit>,
+    graph_seen: HashMap<u32, Visit>,
     // One epoch has a fixed ko phase. Track the least ancestor rank for each outcome.
-    min_rank: [Option<usize>; 2],
+    min_rank: [Option<u32>; 2],
 }
 
 impl Epoch {
-    fn push(&mut self, p: Position, proof: Option<BoardProof>) -> [Option<usize>; 2] {
+    fn push(&mut self, p: Position, proof: Option<BoardProof>) -> [Option<u32>; 2] {
         let previous = self.min_rank;
         if let Some(proof) = proof {
             let min_rank = &mut self.min_rank[proof.outcome_index()];
             *min_rank = Some(min_rank.map_or(proof.distance, |rank| rank.min(proof.distance)));
         }
         if let Some(id) = p.node {
-            self.graph_seen.insert(id, p.history);
+            self.graph_seen.insert(id, p.history.checkpoint());
         } else {
-            self.seen.insert(p.config, p.history);
+            self.seen.insert(p.config, p.history.checkpoint());
         }
         previous
     }
 
-    fn pop(&mut self, p: Position, previous_min_rank: [Option<usize>; 2]) {
+    fn pop(&mut self, p: Position, previous_min_rank: [Option<u32>; 2]) {
         if let Some(id) = p.node {
             self.graph_seen.remove(&id);
         } else {
@@ -516,7 +630,7 @@ impl Epoch {
         self.min_rank = previous_min_rank;
     }
 
-    fn earlier(&self, p: Position) -> Option<&History> {
+    fn earlier(&self, p: Position) -> Option<&Visit> {
         match p.node {
             Some(id) => self.graph_seen.get(&id),
             None => self.seen.get(&p.config),
@@ -586,7 +700,6 @@ impl Search {
             remaining,
             rule_states: 0,
             attack_states: 0,
-            can_capture: HashMap::new(),
             end: HashMap::new(),
             alpha_beta,
             move_hints: HashMap::new(),
@@ -603,40 +716,46 @@ impl Search {
         Ok(())
     }
 
-    // Exact UL test: evaluate the attack-only DAG, where every move adds
-    // an attack stone. An outside liberty gives a proved early exit.
-    fn capturable(&mut self, b: Board, goal: usize) -> Result<bool> {
-        let key = (b, goal);
-        if let Some(&answer) = self.can_capture.get(&key) {
-            return Ok(answer);
-        }
-        self.charge()?;
-        self.attack_states += 1;
-        let block = self.grid.block(goal, b.stones(Side::Defense));
-        let liberties = self.grid.adjacent(block) & !b.occupied();
-        // With two singleton liberties wholly surrounded by this block, neither
-        // is a legal attack-only placement while the other remains empty.
-        let sealed = points(liberties)
-            .filter(|&q| self.grid.edges[q] & !block == 0)
-            .take(2)
-            .count();
-        let mut found = false;
-        if liberties & !self.grid.region == 0 && sealed < 2 {
-            // Earlier adjacent trials often supply a short witness.
-            let empty = self.grid.region & !b.occupied();
-            for q in points(liberties).chain(points(empty & !liberties)) {
-                if let Some(next) = self.grid.place(b, Side::Attack, q) {
-                    if next.stones(Side::Defense) & (1 << goal) == 0
-                        || self.capturable(next, goal)?
-                    {
-                        found = true;
-                        break;
-                    }
+    fn capturable(&mut self, mut board: Board, goal: usize) -> Result<bool> {
+        loop {
+            self.charge()?;
+            self.attack_states += 1;
+            let target = self.grid.block(goal, board.stones(Side::Defense));
+            let liberties = self.grid.adjacent(target) & !board.occupied();
+            if liberties & !self.grid.region != 0 {
+                return Ok(false);
+            }
+            if self.grid.can_fill_liberties(board, liberties) {
+                return Ok(true);
+            }
+
+            // In any successful attack there has to be a first chain that can
+            // be captured by filling its liberties. Extra plays before the
+            // first capture cannot give a sealed block a new liberty.
+            let mut other = board.stones(Side::Defense) & !target;
+            let next_capture = loop {
+                let Some(point) = points(other).next() else {
+                    return Ok(false);
+                };
+                let block = self.grid.block(point, other);
+                other &= !block;
+                let liberties = self.grid.adjacent(block) & !board.occupied();
+                if liberties & !self.grid.region == 0
+                    && self.grid.can_fill_liberties(board, liberties)
+                {
+                    break liberties;
                 }
+            };
+            // Taking any eligible chain preserves the other eligible captures.
+            // Each added stone has a liberty in that removed chain, outside
+            // the liberties of every remaining defending chain. A block it
+            // joins therefore cannot become sealed. Filling the liberties of
+            // another chain never occupies those freed intersections.
+            board = self.grid.fill_liberties(board, next_capture);
+            if board.stones(Side::Defense) & (1 << goal) == 0 {
+                return Ok(true);
             }
         }
-        self.can_capture.insert(key, found);
-        Ok(found)
     }
 
     fn board_end(&mut self, c: Config) -> Result<Option<Side>> {
@@ -728,7 +847,7 @@ impl Search {
                 let m = edge
                     .point
                     .map_or(Move::Pass, |p| Move::Play(usize::from(p)));
-                if !ko_enabled && matches!(m, Move::Play(q) if c.ban & (1 << q) != 0) {
+                if !ko_enabled && matches!(m, Move::Play(q) if c.ban == Some(q as u8)) {
                     return None;
                 }
                 let child = &self.board_graph.nodes[edge.child as usize];
@@ -757,14 +876,14 @@ impl Search {
         let turn = c.turn.other();
         let mut moves = Vec::new();
         for q in points(self.grid.region & !c.board.occupied()) {
-            if !ko_enabled && c.ban & (1 << q) != 0 {
+            if !ko_enabled && c.ban == Some(q as u8) {
                 continue;
             }
             let Some((board, liberties)) = self.grid.place_with_liberties(c.board, c.turn, q)
             else {
                 continue;
             };
-            let mut ban = 0;
+            let mut ban = None;
             // A restoring placement must occupy a captured stone's point.
             // If multiple opposing stones were captured, one play cannot
             // restore them all.
@@ -772,7 +891,7 @@ impl Search {
             if captured.is_power_of_two() {
                 let r = captured.trailing_zeros() as usize;
                 if self.grid.place(board, turn, r) == Some(c.board) {
-                    ban = captured;
+                    ban = Some(r as u8);
                 }
             }
             let goals = c.goals & board.stones(Side::Defense);
@@ -787,7 +906,15 @@ impl Search {
                 liberties & !self.grid.region != 0 || goals != c.goals,
             ));
         }
-        moves.push((Move::Pass, Config { turn, ban: 0, ..c }, false));
+        moves.push((
+            Move::Pass,
+            Config {
+                turn,
+                ban: None,
+                ..c
+            },
+            false,
+        ));
         moves
     }
 
@@ -804,7 +931,7 @@ impl Search {
             nodes[next].terminal = self.board_end(config)?;
             if nodes[next].terminal.is_none() {
                 for (m, child, irreversible) in self.generate_children(config, true) {
-                    let paid = matches!(m, Move::Play(q) if config.ban & (1 << q) != 0);
+                    let paid = matches!(m, Move::Play(q) if config.ban == Some(q as u8));
                     let id = *index.entry(child).or_insert_with(|| {
                         nodes.push(BoardNode::new(child));
                         nodes.len() - 1
@@ -818,16 +945,19 @@ impl Search {
                         point,
                         irreversible,
                     });
-                    nodes[id].parents.push((next, paid));
                     nodes[next].legal_count[1] += 1;
-                    nodes[next].legal_count[0] += usize::from(!paid);
+                    nodes[next].legal_count[0] += u8::from(!paid);
                 }
             }
             next += 1;
         }
         drop(index);
-        let without_ko = board_proofs(&nodes, false);
-        let with_ko = board_proofs(&nodes, true);
+        // Indexed search reads these terminal facts from the prepared nodes.
+        self.end = HashMap::new();
+        let parents = Parents::new(&nodes, &edges);
+        let without_ko = board_proofs(&nodes, &parents, false);
+        let with_ko = board_proofs(&nodes, &parents, true);
+        drop(parents);
         let nodes: Vec<_> = nodes
             .into_iter()
             .zip(without_ko.into_iter().zip(with_ko))
@@ -962,6 +1092,16 @@ impl Search {
             Inspection::Choose => {}
         }
         let proof = self.proof(p);
+        // When both resources are off, every repetition is Alive. Outside
+        // the Dead attractor, the defender can keep the play outside it until
+        // either board life or repetition. A Dead proof still checks history.
+        if p.node.is_some()
+            && !p.resources.pass
+            && !p.resources.ko
+            && proof.is_none_or(|p| p.winner == Side::Defense)
+        {
+            return Ok(Value::Alive);
+        }
         if let Some(proof) = proof.filter(|&proof| epoch.accepts(proof)) {
             return Ok(board_result(proof.winner));
         }
@@ -1149,7 +1289,7 @@ pub(super) struct Step {
 
 impl Step {
     fn new(p: Position, movement: Move, child: Position) -> Self {
-        let paid_ko = matches!(movement, Move::Play(q) if p.config.ban & (1 << q) != 0);
+        let paid_ko = matches!(movement, Move::Play(q) if p.config.ban == Some(q as u8));
         Self {
             movement,
             paid_ko,
@@ -1162,6 +1302,39 @@ impl Step {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shifted_neighbors_match_point_adjacency_on_rectangles() {
+        for width in 1..=26 {
+            for height in 1..=26 {
+                if width * height > 128 {
+                    continue;
+                }
+                let grid = Grid::new(width, height, 0).unwrap();
+                for (index, &neighbors) in grid.edges.iter().enumerate() {
+                    assert_eq!(
+                        grid.adjacent(1 << index),
+                        neighbors,
+                        "{width}x{height} at {index}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn can_capture_a_chain_after_removing_another_chain_first() {
+        let grid = Grid::new(4, 4, 0xffff).unwrap();
+        let board = Board([27136, 1460]);
+        let target = 2;
+        grid.validate(board, 1 << target).unwrap();
+        let chain = grid.block(target, board.stones(Side::Defense));
+        let liberties = grid.adjacent(chain) & !board.occupied();
+        assert!(!grid.can_fill_liberties(board, liberties));
+        let mut search = Search::new(grid, 100, true, true);
+        assert!(search.capturable(board, target).unwrap());
+        assert!(search.attack_states > 1);
+    }
 
     #[test]
     fn a_finite_prefix_and_frozen_pass_round_trip_a_ko_bound() {
@@ -1199,7 +1372,7 @@ mod tests {
         let config = Config {
             board: Board([0b001, 0b010]),
             turn: Side::Attack,
-            ban: 0,
+            ban: None,
             goals: 0b010,
         };
         let prior = Config {
@@ -1257,5 +1430,103 @@ mod tests {
         let mut after_retirement = Epoch::default();
         after_retirement.push(prior_off, search.proof(prior_off));
         assert!(after_retirement.accepts(proof));
+    }
+}
+
+#[cfg(test)]
+mod captures_against_oracle {
+    use super::*;
+
+    fn literal(grid: &Grid, board: Board, goal: usize, memo: &mut HashMap<Board, bool>) -> bool {
+        if board.stones(Side::Defense) & (1 << goal) == 0 {
+            return true;
+        }
+        if let Some(&answer) = memo.get(&board) {
+            return answer;
+        }
+        let answer = points(grid.region & !board.occupied()).any(|q| {
+            grid.place(board, Side::Attack, q)
+                .is_some_and(|next| literal(grid, next, goal, memo))
+        });
+        memo.insert(board, answer);
+        answer
+    }
+
+    fn compare_domains(size: usize, board: Board, domains: &[Bits], counts: &mut (usize, usize)) {
+        let Some(target) = points(board.stones(Side::Defense)).next() else {
+            return;
+        };
+        let full = (1 << (size * size)) - 1;
+        if Grid::new(size, size, full)
+            .unwrap()
+            .validate(board, 1 << target)
+            .is_err()
+        {
+            return;
+        }
+        for &region in domains {
+            let mut search =
+                Search::new(Grid::new(size, size, region).unwrap(), 1000000, true, true);
+            let mut rest = board.stones(Side::Defense);
+            while let Some(goal) = points(rest).next() {
+                let target = search.grid.block(goal, rest);
+                rest &= !target;
+                let expected = literal(&search.grid, board, goal, &mut HashMap::new());
+                let observed = search.capturable(board, goal).unwrap();
+                assert_eq!(
+                    observed, expected,
+                    "size {size} region={region:x} board={board:?} goal={goal}"
+                );
+                counts.0 += 1;
+                let libs = search.grid.adjacent(target) & !board.occupied();
+                if observed && !search.grid.can_fill_liberties(board, libs) {
+                    counts.1 += 1;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exhaustive_small_boards_and_restricted_move_domains() {
+        let mut counts = (0, 0);
+        for layout in 0..3u32.pow(9) {
+            let mut n = layout;
+            let mut b = Board([0; 2]);
+            for i in 0..9 {
+                if n % 3 > 0 {
+                    b.0[(n % 3 - 1) as usize] |= 1 << i;
+                }
+                n /= 3;
+            }
+            let rand = layout.wrapping_mul(1_664_525) ^ layout.rotate_left(3);
+            compare_domains(
+                3,
+                b,
+                &[511, (rand & 511) as Bits, ((rand >> 9) & 511) as Bits],
+                &mut counts,
+            );
+        }
+        let mut rnd = 4u32;
+        let mut next = || {
+            rnd = rnd.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            rnd >> 8
+        };
+        for i in 0..4000 {
+            let mut b = Board([0; 2]);
+            for q in 0..16 {
+                let n = next() % 3;
+                if n > 0 {
+                    b.0[(n - 1) as usize] |= 1 << q;
+                }
+            }
+            let mask = Bits::from(next() & 65535);
+            let d = if i % 10 == 0 { 65535 } else { mask };
+            compare_domains(4, b, &[d], &mut counts);
+        }
+        println!(
+            "compared {} capture queries; {} needed another chain first",
+            counts.0, counts.1
+        );
+        assert!(counts.1 > 0);
     }
 }

@@ -136,7 +136,7 @@ impl Game {
         let root = engine::Config {
             board: board_bits,
             turn,
-            ban: 0,
+            ban: None,
             goals,
         };
         Ok(Self {
