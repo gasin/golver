@@ -4,7 +4,7 @@ use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_setup, setup_to_sgf};
 use wasm_bindgen::prelude::*;
 
-const PREVIEW_MOVE_BUDGET: u64 = 1_000_000;
+const PREVIEW_MOVE_BUDGET: u64 = 10_000_000;
 
 #[derive(Serialize)]
 struct Intersection {

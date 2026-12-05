@@ -166,7 +166,7 @@ fn evaluate_problem(
             Ok(game) => game,
             Err(error) => return (error.into(), "-".into()),
         };
-        let status = match game.solve(1_000_000, false) {
+        let status = match game.solve(10_000_000, false) {
             Ok(report) => report.solution.map_or("Unknown", |s| s.value.status_name()).into(),
             Err(error) => error.into(),
         };

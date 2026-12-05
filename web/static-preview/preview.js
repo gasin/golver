@@ -19,6 +19,7 @@ const load = document.querySelector('#load');
 const save = document.querySelector('#save');
 const download = document.querySelector('#download');
 const result = document.querySelector('#result');
+const koSummary = document.querySelector('#ko-summary');
 const searchCount = document.querySelector('#search-count');
 const notice = document.querySelector('#notice');
 const tracePanel = document.querySelector('#trace');
@@ -64,8 +65,10 @@ function updateExamples(value) {
   example.value = value;
 }
 
-function renderResult(status) {
+function renderResult(status, ko) {
   result.textContent = resultLabels[status] ?? status ?? '';
+  koSummary.hidden = status !== 'Ko' || !Array.isArray(ko);
+  koSummary.textContent = koSummary.hidden ? '' : `μ (${ko[0]}, ${ko[1]}) · β (${ko[2]}, ${ko[3]})`;
 }
 
 function updateControls() {
@@ -139,7 +142,7 @@ function render(preview) {
   boardSize.value = String(preview.size);
   toPlay.value = preview.turn;
   viewedMove = 0;
-  renderResult(preview.result);
+  renderResult(preview.result, preview.ko);
   renderSearchCount(preview.search_work, preview.result, preview.precomputed);
   renderBoard();
   renderTrace();
@@ -344,7 +347,7 @@ function selectExample(value) {
         render({ ...await response.json(), precomputed: true });
       } else {
         const preview = await requestPreview({ sgf: await response.text() });
-        render({ ...preview, result: builtIn.result, search_work: builtIn.search_work });
+        render({ ...preview, result: builtIn.result, ko: builtIn.ko, search_work: builtIn.search_work });
       }
       savedId = null;
       problemTitle.value = '';

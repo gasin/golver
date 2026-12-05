@@ -11,7 +11,6 @@ await wasm.default({ module_or_path: await readFile(resolve(output, 'wasm/tsumeg
 const fixtures = JSON.parse(await readFile(new URL('../fixtures/tsumego-spec.json', import.meta.url), 'utf8'));
 const examples = resolve(output, 'examples');
 const existing = await readdir(examples);
-const budget = 10_000_000;
 const displayValue = v => Array.isArray(v) ? `Ko(${v.join(',')})` : v;
 const index = [];
 const published = new Set();
@@ -21,7 +20,8 @@ for (const fixture of fixtures) {
   const sgf = fixture.sgf ?? await readFile(fixture.source, 'utf8');
   const canonical = JSON.parse(wasm.preview_sgf(sgf, undefined, false));
   const setup = JSON.stringify(editorSetup(canonical));
-  const verified = JSON.parse(wasm.preview_setup(setup, true, budget));
+  const verified = JSON.parse(wasm.preview_setup(setup, true));
+  const budget = verified.search_work.limit;
   assert.equal(verified.result, Array.isArray(value) ? 'Ko' : value, id);
   assert.deepEqual(verified.ko, Array.isArray(value) ? value : null, id);
   const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
@@ -58,21 +58,17 @@ for (const fixture of fixtures) {
     const list = trace.deactivations.map(d => `(${d.after}, ${d.resource === 'pass' ? 'Pass' : 'Ko'})`);
     if (list.length) assert.ok(result.includes(`deactivations=[${list.join(', ')}]\n`), id);
   }
-  // Preserve the browser's work limit when displaying precomputed results.
-  const live = verified.search_work.evaluations > 1_000_000 ?
-    JSON.parse(wasm.preview_setup(setup, true)) : verified;
-  const { result, ko, search_work } = live;
+  const { result, ko, search_work } = verified;
   const target = canonical.target;
   const [x, y] = [...target].map(c => c.charCodeAt(0) - 97);
-  const entry = { title, url, turn: canonical.turn, target, target_color: canonical.board[y * canonical.size + x].color,
-    result, ko, search_work: { ...search_work, limit: 1_000_000 } };
+  const file = `${id}.solution.json`;
+  await writeFile(resolve(examples, file), JSON.stringify(verified) + '\n');
+  published.add(file);
+  const entry = {
+    title, url, turn: canonical.turn, target, target_color: canonical.board[y * canonical.size + x].color,
+    result, ko, search_work, solution: { url: `./examples/${file}`, result, ko },
+  };
   if (fixture.spec_example) entry.spec_example = fixture.spec_example;
-  if (result === 'Unknown') {
-    const file = `${id}.solution.json`;
-    entry.solution = { url: `./examples/${file}`, result: verified.result, ko: verified.ko };
-    await writeFile(resolve(examples, file), JSON.stringify(verified) + '\n');
-    published.add(file);
-  }
   index.push(entry);
 }
 for (const file of existing) {

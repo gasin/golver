@@ -12,7 +12,7 @@ header { margin-bottom: 1.25rem; }
 .heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .5rem 1rem; margin-bottom: .85rem; }
 .heading a { color: #155541; font-weight: 650; text-underline-offset: .2em; }
 h1 { font-size: clamp(1.55rem, 4vw, 2.25rem); margin: 0; }
-h1 span { font-weight: 600; }
+h1 span { font-size: .95rem; font-weight: 500; }
 h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
 .field { display: block; margin: 0 0 .3rem; font-weight: 600; }
 .layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
@@ -39,6 +39,7 @@ textarea { width: 100%; resize: vertical; padding: .65rem; font-family: ui-monos
 .editor-options label { display: grid; gap: .2rem; font-size: .9rem; }
 .editor-options select { width: auto; }
 output { font-weight: 700; }
+#ko-summary { color: #43584d; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .notice { min-height: 1.4rem; overflow-wrap: anywhere; margin-bottom: 0; }
 .notice[data-error="true"] { color: #a42527; }
 .trace { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid #cbd8cd; }
