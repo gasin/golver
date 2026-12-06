@@ -1,0 +1,1011 @@
+{
+  "format": 1,
+  "suite": "public/spec-v1",
+  "input_set_sha256": "2038d4b4166f778ba7e87b8ffd75213e36dd8b829898b33e695ec5c42839cbec",
+  "spec_revision": "be39e3e78ca751e606fea79fdc737f08cd69342c",
+  "solver_revision": "68c5b297398ba08b67f086fd1b54bb90c55e4a20",
+  "dirty": true,
+  "solver_binary_sha256": "249b3684a512702d77a83c698d27808cedb80b16e59174624055dddf165607b6",
+  "rustc": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "budget": 10000000,
+  "runs": 3,
+  "finite_proof": false,
+  "shared_proof": false,
+  "on_demand": false,
+  "breadth_first": false,
+  "model_sha256": "8898fd6a4a88dbd6c8f53cc08f0de019110e8d5ba6d3ac49888d0fe136d506f7",
+  "cnn_min_candidates": 4,
+  "peak_rss_kib": 64552,
+  "summary": {
+    "trace": {
+      "Alive": 7,
+      "Dead": 4,
+      "Ko": 10,
+      "Unknown": 0,
+      "Unsupported": 0,
+      "complete_lines": 21,
+      "complete_initial": 21,
+      "rule_states": 197118,
+      "attack_states": 1421325,
+      "board_states": 2914198,
+      "evaluations": 4532641,
+      "sum_median_ms": 2927.486
+    },
+    "value": {
+      "Alive": 7,
+      "Dead": 4,
+      "Ko": 10,
+      "Unknown": 0,
+      "Unsupported": 0,
+      "complete_lines": 0,
+      "complete_initial": 0,
+      "rule_states": 559705,
+      "attack_states": 216972,
+      "board_states": 274223,
+      "evaluations": 1050900,
+      "sum_median_ms": 876.076
+    }
+  },
+  "results": [
+    {
+      "case": "seki-001",
+      "mode": "value",
+      "value": "Alive",
+      "rule_states": 343,
+      "attack_states": 251,
+      "board_states": 208,
+      "median_ms": 3.636777,
+      "peak_rss_kib": 2780
+    },
+    {
+      "case": "seki-001",
+      "mode": "trace",
+      "value": "Alive",
+      "rule_states": 428,
+      "attack_states": 7812,
+      "board_states": 14971,
+      "initial": {
+        "aa": "Alive",
+        "bc": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "aa",
+        "bc",
+        "pass"
+      ],
+      "line": [
+        "pass",
+        "pass",
+        "pass",
+        "pass",
+        "bc",
+        "aa",
+        "ba",
+        "ab",
+        "bb",
+        "ac",
+        "bc",
+        "bd"
+      ],
+      "end": "Board",
+      "deactivations": "[(2, Pass), (4, Ko)]",
+      "median_ms": 17.404893,
+      "peak_rss_kib": 3428
+    },
+    {
+      "case": "ko-001",
+      "mode": "value",
+      "value": "Ko(0,1/2,0,1/4)",
+      "rule_states": 34,
+      "attack_states": 15,
+      "board_states": 16,
+      "median_ms": 0.398963,
+      "peak_rss_kib": 2368
+    },
+    {
+      "case": "ko-001",
+      "mode": "trace",
+      "value": "Ko(0,1/2,0,1/4)",
+      "rule_states": 35,
+      "attack_states": 38,
+      "board_states": 83,
+      "initial": {
+        "ba": "Ko(0,1/2,0,1/4)",
+        "ca": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "ba"
+      ],
+      "line": [
+        "ba",
+        "ca",
+        "ba*",
+        "ca*"
+      ],
+      "end": "Revisit { first_seen_at: 2, difference: [0, 0] }",
+      "deactivations": "[]",
+      "median_ms": 0.433126,
+      "peak_rss_kib": 2312
+    },
+    {
+      "case": "ko-002",
+      "mode": "value",
+      "value": "Ko(1/2,1/2,1/4,1/4)",
+      "rule_states": 90,
+      "attack_states": 47,
+      "board_states": 39,
+      "median_ms": 1.545251,
+      "peak_rss_kib": 2764
+    },
+    {
+      "case": "ko-002",
+      "mode": "trace",
+      "value": "Ko(1/2,1/2,1/4,1/4)",
+      "rule_states": 94,
+      "attack_states": 138,
+      "board_states": 247,
+      "initial": {
+        "aa": "Ko(1/2,1/2,1/4,1/4)",
+        "da": "Dead",
+        "cb": "Dead",
+        "pass": "Dead"
+      },
+      "best_moves": [
+        "aa"
+      ],
+      "line": [
+        "aa",
+        "ba*",
+        "pass",
+        "cb",
+        "bb*",
+        "pass"
+      ],
+      "end": "Revisit { first_seen_at: 0, difference: [0, 0] }",
+      "deactivations": "[]",
+      "median_ms": 0.816386,
+      "peak_rss_kib": 2328
+    },
+    {
+      "case": "ko-003",
+      "mode": "value",
+      "value": "Ko(1,1/2,0,1/4)",
+      "rule_states": 55,
+      "attack_states": 24,
+      "board_states": 25,
+      "median_ms": 0.465757,
+      "peak_rss_kib": 2388
+    },
+    {
+      "case": "ko-003",
+      "mode": "trace",
+      "value": "Ko(1,1/2,0,1/4)",
+      "rule_states": 54,
+      "attack_states": 62,
+      "board_states": 132,
+      "initial": {
+        "ca": "Alive",
+        "da": "Alive",
+        "ab": "Ko(1,1/2,0,1/4)",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "ab"
+      ],
+      "line": [
+        "ab",
+        "pass",
+        "ca",
+        "aa",
+        "ab*",
+        "aa*"
+      ],
+      "end": "Revisit { first_seen_at: 4, difference: [0, 0] }",
+      "deactivations": "[]",
+      "median_ms": 0.5268,
+      "peak_rss_kib": 2320
+    },
+    {
+      "case": "ko-004",
+      "mode": "value",
+      "value": "Ko(3/2,3/2,-1/4,-1/4)",
+      "rule_states": 11346,
+      "attack_states": 3937,
+      "board_states": 4688,
+      "median_ms": 18.026393,
+      "peak_rss_kib": 4188
+    },
+    {
+      "case": "ko-004",
+      "mode": "trace",
+      "value": "Ko(3/2,3/2,-1/4,-1/4)",
+      "rule_states": 9104,
+      "attack_states": 47216,
+      "board_states": 93519,
+      "initial": {
+        "ca": "Dead",
+        "ab": "Ko(3/2,3/2,-1/4,-1/4)",
+        "bc": "Ko(1,1/2,0,1/4)",
+        "ad": "Ko(0,-1/2,0,-1/4)",
+        "ae": "Ko(0,-1/2,0,-1/4)",
+        "pass": "Ko(1/2,3/2,1/4,-1/4)"
+      },
+      "best_moves": [
+        "ab"
+      ],
+      "line": [
+        "ab",
+        "aa*",
+        "pass",
+        "ca",
+        "pass",
+        "bc",
+        "ba",
+        "pass",
+        "ab",
+        "aa*",
+        "pass",
+        "ca",
+        "ba*"
+      ],
+      "end": "Revisit { first_seen_at: 7, difference: [0, 0] }",
+      "deactivations": "[]",
+      "median_ms": 118.508625,
+      "peak_rss_kib": 10484
+    },
+    {
+      "case": "ko-005",
+      "mode": "value",
+      "value": "Ko(-1/2,1/2,-1/4,1/4)",
+      "rule_states": 507,
+      "attack_states": 220,
+      "board_states": 268,
+      "median_ms": 2.151356,
+      "peak_rss_kib": 2892
+    },
+    {
+      "case": "ko-005",
+      "mode": "trace",
+      "value": "Ko(-1/2,1/2,-1/4,1/4)",
+      "rule_states": 134,
+      "attack_states": 727,
+      "board_states": 1524,
+      "initial": {
+        "ba": "Alive",
+        "da": "Ko(0,1/2,0,1/4)",
+        "db": "Ko(0,1/2,0,1/4)",
+        "pass": "Ko(-1/2,1/2,-1/4,1/4)"
+      },
+      "best_moves": [
+        "pass"
+      ],
+      "line": [
+        "pass",
+        "pass",
+        "da",
+        "ba",
+        "aa*",
+        "ba*"
+      ],
+      "end": "Revisit { first_seen_at: 4, difference: [0, 0] }",
+      "deactivations": "[(2, Pass)]",
+      "median_ms": 2.858291,
+      "peak_rss_kib": 2444
+    },
+    {
+      "case": "ko-006",
+      "mode": "value",
+      "value": "Ko(-1/2,1/2,-1/4,1/4)",
+      "rule_states": 646,
+      "attack_states": 249,
+      "board_states": 309,
+      "median_ms": 1.616006,
+      "peak_rss_kib": 2892
+    },
+    {
+      "case": "ko-006",
+      "mode": "trace",
+      "value": "Ko(-1/2,1/2,-1/4,1/4)",
+      "rule_states": 164,
+      "attack_states": 727,
+      "board_states": 1524,
+      "initial": {
+        "aa": "Ko(1/2,1/2,1/4,1/4)",
+        "da": "Alive",
+        "db": "Alive",
+        "pass": "Ko(-1/2,1/2,-1/4,1/4)"
+      },
+      "best_moves": [
+        "pass"
+      ],
+      "line": [
+        "pass",
+        "pass",
+        "aa",
+        "pass",
+        "da",
+        "ba",
+        "aa*",
+        "ba*"
+      ],
+      "end": "Revisit { first_seen_at: 6, difference: [0, 0] }",
+      "deactivations": "[(2, Pass)]",
+      "median_ms": 1.141231,
+      "peak_rss_kib": 2444
+    },
+    {
+      "case": "ko-007",
+      "mode": "value",
+      "value": "Ko(-1/2,1/2,-1/4,1/4)",
+      "rule_states": 1912,
+      "attack_states": 754,
+      "board_states": 960,
+      "median_ms": 4.743485,
+      "peak_rss_kib": 3044
+    },
+    {
+      "case": "ko-007",
+      "mode": "trace",
+      "value": "Ko(-1/2,1/2,-1/4,1/4)",
+      "rule_states": 452,
+      "attack_states": 3552,
+      "board_states": 7315,
+      "initial": {
+        "ba": "Alive",
+        "da": "Ko(1,3/2,0,-1/4)",
+        "db": "Ko(1,3/2,0,-1/4)",
+        "ad": "Ko(1/2,1/2,1/4,1/4)",
+        "pass": "Ko(-1/2,1/2,-1/4,1/4)"
+      },
+      "best_moves": [
+        "pass"
+      ],
+      "line": [
+        "pass",
+        "pass",
+        "ad",
+        "ba",
+        "pass",
+        "pass",
+        "aa",
+        "pass",
+        "da",
+        "ba",
+        "aa*",
+        "ba*"
+      ],
+      "end": "Revisit { first_seen_at: 10, difference: [0, 0] }",
+      "deactivations": "[(2, Pass)]",
+      "median_ms": 7.695106,
+      "peak_rss_kib": 3376
+    },
+    {
+      "case": "bent-001",
+      "mode": "value",
+      "value": "Dead",
+      "rule_states": 98,
+      "attack_states": 33,
+      "board_states": 46,
+      "median_ms": 1.102342,
+      "peak_rss_kib": 2776
+    },
+    {
+      "case": "bent-001",
+      "mode": "trace",
+      "value": "Dead",
+      "rule_states": 290,
+      "attack_states": 61,
+      "board_states": 130,
+      "initial": {
+        "da": "Alive",
+        "ab": "Ko(0,-1/2,0,-1/4)",
+        "pass": "Dead"
+      },
+      "best_moves": [
+        "pass"
+      ],
+      "line": [
+        "pass",
+        "pass",
+        "pass",
+        "pass",
+        "ab",
+        "da",
+        "ba",
+        "pass",
+        "aa",
+        "pass",
+        "ca",
+        "ab",
+        "ba",
+        "pass",
+        "aa",
+        "ca",
+        "aa",
+        "ba",
+        "aa"
+      ],
+      "end": "Board",
+      "deactivations": "[(2, Pass), (4, Ko)]",
+      "median_ms": 0.76858,
+      "peak_rss_kib": 2660
+    },
+    {
+      "case": "chosei-001",
+      "mode": "value",
+      "value": "Alive",
+      "rule_states": 33,
+      "attack_states": 21,
+      "board_states": 15,
+      "median_ms": 0.928038,
+      "peak_rss_kib": 2764
+    },
+    {
+      "case": "chosei-001",
+      "mode": "trace",
+      "value": "Alive",
+      "rule_states": 27,
+      "attack_states": 3609,
+      "board_states": 6104,
+      "initial": {
+        "ea": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "ea",
+        "pass"
+      ],
+      "line": [
+        "ea",
+        "da",
+        "aa",
+        "ea"
+      ],
+      "end": "Board",
+      "deactivations": "[]",
+      "median_ms": 4.553535,
+      "peak_rss_kib": 2704
+    },
+    {
+      "case": "ko-008",
+      "mode": "value",
+      "value": "Ko(0,-1/2,1,-1/4)",
+      "rule_states": 2780,
+      "attack_states": 1076,
+      "board_states": 1332,
+      "median_ms": 5.703721,
+      "peak_rss_kib": 3164
+    },
+    {
+      "case": "ko-008",
+      "mode": "trace",
+      "value": "Ko(0,-1/2,1,-1/4)",
+      "rule_states": 539,
+      "attack_states": 16385,
+      "board_states": 33562,
+      "initial": {
+        "aa": "Dead",
+        "da": "Ko(0,-1/2,0,-1/4)",
+        "db": "Ko(0,-1/2,0,-1/4)",
+        "ac": "Ko(-1/2,1/2,-1/4,1/4)",
+        "ad": "Ko(-1,-3/2,0,1/4)",
+        "pass": "Ko(0,-1/2,1,-1/4)"
+      },
+      "best_moves": [
+        "pass"
+      ],
+      "line": [
+        "pass",
+        "ac",
+        "ad",
+        "pass",
+        "da",
+        "aa",
+        "ba*",
+        "aa*"
+      ],
+      "end": "Revisit { first_seen_at: 6, difference: [0, 0] }",
+      "deactivations": "[]",
+      "median_ms": 33.636404,
+      "peak_rss_kib": 5196
+    },
+    {
+      "case": "cap-001",
+      "mode": "value",
+      "value": "Dead",
+      "rule_states": 2,
+      "attack_states": 1,
+      "board_states": 1,
+      "median_ms": 0.423798,
+      "peak_rss_kib": 2340
+    },
+    {
+      "case": "cap-001",
+      "mode": "trace",
+      "value": "Dead",
+      "rule_states": 8,
+      "attack_states": 1,
+      "board_states": 4,
+      "initial": {
+        "ab": "Dead",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "ab"
+      ],
+      "line": [
+        "ab"
+      ],
+      "end": "Board",
+      "deactivations": "[]",
+      "median_ms": 0.333632,
+      "peak_rss_kib": 2280
+    },
+    {
+      "case": "ext-001",
+      "mode": "value",
+      "value": "Alive",
+      "rule_states": 1,
+      "attack_states": 1,
+      "board_states": 0,
+      "median_ms": 0.315901,
+      "peak_rss_kib": 2332
+    },
+    {
+      "case": "ext-001",
+      "mode": "trace",
+      "value": "Alive",
+      "rule_states": 1,
+      "attack_states": 1,
+      "board_states": 0,
+      "initial": {},
+      "best_moves": [],
+      "line": [],
+      "end": "Board",
+      "deactivations": "[]",
+      "median_ms": 0.252026,
+      "peak_rss_kib": 2244
+    },
+    {
+      "case": "live-001",
+      "mode": "value",
+      "value": "Alive",
+      "rule_states": 1,
+      "attack_states": 1,
+      "board_states": 0,
+      "median_ms": 0.323504,
+      "peak_rss_kib": 2376
+    },
+    {
+      "case": "live-001",
+      "mode": "trace",
+      "value": "Alive",
+      "rule_states": 1,
+      "attack_states": 1,
+      "board_states": 0,
+      "initial": {},
+      "best_moves": [],
+      "line": [],
+      "end": "Board",
+      "deactivations": "[]",
+      "median_ms": 0.204266,
+      "peak_rss_kib": 2264
+    },
+    {
+      "case": "6x6_life",
+      "mode": "value",
+      "value": "Alive",
+      "rule_states": 137694,
+      "attack_states": 53268,
+      "board_states": 65351,
+      "median_ms": 303.641632,
+      "peak_rss_kib": 18372
+    },
+    {
+      "case": "6x6_life",
+      "mode": "trace",
+      "value": "Alive",
+      "rule_states": 36426,
+      "attack_states": 319897,
+      "board_states": 637394,
+      "initial": {
+        "aa": "Alive",
+        "ba": "Alive",
+        "ca": "Alive",
+        "ab": "Alive",
+        "bb": "Alive",
+        "cb": "Alive",
+        "ac": "Alive",
+        "bc": "Alive",
+        "cc": "Alive",
+        "ad": "Alive",
+        "ae": "Alive",
+        "af": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "aa",
+        "ab",
+        "ac",
+        "ad",
+        "ae",
+        "af",
+        "ba",
+        "bb",
+        "bc",
+        "ca",
+        "cb",
+        "cc",
+        "pass"
+      ],
+      "line": [
+        "ba",
+        "ab",
+        "bb",
+        "cb",
+        "bc",
+        "ac",
+        "aa",
+        "ad",
+        "ae",
+        "pass",
+        "af",
+        "pass",
+        "pass",
+        "pass",
+        "pass",
+        "pass",
+        "ca",
+        "cc",
+        "aa",
+        "ba"
+      ],
+      "end": "Board",
+      "deactivations": "[(13, Pass), (15, Ko)]",
+      "median_ms": 755.688984,
+      "peak_rss_kib": 64552
+    },
+    {
+      "case": "6x6_black_ad",
+      "mode": "value",
+      "value": "Alive",
+      "rule_states": 47745,
+      "attack_states": 19631,
+      "board_states": 22749,
+      "median_ms": 57.599342,
+      "peak_rss_kib": 8720
+    },
+    {
+      "case": "6x6_black_ad",
+      "mode": "trace",
+      "value": "Alive",
+      "rule_states": 22121,
+      "attack_states": 161392,
+      "board_states": 317645,
+      "initial": {
+        "aa": "Dead",
+        "ba": "Dead",
+        "ca": "Dead",
+        "ab": "Alive",
+        "bb": "Dead",
+        "cb": "Dead",
+        "ac": "Alive",
+        "bc": "Alive",
+        "cc": "Dead",
+        "ae": "Ko(0,-1/2,0,-1/4)",
+        "af": "Dead",
+        "pass": "Dead"
+      },
+      "best_moves": [
+        "ab",
+        "ac",
+        "bc"
+      ],
+      "line": [
+        "ab",
+        "bb",
+        "bc",
+        "cb",
+        "ba",
+        "ac",
+        "ae",
+        "ac",
+        "ad",
+        "ca",
+        "cc",
+        "ca",
+        "bb"
+      ],
+      "end": "Board",
+      "deactivations": "[]",
+      "median_ms": 262.210141,
+      "peak_rss_kib": 32196
+    },
+    {
+      "case": "6x6_black_af_white_ae",
+      "mode": "value",
+      "value": "Ko(1,3/2,0,-1/4)",
+      "rule_states": 40096,
+      "attack_states": 15671,
+      "board_states": 19796,
+      "median_ms": 54.535876,
+      "peak_rss_kib": 7332
+    },
+    {
+      "case": "6x6_black_af_white_ae",
+      "mode": "trace",
+      "value": "Ko(1,3/2,0,-1/4)",
+      "rule_states": 10320,
+      "attack_states": 59064,
+      "board_states": 121965,
+      "initial": {
+        "aa": "Alive",
+        "ba": "Alive",
+        "ca": "Alive",
+        "ab": "Alive",
+        "bb": "Ko(1,3/2,0,-1/4)",
+        "cb": "Alive",
+        "ac": "Alive",
+        "bc": "Alive",
+        "cc": "Alive",
+        "ad": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "bb"
+      ],
+      "line": [
+        "bb",
+        "bc",
+        "cb",
+        "ca",
+        "ac",
+        "ad",
+        "aa",
+        "ab",
+        "ac*",
+        "pass",
+        "ba",
+        "ab",
+        "ac*",
+        "ab*"
+      ],
+      "end": "Revisit { first_seen_at: 12, difference: [0, 0] }",
+      "deactivations": "[]",
+      "median_ms": 110.787906,
+      "peak_rss_kib": 13388
+    },
+    {
+      "case": "6x6_life_white",
+      "mode": "value",
+      "value": "Alive",
+      "rule_states": 84131,
+      "attack_states": 36664,
+      "board_states": 49191,
+      "median_ms": 126.813481,
+      "peak_rss_kib": 17900
+    },
+    {
+      "case": "6x6_life_white",
+      "mode": "trace",
+      "value": "Alive",
+      "rule_states": 19878,
+      "attack_states": 319989,
+      "board_states": 637394,
+      "initial": {
+        "aa": "Dead",
+        "ba": "Alive",
+        "ca": "Alive",
+        "ab": "Alive",
+        "bb": "Alive",
+        "cb": "Alive",
+        "ac": "Alive",
+        "bc": "Alive",
+        "cc": "Dead",
+        "ad": "Alive",
+        "ae": "Alive",
+        "af": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "ab",
+        "ac",
+        "ad",
+        "ae",
+        "af",
+        "ba",
+        "bb",
+        "bc",
+        "ca",
+        "cb",
+        "pass"
+      ],
+      "line": [
+        "bb",
+        "ab",
+        "ba",
+        "bc",
+        "ad",
+        "cb",
+        "ca",
+        "aa",
+        "ac"
+      ],
+      "end": "Board",
+      "deactivations": "[]",
+      "median_ms": 596.566309,
+      "peak_rss_kib": 64552
+    },
+    {
+      "case": "6x6_black_ad_black",
+      "mode": "value",
+      "value": "Dead",
+      "rule_states": 64759,
+      "attack_states": 25661,
+      "board_states": 28882,
+      "median_ms": 66.31589,
+      "peak_rss_kib": 10304
+    },
+    {
+      "case": "6x6_black_ad_black",
+      "mode": "trace",
+      "value": "Dead",
+      "rule_states": 28783,
+      "attack_states": 161357,
+      "board_states": 317645,
+      "initial": {
+        "aa": "Alive",
+        "ba": "Alive",
+        "ca": "Ko(0,-1/2,0,-1/4)",
+        "ab": "Dead",
+        "bb": "Dead",
+        "cb": "Dead",
+        "ac": "Dead",
+        "bc": "Dead",
+        "cc": "Alive",
+        "ae": "Ko(0,-3/2,0,1/4)",
+        "af": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "ab",
+        "ac",
+        "bb",
+        "bc",
+        "cb"
+      ],
+      "line": [
+        "ab",
+        "bb",
+        "ac",
+        "aa",
+        "ba",
+        "ca",
+        "bc",
+        "aa",
+        "cc",
+        "ae",
+        "af",
+        "ba",
+        "cb"
+      ],
+      "end": "Board",
+      "deactivations": "[]",
+      "median_ms": 326.022609,
+      "peak_rss_kib": 32200
+    },
+    {
+      "case": "6x6_black_ae",
+      "mode": "value",
+      "value": "Ko(0,-3/2,0,1/4)",
+      "rule_states": 36024,
+      "attack_states": 10104,
+      "board_states": 19688,
+      "median_ms": 53.678152,
+      "peak_rss_kib": 9224
+    },
+    {
+      "case": "6x6_black_ae",
+      "mode": "trace",
+      "value": "Ko(0,-3/2,0,1/4)",
+      "rule_states": 6982,
+      "attack_states": 41759,
+      "board_states": 173118,
+      "initial": {
+        "aa": "Alive",
+        "ba": "Alive",
+        "ca": "Alive",
+        "ab": "Alive",
+        "bb": "Ko(1,3/2,0,-1/4)",
+        "cb": "Alive",
+        "ac": "Alive",
+        "bc": "Ko(1/2,1/2,1/4,1/4)",
+        "cc": "Alive",
+        "ad": "Ko(0,-3/2,0,1/4)",
+        "af": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "ad"
+      ],
+      "line": [
+        "ad",
+        "bc",
+        "ac",
+        "ab",
+        "bb",
+        "ba",
+        "aa",
+        "ab*",
+        "cb",
+        "ca",
+        "aa",
+        "ab*",
+        "aa*"
+      ],
+      "end": "Revisit { first_seen_at: 11, difference: [0, 0] }",
+      "deactivations": "[]",
+      "median_ms": 189.202342,
+      "peak_rss_kib": 18448
+    },
+    {
+      "case": "6x6_black_bb",
+      "mode": "value",
+      "value": "Dead",
+      "rule_states": 131408,
+      "attack_states": 49343,
+      "board_states": 60659,
+      "median_ms": 172.110557,
+      "peak_rss_kib": 17648
+    },
+    {
+      "case": "6x6_black_bb",
+      "mode": "trace",
+      "value": "Dead",
+      "rule_states": 61277,
+      "attack_states": 277537,
+      "board_states": 549922,
+      "initial": {
+        "aa": "Ko(0,1/2,0,1/4)",
+        "ba": "Ko(1/2,1/2,1/4,1/4)",
+        "ca": "Ko(0,-1/2,0,-1/4)",
+        "ab": "Dead",
+        "cb": "Ko(0,-1/2,0,-1/4)",
+        "ac": "Ko(-1/2,1/2,-1/4,1/4)",
+        "bc": "Dead",
+        "cc": "Alive",
+        "ad": "Dead",
+        "ae": "Ko(1,3/2,0,-1/4)",
+        "af": "Alive",
+        "pass": "Alive"
+      },
+      "best_moves": [
+        "ab",
+        "ad",
+        "bc"
+      ],
+      "line": [
+        "ab",
+        "ba",
+        "cb",
+        "ca",
+        "ad",
+        "ac",
+        "bc",
+        "ae",
+        "ac",
+        "pass",
+        "af",
+        "aa",
+        "cc"
+      ],
+      "end": "Board",
+      "deactivations": "[]",
+      "median_ms": 497.875231,
+      "peak_rss_kib": 54736
+    }
+  ]
+}

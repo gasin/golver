@@ -1,5 +1,5 @@
 //! A small fully convolutional ordering model for the current specification.
-use std::{collections::HashSet, io};
+use std::{collections::HashSet, io, sync::OnceLock};
 
 use super::{Bits, Child, Grid, Move, Position, Side};
 
@@ -8,6 +8,9 @@ const HIDDEN: usize = 8;
 const PATCH: usize = 25;
 const PHASES: usize = 8;
 const MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-order-cnn-v1\n";
+const BUNDLED_MODEL_HEADER: &[u8] = b"golver-spec-order-cnn-v1\n";
+const BUNDLED_MODEL: &[u8] = include_bytes!("bundled-order.cnn");
+const BUNDLED_PROOF_COST_MODEL: &[u8] = include_bytes!("bundled-proof-cost.cnn");
 const EXAMPLE_HEADER: &[u8] = b"golver-private-gotools\nspec-order-pairs-v1\n";
 pub const DEFAULT_CNN_MIN_CANDIDATES: usize = 4;
 
@@ -18,10 +21,25 @@ pub struct MoveRanker {
 }
 
 impl MoveRanker {
+    /// The current-spec model trained on synthetic positions and shipped with golver.
+    pub fn bundled() -> &'static Self {
+        static RANKER: OnceLock<MoveRanker> = OnceLock::new();
+        RANKER.get_or_init(|| Self::from_bytes(BUNDLED_MODEL).expect("valid bundled CNN weights"))
+    }
+
+    /// Candidate ordering learned from measured finite board-proof costs.
+    pub fn bundled_proof_cost() -> &'static Self {
+        static RANKER: OnceLock<MoveRanker> = OnceLock::new();
+        RANKER.get_or_init(|| {
+            Self::from_bytes(BUNDLED_PROOF_COST_MODEL).expect("valid bundled proof-cost weights")
+        })
+    }
+
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
         const COUNT: usize = (PATCH * CHANNELS + 2 * PHASES) * HIDDEN;
         let bytes = bytes
             .strip_prefix(MODEL_HEADER)
+            .or_else(|| bytes.strip_prefix(BUNDLED_MODEL_HEADER))
             .filter(|bytes| bytes.len() == COUNT * 4)
             .ok_or("expected a spec-order-cnn-v1 model")?;
         let weights: Vec<_> = bytes
@@ -133,7 +151,7 @@ impl<'a> MoveOrder<'a> {
             sample_limit,
             examples: OrderExamples::default(),
             patches,
-            scores: vec![(u64::MAX, 0.0); if model.is_some() { 1 << 15 } else { 0 }],
+            scores: Vec::new(),
         }
     }
 
@@ -180,26 +198,67 @@ impl<'a> MoveOrder<'a> {
     }
 
     pub(super) fn rank(&mut self, p: Position, children: &mut [Child], region: Bits) {
+        self.rank_candidates(p, children, region, |child| child.movement);
+    }
+
+    pub(super) fn rank_candidates<T>(
+        &mut self,
+        p: Position,
+        children: &mut [T],
+        region: Bits,
+        movement: impl Fn(&T) -> Move,
+    ) {
         let Some(model) = self.model else {
             return;
         };
         // Only ordinary placements (and the trailing pass) reach this call.
         let candidates = children
             .iter()
-            .filter(|c| matches!(c.movement, Move::Play(_)));
+            .map(&movement)
+            .filter(|m| matches!(m, Move::Play(_)));
         if candidates.clone().count() < self.minimum {
             return;
         }
+        if p.node.is_some() && self.scores.is_empty() {
+            self.scores.resize(1 << 15, (u64::MAX, 0.0));
+        }
         let mut scores = [0; 128];
         for child in candidates {
-            if let Move::Play(point) = child.movement {
+            if let Move::Play(point) = child {
                 scores[point] = quantize(-self.score(p, point, region, model));
             }
         }
-        children.sort_by_key(|child| match child.movement {
+        children.sort_by_key(|child| match movement(child) {
             Move::Play(point) => scores[point],
             Move::Pass => i32::MAX,
         });
+    }
+
+    pub(super) fn record_proof_costs(
+        &mut self,
+        p: Position,
+        measured: &[(usize, (bool, u64))],
+        region: Bits,
+    ) {
+        for (i, &(a, a_cost)) in measured.iter().enumerate() {
+            for &(b, b_cost) in &measured[..i] {
+                if a_cost == b_cost || (a_cost.0 && b_cost.0) {
+                    continue;
+                }
+                let (preferred, rejected) = if a_cost < b_cost { (a, b) } else { (b, a) };
+                let row = Example {
+                    phase: Self::phase(p) as u8,
+                    preferred: self.input(p, preferred, region),
+                    rejected: self.input(p, rejected, region),
+                };
+                if row.preferred != row.rejected && self.examples.seen.insert(row) {
+                    self.examples.rows.push(row);
+                    if self.examples.rows.len() == self.sample_limit {
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     pub(super) fn record(
@@ -208,6 +267,7 @@ impl<'a> MoveOrder<'a> {
         evaluated: &[Child],
         region: Bits,
         hint: Option<Move>,
+        sibling_reply: Option<Move>,
     ) {
         if self.examples.rows.len() >= self.sample_limit {
             return;
@@ -216,7 +276,9 @@ impl<'a> MoveOrder<'a> {
             return;
         };
         let ordinary = |c: &Child| match c.movement {
-            Move::Play(q) if c.priority == 3 && Some(c.movement) != hint => Some(q),
+            Move::Play(q) if c.priority == 3
+                && Some(c.movement) != hint
+                && Some(c.movement) != sibling_reply => Some(q),
             _ => None,
         };
         let Some(point) = ordinary(last) else {
@@ -245,7 +307,7 @@ fn quantize(score: f32) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Board, Config, History, Resources};
+    use super::super::{history::History, Board, Config, Resources};
     use super::*;
 
     #[test]

@@ -111,7 +111,7 @@ class PrivateDataTest(unittest.TestCase):
         (self.repo / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
         docs = self.repo / "docs"
         docs.mkdir()
-        for extension in ("pdf", "png", "svg", "tsv"):
+        for extension in ("pdf", "png", "svg", "tsv", "json"):
             with self.subTest(extension=extension):
                 diagram = docs / f"gotools-ten-boards.{extension}"
                 diagram.write_bytes(b"synthetic")
@@ -157,6 +157,7 @@ class PrivateDataTest(unittest.TestCase):
         header = b"  Copyright 1994 Thomas Wolf All Rights Reserved\n" + b"test"
         samples = [archive.getvalue(), gzip.compress(header), header,
                    b"fixture\tresult\ngolver-private-gotools/p0\tAlive\n",
+                   b'{\n  "format": 1,\n  "suite": "golver-private-gotools/spec-v1"\n}',
                    b"case\tgolver-private-gotools\tid\n"]
         for contents in samples:
             with self.subTest(sample=contents[:8]):

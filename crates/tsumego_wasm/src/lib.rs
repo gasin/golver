@@ -129,7 +129,14 @@ fn compute_setup(input: &str, calculate: bool, work: u64) -> Result<String, Stri
         target,
         max_region_points: 361,
     };
-    evaluate_preview(&problem, &targets, points.as_deref(), calculate, work, None)
+    evaluate_preview(
+        &problem,
+        &targets,
+        points.as_deref(),
+        calculate,
+        work,
+        calculate.then(MoveRanker::bundled),
+    )
 }
 
 fn board_cells(board: &Board) -> Vec<Option<Intersection>> {
@@ -215,11 +222,17 @@ pub fn preview_sgf(
     move_points: Option<String>,
     calculate: bool,
 ) -> Result<String, JsValue> {
-    compute_preview(sgf, move_points.as_deref(), calculate, PREVIEW_MOVE_BUDGET, None)
-        .map_err(|error| JsValue::from_str(&error))
+    compute_preview(
+        sgf,
+        move_points.as_deref(),
+        calculate,
+        PREVIEW_MOVE_BUDGET,
+        calculate.then(MoveRanker::bundled),
+    )
+    .map_err(|error| JsValue::from_str(&error))
 }
 
-/// Analyze an SGF with optional caller-supplied current-spec CNN weights.
+/// Analyze an SGF with caller-supplied weights, or disable CNN ordering with None.
 #[wasm_bindgen]
 pub fn solve_ranked_sgf(
     sgf: &str,

@@ -15,6 +15,7 @@ gotools-*.pdf
 gotools-*.png
 gotools-*.svg
 gotools-*.tsv
+gotools-*.json
 gotools-*.pairs
 gotools-*.cnn
 ld40000.zip

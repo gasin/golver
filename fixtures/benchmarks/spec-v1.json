@@ -1,0 +1,26 @@
+{
+  "spec_revision": "be39e3e78ca751e606fea79fdc737f08cd69342c",
+  "cases": {
+    "seki-001": "fixtures/benchmarks/spec-v1/seki-001.sgf",
+    "ko-001": "fixtures/benchmarks/spec-v1/ko-001.sgf",
+    "ko-002": "fixtures/benchmarks/spec-v1/ko-002.sgf",
+    "ko-003": "fixtures/benchmarks/spec-v1/ko-003.sgf",
+    "ko-004": "fixtures/benchmarks/spec-v1/ko-004.sgf",
+    "ko-005": "fixtures/benchmarks/spec-v1/ko-005.sgf",
+    "ko-006": "fixtures/benchmarks/spec-v1/ko-006.sgf",
+    "ko-007": "fixtures/benchmarks/spec-v1/ko-007.sgf",
+    "bent-001": "fixtures/benchmarks/spec-v1/bent-001.sgf",
+    "chosei-001": "fixtures/benchmarks/spec-v1/chosei-001.sgf",
+    "ko-008": "fixtures/benchmarks/spec-v1/ko-008.sgf",
+    "cap-001": "fixtures/benchmarks/spec-v1/cap-001.sgf",
+    "ext-001": "fixtures/benchmarks/spec-v1/ext-001.sgf",
+    "live-001": "fixtures/benchmarks/spec-v1/live-001.sgf",
+    "6x6_life": "fixtures/benchmarks/6x6_life.sgf",
+    "6x6_black_ad": "fixtures/benchmarks/6x6_black_ad.sgf",
+    "6x6_black_af_white_ae": "fixtures/benchmarks/6x6_black_af_white_ae.sgf",
+    "6x6_life_white": "fixtures/benchmarks/spec-v1/6x6_life_white.sgf",
+    "6x6_black_ad_black": "fixtures/benchmarks/spec-v1/6x6_black_ad_black.sgf",
+    "6x6_black_ae": "fixtures/benchmarks/spec-v1/6x6_black_ae.sgf",
+    "6x6_black_bb": "fixtures/benchmarks/spec-v1/6x6_black_bb.sgf"
+  }
+}

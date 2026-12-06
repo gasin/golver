@@ -49,7 +49,7 @@ def collect(solver, prepared, output, budget, task):
     path = private_path(output, name, row["case"] + ".pairs")
     command = [
         solver, "solve", "--sgf", private_path(prepared, row["sgf"]), "--show-trace",
-        "--move-budget", str(budget), "--collect-cnn", path,
+        "--move-budget", str(budget), "--no-cnn", "--collect-cnn", path,
     ]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=30)

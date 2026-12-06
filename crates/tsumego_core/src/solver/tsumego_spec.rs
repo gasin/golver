@@ -42,7 +42,7 @@ pub struct Solution {
 }
 
 pub struct Report {
-    /// None indicates budget exhaustion before determining the value.
+    /// None means the selected search did not determine the value.
     pub solution: Option<Solution>,
     pub rule_states: u64,
     pub attack_states: u64,
@@ -56,6 +56,13 @@ pub struct Game {
     origin: Point,
     width: u8,
     defender: Color,
+}
+
+#[derive(Clone, Copy)]
+enum SearchMode {
+    BreadthFirst,
+    SharedProof,
+    OnDemand,
 }
 
 impl Game {
@@ -127,8 +134,9 @@ impl Game {
             packed[usize::from(color == defender)] |= bit(point);
         }
         let board_bits = engine::Board(packed);
-        let grid = engine::Grid::new(width.into(), height.into(), region)?;
+        let mut grid = engine::Grid::new(width.into(), height.into(), region)?;
         grid.validate(board_bits, goals)?;
+        grid.anchor_walls(board_bits, goals);
         let turn = if to_play == defender {
             engine::Side::Defense
         } else {
@@ -151,8 +159,14 @@ impl Game {
     }
 
     pub fn solve(&self, work: u64, trace: bool) -> Result<Report, &'static str> {
-        self.solve_with_order(work, trace, None, DEFAULT_CNN_MIN_CANDIDATES, 0)
-            .map(|(report, _)| report)
+        self.solve_with_order(
+            work,
+            trace,
+            Some(MoveRanker::bundled()),
+            DEFAULT_CNN_MIN_CANDIDATES,
+            0,
+        )
+        .map(|(report, _)| report)
     }
 
     /// CNN scores are used only for move ordering. Collects cutoff comparisons when requested.
@@ -164,20 +178,94 @@ impl Game {
         minimum: usize,
         sample_limit: usize,
     ) -> Result<(Report, OrderExamples), &'static str> {
+        let mode = if trace || sample_limit != 0 {
+            SearchMode::BreadthFirst
+        } else {
+            SearchMode::OnDemand
+        };
+        self.solve_configured(work, trace, model, minimum, sample_limit, mode)
+    }
+
+    /// Use the full graph before comparing history-dependent values.
+    pub fn solve_breadth_first(
+        &self, work: u64, trace: bool, model: Option<&MoveRanker>, minimum: usize,
+    ) -> Result<Report, &'static str> {
+        self.solve_configured(work, trace, model, minimum, 0, SearchMode::BreadthFirst)
+            .map(|(report, _)| report)
+    }
+
+    /// Interleave finite proofs and exact value search on the same board graph.
+    pub fn solve_with_shared_proof(
+        &self, work: u64, proof_model: Option<&MoveRanker>, minimum: usize,
+    ) -> Result<Report, &'static str> {
+        self.solve_configured(work, false, proof_model, minimum, 0, SearchMode::SharedProof)
+            .map(|(report, _)| report)
+    }
+
+    /// Compare exact history-dependent values while expanding the board graph on demand.
+    pub fn solve_on_demand(
+        &self, work: u64, trace: bool, model: Option<&MoveRanker>, minimum: usize,
+    ) -> Result<Report, &'static str> {
+        self.solve_configured(work, trace, model, minimum, 0, SearchMode::OnDemand)
+            .map(|(report, _)| report)
+    }
+
+    fn solve_configured(
+        &self,
+        work: u64,
+        trace: bool,
+        model: Option<&MoveRanker>,
+        minimum: usize,
+        sample_limit: usize,
+        mode: SearchMode,
+    ) -> Result<(Report, OrderExamples), &'static str> {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
         #[cfg(target_arch = "wasm32")]
-        return self.solve_inner(work, trace, model, minimum, sample_limit);
+        return self.solve_inner(work, trace, model, minimum, sample_limit, mode);
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, || self.solve_inner(work, trace, model, minimum, sample_limit))
+                .spawn_scoped(scope, || self.solve_inner(work, trace, model, minimum, sample_limit, mode))
                 .map_err(|_| "could not start spec solver")?
                 .join()
                 .map_err(|_| "spec solver panicked")?
         })
+    }
+
+    /// Experimental value-only search for a strategy reaching a board terminal.
+    pub fn prove_board_terminal(
+        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+    ) -> Result<Report, &'static str> {
+        if work == 0 || work > MAX_WORK {
+            return Err("invalid work limit");
+        }
+        let mut search = engine::Search::new(self.grid.clone(), work, true, true);
+        search.configure_order(model, minimum, 0);
+        let solution = match search.prove_board_terminal(self.root) {
+            Ok(Some(value)) => Some(Solution { value, initial: Vec::new(), line: None }),
+            Ok(None) | Err("work limit reached") => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Report {
+            solution,
+            rule_states: search.rule_states,
+            attack_states: search.attack_states,
+            board_states: search.board_states,
+        })
+    }
+
+    /// Collect candidate comparisons using a fresh proof search per move.
+    pub fn collect_proof_costs(&self, work: u64) -> Result<OrderExamples, &'static str> {
+        if work == 0 || work > MAX_WORK {
+            return Err("invalid work limit");
+        }
+        let mut search = engine::Search::new(self.grid.clone(), work, true, true);
+        search.configure_order(None, DEFAULT_CNN_MIN_CANDIDATES, 512);
+        search.collect_proof_costs(self.root, work);
+        Ok(search.take_order_examples())
     }
 
     fn point(&self, index: usize) -> Point {
@@ -222,9 +310,24 @@ impl Game {
         model: Option<&MoveRanker>,
         minimum: usize,
         sample_limit: usize,
+        mode: SearchMode,
     ) -> Result<(Report, OrderExamples), &'static str> {
         let mut search = engine::Search::new(self.grid.clone(), work, true, true);
-        search.configure_order(model, minimum, sample_limit);
+        let order_model = match mode {
+            SearchMode::BreadthFirst => model,
+            SearchMode::SharedProof => {
+                search.configure_shared_proof(model, minimum);
+                model.map(|_| MoveRanker::bundled())
+            }
+            SearchMode::OnDemand => {
+                search.configure_on_demand();
+                if model.is_some() && !trace {
+                    search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), minimum);
+                }
+                model
+            }
+        };
+        search.configure_order(order_model, minimum, sample_limit);
         let solution = match search.solve(self.root, trace) {
             Ok(output) => Some(Solution {
                 value: output.value,

@@ -119,7 +119,7 @@ impl FinishSearch {
             return Ok(false);
         }
         let proof = search.proof(p);
-        if let Some(proof) = proof.filter(|&proof| epoch.accepts(proof)) {
+        if let Some(proof) = search.accepted_proof(p, epoch) {
             if proof.winner != self.winner {
                 return Ok(false);
             }
@@ -129,7 +129,7 @@ impl FinishSearch {
         }
         // With both resources disabled, repetition is Alive. A Dead
         // certificate still needs the history check to give an upper bound.
-        if p.node.is_some()
+        if search.has_complete_graph(p)
             && !p.resources.pass
             && !p.resources.ko
             && self.winner == Side::Attack
@@ -143,7 +143,7 @@ impl FinishSearch {
         let previous_min_rank = epoch.push(p, proof);
         let result = (|| {
             let hint = search.hint(p);
-            let mut children = search.children(p);
+            let mut children = search.children(p)?;
             children.sort_by_key(|child| {
                 if child.priority != 0 && hint == Some(child.movement) {
                     1
@@ -165,7 +165,7 @@ impl FinishSearch {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Board, BoardEdge, BoardGraph, Config, Grid, History, Move, ProvenBoard};
+    use super::super::{board_graph::{BoardEdge, BoardGraph, BoardNode}, history::History, Board, Config, Grid, Move};
     use super::*;
 
     #[test]
@@ -186,27 +186,28 @@ mod tests {
         ];
         let mut graph = BoardGraph::default();
         for (id, targets) in links.into_iter().enumerate() {
-            graph.nodes.push(ProvenBoard {
-                config: Config {
-                    board: Board([1 << id, 0]),
-                    goals: 1,
-                    turn: turns[id],
-                    ban: None,
-                },
-                winner: targets.is_empty().then_some(Side::Attack),
-                first_edge: graph.edges.len(),
-                proofs: [None; 2],
-            });
-            graph
-                .edges
-                .extend(targets.iter().enumerate().map(|(point, &child)| BoardEdge {
-                    point: Some(point as u8),
-                    child,
-                    irreversible: false,
-                }));
+            let config = Config {
+                board: Board([1 << id, 0]),
+                goals: 1,
+                turn: turns[id],
+                ban: None,
+            };
+            graph.layouts.push(config.layout());
+            let mut node = BoardNode::new(config, id as u32);
+            node.start_edges(graph.edges.len());
+            node.set_terminal(targets.is_empty().then_some(Side::Attack));
+            node.set_counts([targets.len() as u8; 2]);
+            graph.nodes.push(node);
+            graph.edges.extend(
+                targets
+                    .iter()
+                    .enumerate()
+                    .map(|(point, &child)| BoardEdge::new(child, Some(point as u8), false)),
+            );
         }
+        graph.proofs = [vec![None; graph.nodes.len()], vec![None; graph.nodes.len()]];
         let root = Position {
-            config: graph.nodes[0].config,
+            config: graph.nodes[0].state.config(&graph.layouts),
             node: Some(0),
             resources: Resources {
                 pass: true,

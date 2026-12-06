@@ -76,7 +76,7 @@ def private_name(name):
     return (bool(PRIVATE_DIRS.intersection(part.lower() for part in path.parts))
             or base == "ld40000.zip" or RAW_NAME.fullmatch(base) is not None
             or (base.startswith("gotools-")
-                and base.endswith((".sgf", ".pdf", ".png", ".svg", ".tsv", ".pairs", ".cnn"))))
+                and base.endswith((".sgf", ".pdf", ".png", ".svg", ".tsv", ".json", ".pairs", ".cnn"))))
 
 
 def private_header(prefix):
@@ -95,6 +95,7 @@ def private_header(prefix):
     if re.match(br"\s*Copyright\s+1994\s+Thomas Wolf\s+All Rights Reserved", prefix):
         return True
     return (b"AP[golver-private-gotools:" in prefix and prefix.lstrip().startswith(b"(;")
+            or re.match(br'\{\s*"format"\s*:\s*1\s*,\s*"suite"\s*:\s*"golver-private-gotools/', prefix) is not None
             or re.search(br"(?:^|\n)golver-private-gotools/[^\r\n\t]+\t", prefix) is not None
             or b"golver-private-gotools" in prefix.split(b"\n", 1)[0].split(b"\t"))
 

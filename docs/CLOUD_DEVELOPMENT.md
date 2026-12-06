@@ -1,6 +1,6 @@
 # Codex Cloud での Rust と Lean の開発
 
-`golver` の非公開 GitHub リポジトリを Codex Cloud の環境に追加する。現行の無限パス規則と比較用の再訪規則は、共通の抽象遷移図を使って Rust と Lean で確認する。 [ゲームモデルと証明の範囲](GAME_MODEL.md#lean-で示した性質)
+`golver` の GitHub リポジトリを Codex Cloud の環境に追加する。互換エンジンの再訪規則は、共通の抽象遷移図を使って Rust と Lean で確認する。 [現行ソルバの設計](DESIGN.md) · [互換エンジンの証明の範囲](GAME_MODEL.md#lean-で示した性質)
 
 ## 環境の準備
 

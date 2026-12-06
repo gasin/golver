@@ -55,6 +55,48 @@ fn cnn_order_preserves_public_benchmark_values_and_traces() {
 }
 
 #[test]
+fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
+    use tsumego_core::solver::tsumego_spec::{Game, MoveRanker, Value, DEFAULT_CNN_MIN_CANDIDATES};
+
+    for name in ["cap-001", "chosei-001", "ko-001"] {
+        let path = fixture_path(&format!("../benchmarks/spec-v1/{name}.sgf"));
+        let (problem, points) = load_problem_with_move_points(&path, 361).unwrap();
+        let game = Game::new(&problem.board, problem.to_play, &[problem.target], &points.unwrap()).unwrap();
+        let exact = game.solve_breadth_first(
+            100_000, false, Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES,
+        ).unwrap().solution.unwrap().value;
+        assert_eq!(game.solve(100_000, false).unwrap().solution.unwrap().value, exact, "{name}");
+        let result = game.prove_board_terminal(
+            100_000, Some(MoveRanker::bundled_proof_cost()), DEFAULT_CNN_MIN_CANDIDATES,
+        ).unwrap();
+        if matches!(exact, Value::Ko(_)) {
+            assert!(result.solution.is_none(), "{name}");
+        } else {
+            assert_eq!(result.solution.unwrap().value, exact, "{name}");
+        }
+        let shared = game.solve_with_shared_proof(
+            100_000, Some(MoveRanker::bundled_proof_cost()), DEFAULT_CNN_MIN_CANDIDATES,
+        ).unwrap();
+        assert_eq!(shared.solution.unwrap().value, exact, "{name}");
+        let report = game.solve_on_demand(
+            100_000, true, Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES,
+        ).unwrap();
+        let solved = report.solution.unwrap();
+        let reference = game.solve(100_000, true).unwrap().solution.unwrap();
+        assert_eq!(solved.value, exact, "{name}");
+        assert_eq!(solved.initial, reference.initial, "{name}");
+        let trace = solved.line.unwrap();
+        let expected_trace = reference.line.unwrap();
+        assert_eq!(trace.end, expected_trace.end, "{name}");
+        assert_eq!(trace.deactivations, expected_trace.deactivations, "{name}");
+        let moves = |trace: tsumego_core::solver::tsumego_spec::Line| {
+            trace.steps.into_iter().map(|step| (step.point, step.paid_ko)).collect::<Vec<_>>()
+        };
+        assert_eq!(moves(trace), moves(expected_trace), "{name}");
+    }
+}
+
+#[test]
 fn parse_minimal_sgf_to_problem() {
     const MINIMAL_SGF: &str = r#"(;SZ[5]PL[B]AB[cc]AW[bc][cb]TR[cc]MA[bc])"#;
     let p = parse_sgf_to_problem(MINIMAL_SGF, 400).unwrap();

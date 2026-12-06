@@ -1,6 +1,6 @@
 //! CLI: `validate` (load + region), `solve` (validate + static life).
 
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, time::Instant};
 
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,6 +15,15 @@ use tsumego_core::{
 };
 use tsumego_core::solver::tsumego_spec::{self, MoveRanker, DEFAULT_CNN_MIN_CANDIDATES};
 use tsumego_sgf::{load_setup, Setup};
+
+fn peak_rss_kib() -> Option<u64> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    let field = status.lines().find_map(|line| line.strip_prefix("VmHWM:"))?;
+    field.split_whitespace().next()?.parse().ok()
+}
 
 #[derive(Parser)]
 #[command(name = "tsumego_cli")]
@@ -44,17 +53,32 @@ enum Cmd {
     Solve {
         #[command(flatten)]
         args: SgfArgs,
-        /// Use a locally trained CNN to order current-spec moves.
+        /// Replace the bundled CNN with a local current-spec model.
         #[arg(long, value_name = "FILE")]
         model: Option<PathBuf>,
-        /// Minimum continuing candidates before calling the CNN.
-        #[arg(long, requires = "model", default_value_t = DEFAULT_CNN_MIN_CANDIDATES,
+        /// Disable CNN move ordering.
+        #[arg(long, conflicts_with_all = ["model", "cnn_min_candidates"])]
+        no_cnn: bool,
+        /// Minimum continuing candidates before calling the CNN (default: 4).
+        #[arg(long,
               value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(2..))]
-        cnn_min_candidates: usize,
-        /// Write up to 512 cutoff comparisons to a private training file.
+        cnn_min_candidates: Option<usize>,
+        /// Write up to 512 training comparisons. With --finite-proof, compare measured proof costs.
         #[arg(long, value_name = "FILE")]
         collect_cnn: Option<PathBuf>,
-        /// Print the work counters for the current-spec solver to stderr.
+        /// Experimentally look for a finite board win. May return Unknown for any other result.
+        #[arg(long, conflicts_with = "show_trace")]
+        finite_proof: bool,
+        /// Interleave finite proofs and the exact solver on one board graph (experimental).
+        #[arg(long, conflicts_with_all = ["finite_proof", "show_trace", "collect_cnn"])]
+        shared_proof: bool,
+        /// Use on-demand expansion even when requesting a complete trace.
+        #[arg(long, conflicts_with_all = ["finite_proof", "shared_proof", "collect_cnn"])]
+        on_demand: bool,
+        /// Expand the board graph first, including when requesting only the value.
+        #[arg(long, conflicts_with_all = ["finite_proof", "shared_proof", "on_demand", "collect_cnn"])]
+        breadth_first: bool,
+        /// Print the work counters, exact value and solve time to stderr.
         #[arg(long)]
         stats: bool,
         /// Maximum move evaluations for the XQ solver.
@@ -179,8 +203,13 @@ fn main() {
         Cmd::Solve {
             args,
             model,
+            no_cnn,
             cnn_min_candidates,
             collect_cnn,
+            finite_proof,
+            shared_proof,
+            on_demand,
+            breadth_first,
             stats,
             move_budget,
             full_board_moves,
@@ -210,7 +239,7 @@ fn main() {
                     eprintln!("Legacy debug flags are unavailable for SGF with an XQ move domain");
                     std::process::exit(1);
                 }
-                let ranker = model.as_ref().map(|path| {
+                let custom_ranker = model.as_ref().map(|path| {
                     let bytes = fs::read(path).unwrap_or_else(|error| {
                         eprintln!("ModelError: {}: {error}", path.display());
                         std::process::exit(1);
@@ -220,22 +249,53 @@ fn main() {
                         std::process::exit(1);
                     })
                 });
+                let bundled = if finite_proof || shared_proof { MoveRanker::bundled_proof_cost } else { MoveRanker::bundled };
+                let ranker = custom_ranker.as_ref().or_else(|| (!no_cnn).then(bundled));
                 let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, &points)
                     .unwrap_or_else(|error| {
                         eprintln!("ValidationError: {error}");
                         std::process::exit(1);
                     });
-                let (report, examples) = game.solve_with_order(
-                    move_budget.unwrap_or(10_000_000) as u64,
-                    show_trace,
-                    ranker.as_ref(),
-                    cnn_min_candidates,
-                    if collect_cnn.is_some() { 512 } else { 0 },
-                ).unwrap_or_else(|error| {
+                let start = Instant::now();
+                let work = move_budget.unwrap_or(10_000_000) as u64;
+                let minimum = cnn_min_candidates.unwrap_or(DEFAULT_CNN_MIN_CANDIDATES);
+                let report = if finite_proof {
+                    game.prove_board_terminal(work, ranker, minimum).map(|report| (report, None))
+                } else if shared_proof {
+                    game.solve_with_shared_proof(work, ranker, minimum).map(|report| (report, None))
+                } else if on_demand {
+                    game.solve_on_demand(work, show_trace, ranker, minimum).map(|report| (report, None))
+                } else if breadth_first {
+                    game.solve_breadth_first(work, show_trace, ranker, minimum).map(|report| (report, None))
+                } else {
+                    game.solve_with_order(work, show_trace, ranker, minimum,
+                        if collect_cnn.is_some() { 512 } else { 0 })
+                        .map(|(report, examples)| (report, Some(examples)))
+                };
+                let (report, examples) = report.unwrap_or_else(|error| {
                     eprintln!("SolveError: {error}");
                     std::process::exit(1);
                 });
+                if stats {
+                    let solve_ns = start.elapsed().as_nanos();
+                    let value = report.solution.as_ref().map_or_else(
+                        || "Unknown".to_owned(),
+                        |solution| solution.value.to_string(),
+                    );
+                    eprintln!("rule_states={} attack_states={} board_states={}",
+                        report.rule_states, report.attack_states, report.board_states);
+                    if let Some(rss) = peak_rss_kib() {
+                        eprintln!("value={value} solve_ns={solve_ns} peak_rss_kib={rss}");
+                    } else {
+                        eprintln!("value={value} solve_ns={solve_ns}");
+                    }
+                }
                 if let Some(path) = collect_cnn {
+                    let examples = examples.unwrap_or_else(|| game.collect_proof_costs(work)
+                        .unwrap_or_else(|error| {
+                            eprintln!("TrainingDataError: {error}");
+                            std::process::exit(1);
+                        }));
                     let mut output = fs::OpenOptions::new();
                     output.write(true).create_new(true);
                     #[cfg(unix)]
@@ -247,15 +307,14 @@ fn main() {
                             std::process::exit(1);
                         });
                 }
-                if stats {
-                    eprintln!("rule_states={} attack_states={} board_states={}",
-                        report.rule_states, report.attack_states, report.board_states);
-                }
                 print_spec(report, show_trace);
                 return;
             }
-            if model.is_some() || move_budget.is_some() || collect_cnn.is_some() || stats {
-                eprintln!("--model, --move-budget, --collect-cnn and --stats require an XQ move domain");
+            if model.is_some() || no_cnn || cnn_min_candidates.is_some()
+                || move_budget.is_some() || collect_cnn.is_some() || stats
+                || finite_proof || shared_proof || on_demand || breadth_first
+            {
+                eprintln!("CNN options, --move-budget, search modes and --stats require an XQ move domain");
                 std::process::exit(1);
             }
             if let Err(e) = validate_v1(problem.clone()) {

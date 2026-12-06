@@ -9,7 +9,7 @@
 |------|------|
 | [`sgf/`](sgf/README.md) | 実盤面の読み込み、盤上着手、指定手順からの判定を検証する。ケースごとに `case.toml` と `problem.sgf` を置く。 |
 | [`game_model/`](game_model/README.md) | 履歴やパスの分岐を小さな遷移図で指定し、Rust と Lean を同じ期待値で検証する。 |
-| [`benchmarks/`](benchmarks/README.md) | 4路盤と6路盤の個別計測用入力。`--include-benchmarks` で SGF ケースとまとめて測定できる。 |
+| [`benchmarks/`](benchmarks/README.md) | 現行仕様の公開固定セットと、互換探索の個別計測用入力。 |
 
 ## SGF サブツリー（`fixtures/sgf/`）
 

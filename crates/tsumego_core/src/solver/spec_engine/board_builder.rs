@@ -1,0 +1,304 @@
+//! Reachable board graph under construction, shared by finite proof and exact search.
+use super::{
+    board_graph::{board_proofs, BoardEdge, BoardGraph, BoardIndex, BoardNode, BoardProof,
+        Parents, RootProofs},
+    BoardMove, Config, Move, Result, Search, Side,
+};
+mod closed_region;
+
+pub(super) struct BoardBuilder {
+    index: BoardIndex,
+    pub(super) nodes: Vec<BoardNode>,
+    pub(super) edges: Vec<BoardEdge>,
+    value_only: bool,
+    next: usize,
+    root_proofs: Option<RootProofs>,
+    no_ko_proofs: Option<RootProofs>,
+    closed: Vec<bool>,
+    moves: Vec<BoardMove>,
+    region_scratch: closed_region::RegionScratch,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position};
+
+    #[test]
+    fn pass_reuses_the_layout_key_through_index_growth() {
+        let config = Config {
+            board: Board([1, 6]),
+            turn: Side::Attack,
+            ban: Some(3),
+            goals: 2,
+        };
+        let mut index = BoardIndex::default();
+        let mut nodes = Vec::new();
+        let root = index.node(config, &mut nodes).unwrap();
+        let board = nodes[root as usize].state.board_id;
+        let passed = Config { turn: Side::Defense, ban: None, ..config };
+        let after_pass = index.node_on_board(board, passed, &mut nodes).unwrap();
+        assert_ne!(after_pass, root);
+        assert_eq!(index.layouts.len(), 1);
+        assert_eq!(nodes[after_pass as usize].state.config(&index.layouts), passed);
+
+        for point in 3..80 {
+            let other = Config { board: Board([1 << point, 6]), ..config };
+            index.node(other, &mut nodes).unwrap();
+        }
+        assert_eq!(index.node(config, &mut nodes).unwrap(), root);
+        assert_eq!(index.node(passed, &mut nodes).unwrap(), after_pass);
+        let other_goal = index.node(Config { goals: 4, ..config }, &mut nodes).unwrap();
+        assert_ne!(nodes[other_goal as usize].state.board_id, board);
+    }
+
+    #[test]
+    fn a_late_proof_cannot_cross_an_active_ancestor() {
+        let config = Config {
+            board: Board([1, 2]),
+            turn: Side::Attack,
+            ban: None,
+            goals: 2,
+        };
+        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
+        let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
+        graph.enable_phase_proofs();
+        let defender = Config { turn: Side::Defense, ..config };
+        graph.nodes.push(BoardNode::new(defender, 0));
+        graph.nodes.push(BoardNode::new(config, 0));
+        let ancestor = Position { node: Some(0), ..Position::root(config) };
+        let current = Position { node: Some(1), ..Position::root(defender) };
+        let mut epoch = Epoch::default();
+        epoch.push(ancestor, None);
+
+        // 1 needs to pass through the already visited 0 to reach terminal 2.
+        graph.nodes[0].start_edges(0);
+        graph.nodes[1].start_edges(1);
+        graph.nodes[0].set_counts([1; 2]);
+        graph.nodes[1].set_counts([1; 2]);
+        graph.edges = [2, 0].into_iter().map(|child| BoardEdge::new(child, None, false)).collect();
+        let proofs = graph.root_proofs.as_mut().unwrap();
+        proofs.expanded(0, &graph.nodes, &graph.edges, true).unwrap();
+        proofs.expanded(1, &graph.nodes, &graph.edges, true).unwrap();
+        graph.prove_terminal(2, Side::Attack);
+        search.pending_graph = Some(graph);
+
+        assert!(search.accepted_proof(current, &epoch).is_none());
+        assert_eq!(search.accepted_proof(current, &Epoch::default()).unwrap().distance, 2);
+
+        let children = [Child {
+            movement: Move::Pass,
+            node: Some(1),
+            config: defender,
+            irreversible: false,
+            priority: 3,
+        }];
+        assert_eq!(search.prove_children(ancestor, &epoch, &children, &mut [false; 129]), None);
+        let mut epoch = Epoch::default();
+        epoch.push(current, None);
+        assert_eq!(search.prove_children(ancestor, &epoch, &children, &mut [false; 129]), None);
+        assert_eq!(
+            search.prove_children(ancestor, &Epoch::default(), &children, &mut [false; 129]),
+            Some(Move::Pass),
+        );
+
+        let returning = [Child {
+            movement: Move::Play(0),
+            node: Some(0),
+            config,
+            irreversible: false,
+            priority: 3,
+        }];
+        let mut losses = [false; 129];
+        let mut before_return = Epoch::default();
+        before_return.push(ancestor, None);
+        assert_eq!(
+            search.prove_children(current, &before_return, &returning, &mut losses),
+            None,
+        );
+        assert!(!losses[0]);
+        assert_eq!(
+            search.prove_children(current, &Epoch::default(), &returning, &mut losses),
+            None,
+        );
+        assert!(losses[0]);
+    }
+}
+
+impl BoardBuilder {
+    pub(super) fn new(search: &mut Search<'_>, root: Config, value_only: bool) -> Result<Self> {
+        let mut index = BoardIndex::new(&search.grid, root);
+        let mut nodes = Vec::new();
+        index.node(root, &mut nodes)?;
+        let key = search.grid.terminal_key(root);
+        index.facts[0].terminal = if search.grid.terminal_area.is_some() {
+            search.end.get(&key).copied()
+        } else {
+            search.end.remove(&key)
+        };
+        Ok(Self {
+            index,
+            nodes,
+            edges: Vec::new(),
+            value_only,
+            next: 0,
+            root_proofs: value_only.then(RootProofs::default),
+            no_ko_proofs: None,
+            closed: Vec::new(),
+            moves: Vec::new(),
+            region_scratch: closed_region::RegionScratch::default(),
+        })
+    }
+
+    pub(super) fn enable_phase_proofs(&mut self) {
+        self.root_proofs.get_or_insert_with(RootProofs::default);
+        self.no_ko_proofs = Some(RootProofs::default());
+    }
+
+    pub(super) fn stop_phase_proofs(&mut self) {
+        self.no_ko_proofs = None;
+        if !self.value_only {
+            self.root_proofs = None;
+        }
+    }
+
+    pub(super) fn fifo_next(&mut self) -> Option<usize> {
+        while let Some(node) = self.nodes.get(self.next) {
+            if !node.expanded() {
+                return Some(self.next);
+            }
+            self.next += 1;
+        }
+        None
+    }
+
+    pub(super) fn config(&self, id: usize) -> Config {
+        self.nodes[id].state.config(&self.index.layouts)
+    }
+
+    pub(super) fn expanded_nonterminal(&self, id: usize) -> bool {
+        let node = &self.nodes[id];
+        node.expanded() && node.terminal().is_none()
+    }
+
+    pub(super) fn terminal(&mut self, search: &mut Search<'_>, id: usize) -> Result<Option<Side>> {
+        let node = &mut self.nodes[id];
+        let fact = &mut self.index.facts[node.state.board_id as usize];
+        let terminal = if let Some(winner) = fact.terminal {
+            winner
+        } else {
+            let config = node.state.config(&self.index.layouts);
+            let winner = search.board_end(config, search.grid.terminal_area.is_some())?;
+            fact.terminal = Some(winner);
+            winner
+        };
+        node.set_terminal(terminal);
+        Ok(terminal)
+    }
+
+    pub(super) fn prove_terminal(&mut self, id: usize, winner: Side) {
+        for proofs in self.root_proofs.iter_mut().chain(self.no_ko_proofs.iter_mut()) {
+            proofs.register_terminal(id as u32, winner, &self.nodes);
+        }
+    }
+
+    pub(super) fn expand(&mut self, search: &mut Search<'_>, id: usize) -> Result<()> {
+        if self.nodes[id].expanded() {
+            return Ok(());
+        }
+        search.charge()?;
+        search.board_states += 1;
+        let terminal = self.terminal(search, id)?;
+        let config = self.config(id);
+        let board_id = self.nodes[id].state.board_id;
+        self.nodes[id].start_edges(self.edges.len());
+        if terminal.is_none() {
+            // A winning board terminal cuts the remaining moves if the move
+            // is legal in either ko phase. Keep trace ties and root choices.
+            let cut_on_win = self.value_only || id != 0;
+            for child in search.generate_children(config, true) {
+                if cut_on_win
+                    && child.terminal == Some(config.turn)
+                    && !matches!(child.movement, Move::Play(q) if config.ban == Some(q as u8))
+                {
+                    if self.value_only {
+                        self.moves.clear();
+                    }
+                    self.moves.push(child);
+                    break;
+                }
+                self.moves.push(child);
+            }
+            for child in self.moves.drain(..) {
+                let point = match child.movement {
+                    Move::Play(q) => Some(q as u8),
+                    Move::Pass => None,
+                };
+                let paid = point.is_some() && point == config.ban;
+                let child_id = if child.movement == Move::Pass {
+                    self.index.node_on_board(board_id, child.config, &mut self.nodes)?
+                } else {
+                    self.index.node(child.config, &mut self.nodes)?
+                };
+                if let Some(winner) = child.terminal {
+                    let node = &mut self.nodes[child_id as usize];
+                    node.set_terminal(Some(winner));
+                    let fact = &mut self.index.facts[node.state.board_id as usize];
+                    debug_assert!(fact.terminal.is_none_or(|value| value == Some(winner)));
+                    fact.terminal = Some(Some(winner));
+                }
+                self.edges.push(BoardEdge::new(child_id, point, child.irreversible));
+                self.nodes[id].add_edge(paid);
+            }
+        }
+        if let Some(proofs) = &mut self.root_proofs {
+            proofs.expanded(id, &self.nodes, &self.edges, true)?;
+        }
+        if let Some(proofs) = &mut self.no_ko_proofs {
+            proofs.expanded(id, &self.nodes, &self.edges, false)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn root_winner(&self) -> Option<Side> {
+        self.proof(0).map(|proof| proof.winner)
+    }
+
+    pub(super) fn proof(&self, id: usize) -> Option<BoardProof> {
+        self.root_proofs.as_ref()?.proof(id)
+    }
+
+    pub(super) fn phase_proof(&self, id: usize, ko: bool) -> Option<BoardProof> {
+        if ko { self.proof(id) } else { self.no_ko_proofs.as_ref()?.proof(id) }
+    }
+
+    pub(super) fn root_board_proof(&self) -> Option<Side> {
+        let parents = Parents::new(&self.nodes, &self.edges);
+        board_proofs(&self.nodes, &parents, true)[0].map(|proof| proof.winner)
+    }
+
+    pub(super) fn finish(self) -> BoardGraph {
+        let Self {
+            mut index,
+            nodes,
+            mut edges,
+            root_proofs,
+            no_ko_proofs,
+            moves,
+            region_scratch,
+            ..
+        } = self;
+        let layouts = std::mem::take(&mut index.layouts);
+        drop((index, root_proofs, no_ko_proofs, moves, region_scratch));
+        let parents = Parents::new(&nodes, &edges);
+        let without_ko = board_proofs(&nodes, &parents, false);
+        let with_ko = board_proofs(&nodes, &parents, true);
+        parents.mark_component_exits(&nodes, &mut edges);
+        BoardGraph {
+            layouts,
+            nodes,
+            edges,
+            proofs: [without_ko, with_ko],
+        }
+    }
+}
