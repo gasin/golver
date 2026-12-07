@@ -17,4 +17,4 @@
 
 対象は Thomas Wolf の研究用配布 `ld40000.zip`。変換は外壁が単色の問題を採用し、内側の反対色で最大の連を対象にする。同数なら SGF 座標順。対象から外壁と外の領域を越えずに到達できる交点を着手範囲とする。同一の初期配置・対象・範囲は重複除外し、黒先と白先を1件ずつ作る。原典の解答は使用しない。
 
-4万題には個人利用・再配布に関する条件がある。原本・変換 SGF・個別結果は Git 管理外で扱い、公開するのは集計値に限る。 [公式配布](https://lie.math.brocku.ca/GoTools/htdocs/download.html) · [利用条件](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs)
+4万題には個人利用・再配布に関する条件がある。原本・変換 SGF・個別結果は Git 管理外で扱い、計測結果は集計値を公開する。 [公式配布](https://lie.math.brocku.ca/GoTools/htdocs/download.html) · [利用条件](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs)

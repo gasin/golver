@@ -13,7 +13,8 @@ pub(super) const PATCH: usize = 25;
 const PHASES: usize = 8;
 const MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-order-cnn-v1\n";
 const BOARD_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-board-order-cnn-v2\n";
-const SPATIAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-spatial-order-cnn-v3\n";
+const SPATIAL_MODEL_HEADER: &[u8] = b"golver-spec-spatial-order-cnn-v3\n";
+const PRIVATE_SPATIAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-spatial-order-cnn-v3\n";
 const RESIDUAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-residual-order-cnn-v4\n";
 const BUNDLED_MODEL_HEADER: &[u8] = b"golver-spec-order-cnn-v1\n";
 const BUNDLED_MODEL: &[u8] = include_bytes!("bundled-order.cnn");
@@ -52,7 +53,9 @@ impl MoveRanker {
         const RESIDUAL_COUNT: usize = SPATIAL_COUNT + ResidualWeights::COUNT;
         let (bytes, count) = if let Some(bytes) = bytes.strip_prefix(BOARD_MODEL_HEADER) {
             (bytes, COUNT + board_order::CELLS * CHANNELS * HIDDEN)
-        } else if let Some(bytes) = bytes.strip_prefix(SPATIAL_MODEL_HEADER) {
+        } else if let Some(bytes) = bytes.strip_prefix(SPATIAL_MODEL_HEADER)
+            .or_else(|| bytes.strip_prefix(PRIVATE_SPATIAL_MODEL_HEADER))
+        {
             (bytes, SPATIAL_COUNT)
         } else if let Some(bytes) = bytes.strip_prefix(RESIDUAL_MODEL_HEADER) {
             (bytes, RESIDUAL_COUNT)

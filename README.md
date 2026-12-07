@@ -18,4 +18,6 @@ cargo run --release --locked -p tsumego_cli -- solve --sgf fixtures/sgf/cases/on
 
 `XQ` のある問題では、リポジトリのルートで CLI を実行すると、`gotools-default-order.cnn` があれば通常探索に使う。同梱CNNは、この設定がない環境、ブラウザ版、CLIの `solve --bundled-cnn` で使う。`solve --no-cnn` で無効化でき、`solve --model <重みファイル>` で明示的に選べる。`XQ` のない問題は従来の互換解析を使う。 [学習と計測](docs/VERIFICATION.md#現行仕様のcnn)
 
+GoToolsで学習した位置保持CNNは `solve --model models/spatial-pair-v3.cnn` で選べる。 [重みと学習元](models/README.md)
+
 探索の改善は公開固定21題と、ローカルの GoTools 固定セットで比較する。 [現行ソルバの探索仕様](docs/SPEC_SEARCH.md) · [性能基準](docs/benchmarks/README.md) · [計測と比較の手順](docs/VERIFICATION.md#ネイティブ)

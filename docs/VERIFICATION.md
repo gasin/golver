@@ -64,6 +64,8 @@ OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/rele
 
 GoTools を用いたローカル学習では、収集結果と重みを Git 管理外の所有者専用ディレクトリに保存する。
 
+公開した位置保持・ペア教師版は `solve --model models/spatial-pair-v3.cnn` で選べる。 [重みと学習元](../models/README.md)
+
 位置保持・ペア教師版を CLI の通常探索の既定にする場合は、リポジトリのルートで `ln -s "$BOARD_CNN_DIR/gotools-board-spatial4488.cnn" gotools-default-order.cnn` を使う。この名前のリンクは Git の除外対象。CLI は実行ディレクトリのリンクを読み、`--model` を明示した場合はそちらを優先する。同梱版との比較には `--bundled-cnn` を使う。証明専用モードと教師収集では設定を明示できる。ベンチマークスクリプトは計測する重みを明示して、そのハッシュを記録する。
 
 ```sh
