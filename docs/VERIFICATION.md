@@ -50,9 +50,9 @@ CI は公開セットを1回計時し、比較結果とコミット別の JSON �
 
 ### 現行仕様のCNN
 
-同梱の CNN は、通常の盤上候補が4手以上ある場合に着手順を付ける。CLI と Wasm は同じ重みを使う。`--no-cnn` で無効化し、`--model <重みファイル>` で差し替える。起動する候補手の数は `--cnn-min-candidates` で指定する。ベンチマークのスナップショットには重みの SHA-256 と起動条件を記録する。
+通常探索では、CLIとWasmの両方がGoTools学習済みの位置保持・ペア教師版を使う。通常の盤上候補が4手以上ある場合に着手順を付ける。`--no-cnn` で無効化し、`--model <重みファイル>` で差し替える。起動する候補手の数は `--cnn-min-candidates` で指定する。ベンチマークのスナップショットには重みの SHA-256 と起動条件を記録する。
 
-同梱の重みは、合成局面3,072件の訓練用と512件の検証用から、同じ探索窓での枝刈り成功手と失敗手を収集して NumPy で学習した。合成局面だけから再学習するには `OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/release/tsumego_cli --output /tmp/golver-bundled-order.cnn` を実行する。
+従来の通常探索用モデル `crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn` は、合成局面3,072件の訓練用と512件の検証用から、同じ探索窓での枝刈り成功手と失敗手を収集して NumPy で学習した。再学習するには `OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/release/tsumego_cli --output /tmp/golver-bundled-order.cnn` を実行する。
 
 `solve --finite-proof` は、盤面終端への有限手数の勝ちを探す値のみの実験モードとなる。同梱の証明コスト用 CNN を展開中に使う。コウや、予算内に有限証明が見つからなかった局面は `Unknown` となる。計測スクリプトでは `run --finite-proof --mode value` を指定する。このモードで CLI の `--collect-cnn` を指定すると、盤上の候補手ごとに空のキャッシュから基準探索を行い、確定した証明の評価数で比較ペアを出力する。予算切れの候補は比較から省く。
 
@@ -64,9 +64,7 @@ OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/rele
 
 GoTools を用いたローカル学習では、収集結果と重みを Git 管理外の所有者専用ディレクトリに保存する。
 
-公開した位置保持・ペア教師版は `solve --model models/spatial-pair-v3.cnn` で選べる。 [重みと学習元](../models/README.md)
-
-位置保持・ペア教師版を CLI の通常探索の既定にする場合は、リポジトリのルートで `ln -s "$BOARD_CNN_DIR/gotools-board-spatial4488.cnn" gotools-default-order.cnn` を使う。この名前のリンクは Git の除外対象。CLI は実行ディレクトリのリンクを読み、`--model` を明示した場合はそちらを優先する。同梱版との比較には `--bundled-cnn` を使う。証明専用モードと教師収集では設定を明示できる。ベンチマークスクリプトは計測する重みを明示して、そのハッシュを記録する。
+CLI は実行ディレクトリに `gotools-default-order.cnn` があればそれを優先する。`--bundled-cnn` は同梱の位置保持・ペア教師版を使い、`--model` は指定したファイルを使う。ベンチマークスクリプトは計測する重みのハッシュを記録する。従来の基準と重みをそろえて計測するときは `--model crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn` を指定する。 [重みと学習元](../models/README.md)
 
 ```sh
 python3 scripts/collect-spec-cnn.py "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR" \

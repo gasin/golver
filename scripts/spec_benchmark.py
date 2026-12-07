@@ -20,8 +20,8 @@ from gotools_private import private_path, private_root
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "fixtures/benchmarks/spec-v1.json"
-BUNDLED_MODEL = ROOT / "crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn"
-BUNDLED_PROOF_MODEL = BUNDLED_MODEL.with_name("bundled-proof-cost.cnn")
+BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
+BUNDLED_PROOF_MODEL = ROOT / "crates/tsumego_core/src/solver/spec_engine/bundled-proof-cost.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
 VALUE = re.compile(r"(?:Alive|Dead|Unknown|Ko\(-?\d+(?:/\d+)?(?:,-?\d+(?:/\d+)?){3}\))")
 BOARD_LIMIT = "ValidationError: spec solver supports up to 128 intersections after trimming empty margins"

@@ -17,7 +17,7 @@ const SPATIAL_MODEL_HEADER: &[u8] = b"golver-spec-spatial-order-cnn-v3\n";
 const PRIVATE_SPATIAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-spatial-order-cnn-v3\n";
 const RESIDUAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-residual-order-cnn-v4\n";
 const BUNDLED_MODEL_HEADER: &[u8] = b"golver-spec-order-cnn-v1\n";
-const BUNDLED_MODEL: &[u8] = include_bytes!("bundled-order.cnn");
+const BUNDLED_MODEL: &[u8] = include_bytes!("../../../../../models/spatial-pair-v3.cnn");
 const BUNDLED_PROOF_COST_MODEL: &[u8] = include_bytes!("bundled-proof-cost.cnn");
 const EXAMPLE_HEADER: &[u8] = b"golver-private-gotools\nspec-order-pairs-v1\n";
 pub const DEFAULT_CNN_MIN_CANDIDATES: usize = 4;
@@ -33,7 +33,7 @@ pub struct MoveRanker {
 }
 
 impl MoveRanker {
-    /// The current-spec model trained on synthetic positions and shipped with golver.
+    /// The bundled spatial ordering CNN trained on GoTools positions.
     pub fn bundled() -> &'static Self {
         static RANKER: OnceLock<MoveRanker> = OnceLock::new();
         RANKER.get_or_init(|| Self::from_bytes(BUNDLED_MODEL).expect("valid bundled CNN weights"))
