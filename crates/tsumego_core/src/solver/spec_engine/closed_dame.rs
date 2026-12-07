@@ -1,58 +1,122 @@
-use super::{points, Bits, Board, Grid, Side};
+use super::{points, Bits, Board, Config, Grid, Side};
 
 impl Grid {
-    /// The attacker can kill the enclosed chain, even if the defender plays first.
-    pub(super) fn enclosed_dead(&self, board: Board) -> bool {
-        let attackers = board.stones(Side::Attack);
-        let target = board.stones(Side::Defense);
-        let touching = self.adjacent(target);
+    /// The attacker can kill the enclosed target, even if the defender plays first.
+    pub(super) fn enclosed_target_is_dead(&self, board: Board, goals: Bits) -> bool {
+        self.enclosed_target_captures(board, goals, true)
+    }
+
+    fn enclosed_target_captures(&self, board: Board, goals: Bits, verify_connections: bool) -> bool {
+        let Some(goal) = points(goals).next() else {
+            return false;
+        };
+        let defenders = board.stones(Side::Defense);
+        let target = self.block(goal, defenders);
         let empty = self.on_board & !board.occupied();
-        let liberties = touching & empty;
-        if liberties == 0
-            || liberties & !self.region != 0
-            || target & self.walls[Side::Defense as usize].stones != 0
-        {
+        let liberties = self.adjacent(target) & empty;
+        if goals & !target != 0 || liberties & !self.region != 0 {
             return false;
         }
-        let outside = self.external_stones(board, empty, Side::Attack);
-        let next_to_outside = self.adjacent(outside);
-        if liberties & next_to_outside == 0
-            || self.block(target.trailing_zeros() as usize, target) != target
+        let wall = self.external_stones(board, empty, Side::Attack);
+
+        // Working assumption: in this enclosed domain, insufficient eye
+        // candidates imply the attacker can force capture, including in ko.
+        let wall_neighbors = self.adjacent(wall);
+        if let Some((outside, has_inner_eye)) =
+            self.enclosure_shape(board, target, empty, liberties, wall)
+        {
+            if !self.has_enough_eyes(target, outside, wall_neighbors, has_inner_eye) {
+                return true;
+            }
+        }
+        let reachable = self.connected(target, self.region & !wall);
+        let enclosed = self.target_is_enclosed(board, target, empty, reachable, wall);
+        if enclosed
+            && !self.has_enough_eyes(target, reachable & !target, wall_neighbors, false)
+        {
+            return true;
+        }
+
+        let (protected, reserved) =
+            self.reserve_wall_connections(board, empty, reachable, wall);
+        if protected == 0 {
+            return false;
+        }
+        let wider_wall = wall | protected;
+        let original_room = reachable & !protected;
+        let connected = self.connected(target, self.region & !wider_wall);
+        let room = connected & !target;
+        let wider_wall_neighbors = self.adjacent(wider_wall);
+        if !self.target_is_enclosed(board, target, empty, connected, wider_wall)
+            || self.has_enough_eyes(target, room, wider_wall_neighbors, false)
         {
             return false;
         }
 
-        // Include every capturable attacking stone, even away from the target.
-        // These stones are allowed only inside a pocket bounded by the defender.
-        let intruders = attackers & !outside;
-        let interior = empty | intruders;
+        // Both links of every pair are in the target's room and touch the
+        // permanent wall. When the defender plays one, extend through the
+        // other. If the only available extension touches a protected chain,
+        // extend through its link first. Both actions fill points in the
+        // same room, and before the final capture every protected chain
+        // has become part of the permanent wall.
+        if original_room == connected
+            && reserved & !room == 0
+            && room & !self.adjacent(target) == 0
+            && (room & wider_wall_neighbors & empty).count_ones() >= 2
+        {
+            return true;
+        }
+
+        // Prove the capture on the actual position after connecting, before
+        // treating a protected chain as an external wall.
+        verify_connections && enclosed && self.wall_connection_captures(board, target, empty, reserved)
+    }
+
+    fn enclosure_shape(
+        &self,
+        board: Board,
+        target: Bits,
+        empty: Bits,
+        liberties: Bits,
+        wall: Bits,
+    ) -> Option<(Bits, bool)> {
+        if liberties == 0 || target & self.walls[Side::Defense as usize].stones != 0 {
+            return None;
+        }
+
+        // Include removable attackers even away from the target. They are
+        // allowed only inside a pocket bounded by the defender.
+        let intruders = board.stones(Side::Attack) & !wall;
+        // A separate defender can join the target or be captured. Its points
+        // cannot block a route to an outside liberty in this test.
+        let detached_defenders = board.stones(Side::Defense) & !target;
+        let interior = empty | intruders | detached_defenders;
         let mut remaining = liberties | intruders;
-        let mut has_eye = false;
+        let mut outside = 0;
+        let mut has_inner_eye = false;
         while let Some(point) = points(remaining).next() {
             let area = self.block(point, interior);
-            let border = self.adjacent(area) & !(area | target);
             if area & !self.region != 0 {
-                return false;
+                return None;
             }
-            if border == 0 {
-                if has_eye
-                    || area & !touching != 0
+            if self.adjacent(area) & !(area | target) == 0 {
+                if has_inner_eye
+                    || area & detached_defenders != 0
                     || !self.enclosed_eye_is_dead(area, area & intruders)
                 {
-                    return false;
+                    return None;
                 }
-                has_eye = true;
-            } else if area & (intruders | !next_to_outside) != 0 {
-                return false;
+                has_inner_eye = true;
+            } else {
+                if area & intruders != 0 {
+                    return None;
+                }
+                outside |= area;
             }
             remaining &= !area;
         }
 
-        // Defense cannot move the permanent boundary. Any remaining dame
-        // still touches the wall, so filling them with attack stones is legal.
-        // The attacker can reduce the pocket to at most two adjacent points
-        // and fill the remaining liberties to capture the target.
-        true
+        Some((outside, has_inner_eye))
     }
 
     fn enclosed_eye_is_dead(&self, area: Bits, attackers: Bits) -> bool {
@@ -77,45 +141,98 @@ impl Grid {
         }
     }
 
-    /// The target cannot reach an outside liberty or leave even one eye.
-    pub(super) fn has_closed_eyeless_target(&self, board: Board, goals: Bits) -> bool {
-        let Some(goal) = points(goals).next() else {
+    fn wall_connection_captures(&self, board: Board, target: Bits, empty: Bits, links: Bits) -> bool {
+        let config = Config { board, goals: target, turn: Side::Defense, ban: None };
+        let defense_moves = self.search_region(config) & empty;
+        // Include passes and paid defending recaptures. Each attacking link
+        // joins the permanent wall, so it cannot be a simple ko recapture.
+        std::iter::once(board)
+            .chain(points(defense_moves).filter_map(|point| {
+                self.place_with_liberties(board, Side::Defense, point).map(|p| p.board)
+            }))
+            .all(|board| {
+                let attack = Config { board, turn: Side::Attack, ..config };
+                let playable_links = links & self.search_region(attack) & !board.occupied();
+                points(playable_links).any(|link| {
+                    self.place_with_liberties(board, Side::Attack, link).is_some_and(|p| {
+                        target & p.board.stones(Side::Defense) == 0
+                            || self.enclosed_target_captures(p.board, target, false)
+                    })
+                })
+            })
+    }
+
+    fn target_is_enclosed(
+        &self,
+        board: Board,
+        target: Bits,
+        empty: Bits,
+        reachable: Bits,
+        attack_wall: Bits,
+    ) -> bool {
+        let outside = self.adjacent(reachable) & !(self.region | target | attack_wall);
+        outside == 0 && reachable & self.external_stones(board, empty, Side::Defense) == 0
+    }
+
+    fn has_enough_eyes(&self, target: Bits, room: Bits, wall_neighbors: Bits, has_inner_eye: bool) -> bool {
+        let mut eyes = self.eye_candidates(target, room, wall_neighbors);
+        let Some(first) = eyes.next() else {
             return false;
         };
-        let defenders = board.stones(Side::Defense);
-        let target = self.block(goal, defenders);
-        let empty = self.on_board & !board.occupied();
-        if goals & !target != 0 || self.adjacent(target) & empty & !self.region != 0 {
-            return false;
+        if has_inner_eye {
+            return true;
         }
-
-        // Treat all removable stones outside the target as playable space.
-        // Conservatively allow any unanchored point outside the move area to
-        // become an outside liberty, even if a stone currently occupies it.
-        let attack_wall = self.external_stones(board, empty, Side::Attack);
-        let reachable = self.connected(target, self.region & !attack_wall);
-        let outside = self.adjacent(reachable) & !(self.region | target | attack_wall);
-        if outside != 0 || reachable & self.external_stones(board, empty, Side::Defense) != 0 {
+        let Some(second) = eyes.next() else {
             return false;
-        }
+        };
+        // No three intersections on the square grid are pairwise adjacent.
+        self.edges[first] & (1 << second) == 0 || eyes.next().is_some()
+    }
 
-        // Leaving one point unfilled also covers larger eyes: keep a leaf of
-        // a spanning tree of the eye attached to the chain, and fill the rest.
-        // An articulation point needed to join its own boundary is a false eye.
-        let candidates = reachable & !(target | self.adjacent(attack_wall));
-        !points(candidates).any(|point| {
-            let filled = self.connected(target, reachable & !(1 << point));
+    fn eye_candidates(
+        &self, target: Bits, room: Bits, wall_neighbors: Bits,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let reachable = target | room;
+        let all_touch_target = room & !self.adjacent(target) == 0;
+        points(room & !wall_neighbors).filter(move |&point| {
+            let unfilled = reachable & !(1 << point);
+            let filled = if all_touch_target {
+                unfilled
+            } else {
+                self.connected(target, unfilled)
+            };
             self.edges[point] & !filled == 0
         })
     }
 
-    fn external_stones(&self, board: Board, empty: Bits, side: Side) -> Bits {
-        let stones = board.stones(side);
-        let anchored = self.walls[side as usize].stones;
-        self.connected(
-            anchored | (self.adjacent(empty & !self.region) & stones),
-            stones,
-        )
+    fn reserve_wall_connections(
+        &self,
+        board: Board,
+        empty: Bits,
+        reachable: Bits,
+        attack_wall: Bits,
+    ) -> (Bits, Bits) {
+        let mut available = self.adjacent(attack_wall) & empty & self.region & reachable;
+        let attackers = board.stones(Side::Attack) & !attack_wall;
+        let mut remaining = attackers & reachable;
+        let (mut protected, mut reserved) = (0, 0);
+        while available.count_ones() >= 2 {
+            let Some(point) = points(remaining).next() else {
+                break;
+            };
+            let chain = self.block(point, attackers);
+            remaining &= !chain;
+            let bridges = self.adjacent(chain) & available;
+            if bridges.count_ones() >= 2 {
+                let pair = points(bridges)
+                    .take(2)
+                    .fold(0, |bits, point| bits | (1 << point));
+                protected |= chain;
+                reserved |= pair;
+                available &= !pair;
+            }
+        }
+        (protected, reserved)
     }
 }
 
@@ -123,7 +240,7 @@ impl Grid {
 mod tests {
     use super::*;
     use crate::solver::spec_engine::{
-        BoardBuilder, Config, Ending, Epoch, Inspection, Position, ReplyOrder, Search, Value,
+        BoardBuilder, Ending, Epoch, Inspection, Position, ReplyOrder, Search, Value,
     };
     use std::collections::HashSet;
 
@@ -190,6 +307,96 @@ mod tests {
     }
 
     #[test]
+    fn two_chains_cannot_reserve_the_same_connection_points() {
+        let links = (1 << 6) | (1 << 9);
+        let mut grid = Grid::new(4, 4, links | (1 << 11) | (1 << 14)).unwrap();
+        let wall = (1 << 2) | (1 << 8);
+        let attackers = (1 << 5) | (1 << 10);
+        let board = Board([wall | attackers, (1 << 1) | (1 << 4)]);
+        grid.anchor_walls(board, 1 << 1);
+        let empty = grid.on_board & !board.occupied();
+        assert_eq!(grid.external_stones(board, empty, Side::Attack), wall);
+        for attacker in points(attackers) {
+            assert_eq!(
+                grid.adjacent(1 << attacker) & empty & grid.adjacent(wall),
+                links
+            );
+        }
+        let (protected, reserved) =
+            grid.reserve_wall_connections(board, empty, grid.on_board, wall);
+        assert_eq!(protected.count_ones(), 1);
+        assert_eq!(reserved, links);
+    }
+
+    #[test]
+    fn an_actual_wall_connection_can_cut_off_both_reserved_points() {
+        let width = 6;
+        let links = (1 << 3) | (1 << 9);
+        let connections = links | (1 << 15);
+        let protected = (1 << 2) | (1 << 8) | (1 << 14);
+        let lower_liberties = 1 << 18;
+        let target = (1 << 0) | (1 << 1) | (1 << 6) | (1 << 7)
+            | (1 << 12) | (1 << 13) | (1 << 19) | (1 << 20);
+        let wall = (1 << 4) | (1 << 10) | (1 << 16) | (1 << 21)
+            | (1 << 24) | (1 << 25) | (1 << 26) | (1 << 27) | (1 << 28);
+        let board = Board([wall | protected, target]);
+        let goals = 1 << 13;
+        let mut grid = Grid::new(width, width, connections | protected | lower_liberties).unwrap();
+        grid.validate(board, goals).unwrap();
+        grid.anchor_walls(board, goals);
+        let empty = grid.on_board & !board.occupied();
+        let reachable = grid.connected(target, grid.region & !wall);
+        assert_eq!(grid.reserve_wall_connections(board, empty, reachable, wall), (protected, links));
+        let after_split = grid.connected(target, grid.region & !(wall | protected));
+        assert_eq!(reachable & !protected & !after_split, connections);
+        assert!(!grid.enclosed_target_captures(board, goals, false));
+        assert!(grid.enclosed_target_is_dead(board, goals));
+    }
+
+    #[test]
+    fn two_wall_connections_prevent_using_the_attacker_to_make_an_eye() {
+        let (mut wall, mut region) = (0, 0);
+        for y in 1..=6 {
+            for x in 1..=6 {
+                let point = 1 << (y * 8 + x);
+                if x == 1 || x == 6 || y == 1 || y == 6 || (x, y) == (2, 2) {
+                    wall |= point;
+                } else {
+                    region |= point;
+                }
+            }
+        }
+        let attacker = 1 << (3 * 8 + 3);
+        let link = 1 << (2 * 8 + 3);
+        let bridges = link | (1 << (3 * 8 + 2));
+        let eye = 1 << (4 * 8 + 4);
+        let target = region & !(attacker | bridges | eye);
+        let goals = 1 << (3 * 8 + 5);
+        let board = Board([wall | attacker, target]);
+        let mut grid = Grid::new(8, 8, region).unwrap();
+        grid.validate(board, goals).unwrap();
+        grid.anchor_walls(board, goals);
+        let empty = grid.on_board & !board.occupied();
+        assert_eq!(grid.external_stones(board, empty, Side::Attack), wall);
+        assert_eq!(
+            grid.reserve_wall_connections(board, empty, grid.on_board, wall),
+            (attacker, bridges)
+        );
+        assert!(grid.enclosed_target_is_dead(board, goals));
+
+        let with_only_one_link = Board([wall | attacker, target | link]);
+        assert!(!grid.enclosed_target_is_dead(with_only_one_link, goals));
+        let config = Config {
+            board: with_only_one_link,
+            turn: Side::Defense,
+            ban: None,
+            goals,
+        };
+        let mut search = Search::new(grid, 10_000, true, true);
+        assert_eq!(search.solve(config, false).unwrap().value, Value::Alive);
+    }
+
+    #[test]
     fn a_straight_or_bent_three_point_eye_with_an_attacking_center_is_dead() {
         let center = 1 << 31;
         let first_endpoint = 1 << 30;
@@ -197,7 +404,7 @@ mod tests {
             let eye = center | first_endpoint | last_endpoint;
             for intruders in [center, center | first_endpoint] {
                 let (grid, config) = target_with_eye(9, eye, intruders);
-                assert!(grid.enclosed_dead(config.board));
+                assert!(grid.enclosed_target_is_dead(config.board, config.goals));
                 assert_defense_cannot_live(&grid, config);
                 let mut search = Search::new(grid, 100, true, true);
                 for turn in [Side::Attack, Side::Defense] {
@@ -217,7 +424,7 @@ mod tests {
             let eye = first_endpoint | (1 << 31) | last_endpoint;
             for intruders in [0, first_endpoint, first_endpoint | last_endpoint] {
                 let (grid, config) = target_with_eye(9, eye, intruders);
-                assert!(!grid.enclosed_dead(config.board));
+                assert!(!grid.enclosed_target_is_dead(config.board, config.goals));
                 let split = grid.place(config.board, Side::Defense, 31).unwrap();
                 let mut search = Search::new(grid, 100, true, true);
                 assert_eq!(
@@ -232,11 +439,11 @@ mod tests {
     fn an_empty_square_requires_unanswered_defensive_moves_to_make_two_eyes() {
         let eye = (1 << 33) | (1 << 34) | (1 << 43) | (1 << 44);
         let (grid, config) = target_with_eye(10, eye, 0);
-        assert!(grid.enclosed_dead(config.board));
+        assert!(grid.enclosed_target_is_dead(config.board, config.goals));
         let first = grid.place(config.board, Side::Defense, 33).unwrap();
         let two_eyes = grid.place(first, Side::Defense, 44).unwrap();
         let reply = grid.place(first, Side::Attack, 44).unwrap();
-        assert!(grid.enclosed_dead(reply));
+        assert!(grid.enclosed_target_is_dead(reply, config.goals));
         let mut search = Search::new(grid, 100, true, true);
         assert_eq!(
             search.evaluate_board_life(two_eyes, config.goals),
@@ -251,14 +458,103 @@ mod tests {
     }
 
     #[test]
+    fn an_inner_eye_makes_one_exterior_liberty_candidate_significant() {
+        let outside = (1 << 20) | (1 << 21) | (1 << 30);
+        let goal = 1 << 29;
+        for inner_eye in [0, 1 << 41] {
+            let (_, mut config) = target_with_eye(9, inner_eye, 0);
+            config.board.0[Side::Defense as usize] &= !outside;
+            config.goals = goal;
+            let mut grid = Grid::new(9, 8, outside | inner_eye).unwrap();
+            grid.validate(config.board, goal).unwrap();
+            grid.anchor_walls(config.board, goal);
+            assert_eq!(grid.enclosed_target_is_dead(config.board, goal), inner_eye == 0);
+        }
+
+        let outside = outside | (1 << 41) | (1 << 42);
+        let (_, mut config) = target_with_eye(9, 0, 0);
+        config.board.0[Side::Defense as usize] &= !outside;
+        let mut grid = Grid::new(9, 8, outside).unwrap();
+        grid.validate(config.board, goal).unwrap();
+        grid.anchor_walls(config.board, goal);
+        assert!(!grid.enclosed_target_is_dead(config.board, goal));
+    }
+
+    #[test]
+    fn a_point_needed_to_join_its_own_boundary_is_a_false_eye() {
+        let target = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5) | (1 << 6) | (1 << 10);
+        let room = (1 << 4) | (1 << 8) | (1 << 9) | (1 << 13);
+        let wall = (1 << 3) | (1 << 7) | (1 << 11) | (1 << 12) | (1 << 14) | (1 << 15);
+        let grid = Grid::new(4, 4, room).unwrap();
+        let wall_neighbors = grid.adjacent(wall);
+        assert_eq!(grid.eye_candidates(target, room, wall_neighbors).collect::<Vec<_>>(), [4]);
+        assert!(grid.has_enough_eyes(target, room, wall_neighbors, true));
+        assert!(!grid.has_enough_eyes(target, room, wall_neighbors, false));
+    }
+
+    #[test]
+    fn an_enclosed_target_with_one_eye_candidate_dies_without_wall_facing_liberties() {
+        let target = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 6) | (1 << 7) | (1 << 12);
+        let detached = (1 << 10) | (1 << 16);
+        let wall = (1 << 3) | (1 << 8) | (1 << 13) | (1 << 15)
+            | (1 << 17) | (1 << 18) | (1 << 21) | (1 << 22);
+        let liberties = (1 << 5) | (1 << 11);
+        let room = liberties | detached;
+        let goals = 1 << 12;
+        let board = Board([wall, target | detached]);
+        let mut grid = Grid::new(5, 5, room).unwrap();
+        grid.validate(board, goals).unwrap();
+        grid.anchor_walls(board, goals);
+        let empty = grid.on_board & !board.occupied();
+        let wall_neighbors = grid.adjacent(grid.external_stones(board, empty, Side::Attack));
+        assert_eq!(liberties & wall_neighbors, 0);
+        assert_eq!(grid.eye_candidates(target, room, wall_neighbors).collect::<Vec<_>>(), [5]);
+        assert!(grid.enclosed_target_is_dead(board, goals));
+    }
+
+    #[test]
+    fn a_corner_square_needs_no_direct_adjacency_but_excludes_a_detached_defender() {
+        let pocket = (1 << 0) | (1 << 1) | (1 << 7) | (1 << 8);
+        let dame = 1 << (4 * 7 + 4);
+        let goal = 1 << (3 * 7 + 4);
+        let (mut wall, mut target) = (0, 0);
+        for y in 0..=5 {
+            for x in 0..=5 {
+                let point = 1 << (y * 7 + x);
+                if x == 5 || y == 5 {
+                    wall |= point;
+                } else if point & (pocket | dame) == 0 {
+                    target |= point;
+                }
+            }
+        }
+
+        for outside_liberties in [0, dame] {
+            let target = target | (dame & !outside_liberties);
+            for corner_stone in [0, 1] {
+                let board = Board([wall, target | corner_stone]);
+                let mut grid = Grid::new(7, 7, pocket | outside_liberties).unwrap();
+                grid.validate(board, goal).unwrap();
+                grid.anchor_walls(board, goal);
+                assert_eq!(grid.enclosed_target_is_dead(board, goal), corner_stone == 0);
+                if corner_stone != 0 {
+                    let mut search = Search::new(grid, 10_000, true, true);
+                    let config = Config { board, turn: Side::Defense, ban: None, goals: goal };
+                    assert_eq!(search.solve(config, false).unwrap().value, Value::Alive);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_four_point_t_with_an_attacking_center_and_two_empty_arms_is_dead() {
         let center = 1 << 34;
         let eye = (1 << 33) | center | (1 << 35) | (1 << 44);
         for intruders in [center, center | (1 << 44)] {
             let (grid, config) = target_with_eye(10, eye, intruders);
-            assert!(grid.enclosed_dead(config.board));
+            assert!(grid.enclosed_target_is_dead(config.board, config.goals));
             let next = grid.place(config.board, Side::Defense, 33).unwrap();
-            assert!(grid.enclosed_dead(next));
+            assert!(grid.enclosed_target_is_dead(next, config.goals));
         }
     }
 
@@ -271,7 +567,7 @@ mod tests {
             (straight, 1 << 34, 35, 33),
         ] {
             let (grid, config) = target_with_eye(10, eye, intruders);
-            assert!(!grid.enclosed_dead(config.board));
+            assert!(!grid.enclosed_target_is_dead(config.board, config.goals));
             let first = grid.place(config.board, Side::Defense, first).unwrap();
             let reply = grid.place(first, Side::Attack, 22).unwrap();
             let two_eyes = grid.place(reply, Side::Defense, second).unwrap();
@@ -301,11 +597,10 @@ mod tests {
         let mut grid = Grid::new(4, 4, 1 | (1 << 1) | (1 << 9)).unwrap();
         grid.validate(config.board, config.goals).unwrap();
         grid.anchor_walls(config.board, config.goals);
-        assert!(!grid.enclosed_dead(config.board));
-        assert!(grid.has_closed_eyeless_target(config.board, config.goals));
+        assert!(grid.enclosed_target_is_dead(config.board, config.goals));
 
         let captured_rim = grid.place(config.board, Side::Attack, 0).unwrap();
-        assert!(grid.has_closed_eyeless_target(captured_rim, config.goals));
+        assert!(grid.enclosed_target_is_dead(captured_rim, config.goals));
 
         for turn in [Side::Attack, Side::Defense] {
             let config = Config { turn, ..config };
@@ -324,7 +619,12 @@ mod tests {
         config.board.0[Side::Attack as usize] &= !(1 << 5);
         let mut grid = Grid::new(4, 4, 1 | (1 << 1) | (1 << 5) | (1 << 9)).unwrap();
         grid.anchor_walls(config.board, config.goals);
-        assert!(!grid.has_closed_eyeless_target(config.board, config.goals));
+        let target = grid.block(4, config.board.stones(Side::Defense));
+        let empty = grid.on_board & !config.board.occupied();
+        let wall = grid.external_stones(config.board, empty, Side::Attack);
+        let room = grid.connected(target, grid.region & !wall) & !target;
+        assert_eq!(grid.eye_candidates(target, room, grid.adjacent(wall)).collect::<Vec<_>>(), [0]);
+        assert!(grid.enclosed_target_is_dead(config.board, config.goals));
     }
 
     #[test]
@@ -333,7 +633,7 @@ mod tests {
         config.board.0[Side::Attack as usize] &= !(1 << 2);
         let mut grid = Grid::new(4, 4, 1 | (1 << 1) | (1 << 9)).unwrap();
         grid.anchor_walls(config.board, config.goals);
-        assert!(!grid.has_closed_eyeless_target(config.board, config.goals));
+        assert!(!grid.enclosed_target_is_dead(config.board, config.goals));
     }
 
     #[test]
@@ -355,7 +655,85 @@ mod tests {
         let mut grid = Grid::new(7, 7, region).unwrap();
         grid.anchor_walls(board, target);
         assert_eq!(grid.adjacent(target) & (1 << 24), 0);
-        assert!(!grid.has_closed_eyeless_target(board, target));
+        assert_eq!(grid.eye_candidates(target, region & !target, grid.adjacent(wall)).collect::<Vec<_>>(), [24]);
+        assert!(grid.enclosed_target_is_dead(board, target));
+    }
+
+    #[test]
+    fn two_adjacent_liberty_candidates_inside_a_permanent_wall_are_dead() {
+        let mut wall = 0;
+        let mut region = 0;
+        let mut target = 0;
+        for y in 1..=6 {
+            for x in 1..=5 {
+                let point = 1 << (y * 8 + x);
+                if x == 1 || x == 5 || y == 1 || y == 6 {
+                    wall |= point;
+                } else {
+                    region |= point;
+                    if ![(3, 2), (4, 2), (3, 3), (3, 4)].contains(&(x, y)) {
+                        target |= point;
+                    }
+                }
+            }
+        }
+        let goals = 1 << (3 * 8 + 2);
+        let board = Board([wall, target]);
+        let mut grid = Grid::new(8, 8, region).unwrap();
+        grid.validate(board, goals).unwrap();
+        grid.anchor_walls(board, goals);
+        let candidates = region & !(target | grid.adjacent(wall));
+        assert_eq!(candidates, (1 << (3 * 8 + 3)) | (1 << (4 * 8 + 3)));
+        // Each candidate can form one eye on its own.
+        for point in points(candidates) {
+            let filled = grid.connected(target, region & !(1 << point));
+            assert_eq!(grid.edges[point] & !filled, 0);
+        }
+        for intruders in [0, 1 << (3 * 8 + 3), candidates] {
+            let board = Board([wall | intruders, target]);
+            grid.validate(board, goals).unwrap();
+            assert!(grid.enclosed_target_is_dead(board, goals));
+            assert_defense_cannot_live(
+                &grid,
+                Config {
+                    board,
+                    turn: Side::Defense,
+                    ban: None,
+                    goals,
+                },
+            );
+        }
+
+        // These unattached stones lie in disconnected areas even if their
+        // liberties are in the move domain and they are not external stones.
+        let remote_attack = 1 << 63;
+        let remote_defense = 1 << 7;
+        let remote_liberties = (1 << 6) | (1 << 15) | (1 << 55) | (1 << 62);
+        let extra = Board([wall | remote_attack, target | remote_defense]);
+        let mut grid = Grid::new(8, 8, region | remote_liberties).unwrap();
+        grid.validate(extra, goals).unwrap();
+        grid.anchor_walls(extra, goals);
+        assert_eq!(grid.walls[Side::Attack as usize].stones, wall);
+        assert_eq!(grid.walls[Side::Defense as usize].stones, 0);
+        assert!(grid.enclosed_target_is_dead(extra, goals));
+    }
+
+    #[test]
+    fn adjacent_shared_liberties_can_be_seki_against_removable_stones() {
+        let board = Board([0x1f, 0xff80]);
+        let goals = 1 << 9;
+        let mut grid = Grid::new(4, 4, 0x60).unwrap();
+        grid.validate(board, goals).unwrap();
+        grid.anchor_walls(board, goals);
+        assert!(!grid.enclosed_target_is_dead(board, goals));
+        let config = Config {
+            board,
+            turn: Side::Attack,
+            ban: None,
+            goals,
+        };
+        let mut search = Search::new(grid, 10_000, true, true);
+        assert_eq!(search.solve(config, false).unwrap().value, Value::Alive);
     }
 
     #[test]
@@ -395,22 +773,64 @@ mod tests {
         let mut grid = Grid::new(8, 7, (1 << 18) | (1 << 27) | (1 << 28)).unwrap();
         grid.validate(config.board, config.goals).unwrap();
         grid.anchor_walls(config.board, config.goals);
-        assert!(grid.enclosed_dead(config.board));
+        assert!(grid.enclosed_target_is_dead(config.board, config.goals));
         assert_defense_cannot_live(&grid, config);
     }
 
     #[test]
-    fn a_capturable_attacker_away_from_the_target_is_excluded() {
+    fn a_detached_defender_in_dame_can_be_counted_unless_it_opens_an_escape() {
+        let mut board = Board([0, 0]);
+        for (point, stone) in ["......", ".BBBB.", ".B.WB.", ".BWBB.", ".BBBB.", "......"]
+            .into_iter()
+            .flat_map(str::bytes)
+            .enumerate()
+        {
+            match stone {
+                b'B' => board.0[0] |= 1 << point,
+                b'W' => board.0[1] |= 1 << point,
+                _ => {}
+            }
+        }
+        let goal = 1 << 20;
+        let bridge = 14;
+        let region = goal | (1 << bridge) | (1 << 15);
+        for escape in [false, true] {
+            let mut board = board;
+            if escape {
+                board.0[0] &= !(1 << 16);
+            }
+            let mut grid = Grid::new(6, 6, region).unwrap();
+            grid.validate(board, goal).unwrap();
+            grid.anchor_walls(board, goal);
+            assert_eq!(grid.enclosed_target_is_dead(board, goal), !escape);
+            if escape {
+                let joined = grid.place(board, Side::Defense, bridge).unwrap();
+                let mut search = Search::new(grid, 100, true, true);
+                assert_eq!(search.evaluate_board_life(joined, goal), Ok(Some(Side::Defense)));
+            } else {
+                let filled = grid.place(board, Side::Attack, bridge).unwrap();
+                assert_eq!(filled.stones(Side::Defense), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_remote_capturable_attacker_excludes_only_the_inner_shape_check() {
         let mut config = surrounded_target();
         let corner = 1 | (1 << 1) | (1 << 8);
         let mut grid = Grid::new(8, 7, corner | (1 << 18) | (1 << 27) | (1 << 28)).unwrap();
         grid.anchor_walls(config.board, config.goals);
-        assert!(grid.enclosed_dead(config.board));
+        assert!(grid.enclosed_target_is_dead(config.board, config.goals));
 
         config.board.0[Side::Attack as usize] |= 1;
         grid.validate(config.board, config.goals).unwrap();
         grid.anchor_walls(config.board, config.goals);
-        assert!(!grid.enclosed_dead(config.board));
+        let target = config.board.stones(Side::Defense);
+        let empty = grid.on_board & !config.board.occupied();
+        let wall = grid.external_stones(config.board, empty, Side::Attack);
+        let liberties = grid.adjacent(target) & empty;
+        assert!(grid.enclosure_shape(config.board, target, empty, liberties, wall).is_none());
+        assert!(grid.enclosed_target_is_dead(config.board, config.goals));
     }
 
     #[test]
@@ -419,16 +839,17 @@ mod tests {
         config.board.0[Side::Attack as usize] &= !(1 << 17);
         let mut grid = Grid::new(8, 7, (1 << 18) | (1 << 27) | (1 << 28)).unwrap();
         grid.anchor_walls(config.board, config.goals);
-        assert!(!grid.enclosed_dead(config.board));
+        assert!(!grid.enclosed_target_is_dead(config.board, config.goals));
     }
 
     #[test]
-    fn a_region_with_an_empty_point_not_touching_the_wall_is_excluded() {
+    fn adjacent_exterior_liberty_candidates_can_be_filled_without_an_inner_eye() {
         let mut config = surrounded_target();
         config.board.0[Side::Defense as usize] &= !(1 << 26);
         let mut grid = Grid::new(8, 7, (1 << 18) | (1 << 26) | (1 << 27) | (1 << 28)).unwrap();
         grid.anchor_walls(config.board, config.goals);
-        assert!(!grid.enclosed_dead(config.board));
+        assert!(grid.enclosed_target_is_dead(config.board, config.goals));
+        assert_defense_cannot_live(&grid, config);
     }
 
     #[test]
@@ -441,7 +862,7 @@ mod tests {
             goals: 1 << 4,
         };
         grid.anchor_walls(config.board, config.goals);
-        assert!(!grid.enclosed_dead(config.board));
+        assert!(!grid.enclosed_target_is_dead(config.board, config.goals));
         let mut search = Search::new(grid, 100_000, true, true);
         let value = search.value(
             Position::root(config),

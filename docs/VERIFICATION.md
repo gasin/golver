@@ -64,10 +64,71 @@ OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/rele
 
 GoTools を用いたローカル学習では、収集結果と重みを Git 管理外の所有者専用ディレクトリに保存する。
 
+位置保持・ペア教師版を CLI の通常探索の既定にする場合は、リポジトリのルートで `ln -s "$BOARD_CNN_DIR/gotools-board-spatial4488.cnn" gotools-default-order.cnn` を使う。この名前のリンクは Git の除外対象。CLI は実行ディレクトリのリンクを読み、`--model` を明示した場合はそちらを優先する。同梱版との比較には `--bundled-cnn` を使う。証明専用モードと教師収集では設定を明示できる。ベンチマークスクリプトは計測する重みを明示して、そのハッシュを記録する。
+
 ```sh
 python3 scripts/collect-spec-cnn.py "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR" \
   --solver target/release/tsumego_cli
 OPENBLAS_NUM_THREADS=1 python3 scripts/train-spec-cnn.py "$CNN_DATA_DIR"
+```
+
+盤面全体を使うモデルの実験では、次の手順で学習用と検証用の比較を収集する。分割は両手番と回転・反転で一致する問題をまとめて先に固定する。収集では、探索中に値の差が証明できた比較と、同じ探索窓・履歴から候補を独立に読んだ比較を使う。`--split test` は設定を選んだ後の比較用とする。
+
+```sh
+python3 scripts/collect-board-order.py "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" plan
+for split in train dev; do
+  python3 scripts/collect-board-order.py "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" \
+    collect --split "$split" --solver target/release/tsumego_cli
+done
+OPENBLAS_NUM_THREADS=1 python3 scripts/train-board-order.py "$BOARD_CNN_DIR" --name full
+target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
+  --model "$BOARD_CNN_DIR/gotools-board-full.cnn" --move-budget 1000000
+```
+
+同じ教師データで5×5の近傍だけを使う対照モデルは `--local-only` で学習できる。モデルが並べた通常候補に対する手作業の補正を外した比較には、CLI の `--cnn-raw-order` を使う。
+
+各着手の結果と証明局面数を教師にする場合は、上の `plan` で固定した分割を使い、`collect --move-targets --split train` と `collect --move-targets --split dev` で収集する。学習は `OPENBLAS_NUM_THREADS=1 python3 scripts/train-move-targets.py "$BOARD_CNN_DIR"`。位置を保つ版の重みを出力する。従来の比較ペアで同じ推論構成を試す場合は、`train-board-order.py --spatial` を使う。
+
+採点対象は、候補手を打った後の正確な値と、元の局面の最良値。守りが生き、または攻めが死にを取れる手には、最小証明木の局面数も付ける。勝つ側の手番では証明できる子の最小、相手の手番では全ての子の合計に、現在の局面1つを加える。盤面終端と再訪裁定は葉として数える。同じ局面が別の枝に現れれば別々に数える。証明木の最小性を検査する作業上限に達した場合は、値だけを使う。
+
+学習目標は、最良値を達成する手に1、それ以外に0を与え、証明局面数 $N$ が分かるときは $1/(2(1+\log_2 N))$ を加える。証明局面数のない手は、対応する0.5幅の区間に入る予測を許す。
+
+#### 着手後の値を数値教師にする
+
+着手後の値だけを教師にする場合は、同じ分割に対して次の収集・変換を行う。各着手の前後の盤面、手番・資源状態、コウ禁、コウ材付き着手かどうか、着手後の正確な値を保存する。元の局面の最良値や証明木の大きさを計測する工程は省く。上限内で着手後の値が確定した行を保存する。
+
+```sh
+for split in train dev test; do
+  python3 scripts/collect-board-order.py "$GOTOOLS_DATA_DIR/prepared" "$MOVE_VALUES_DIR" \
+    collect --move-values --split "$split" --solver target/release/tsumego_cli --budget 50000
+done
+python3 scripts/encode-move-values.py "$MOVE_VALUES_DIR"
+```
+
+`$MOVE_VALUES_DIR` には、事前に `plan` で作った分割を置く。出力は `scalar/` 内の圧縮TSVと `value-map.json`。TSVの最終列が守り側から見た数値で、死にを0、生きを1とする。コウは学習用に現れた4成分の辞書式順序を使ってその間に置く。正負を対称に扱い、`Ko(0,0,0,0)` は0.5になる。学習用の基準点の間に初めて現れた値には、その区間の中点を割り当てる。スコアは順序を表し、元のコウ値も別列に保存する。守りはスコアが大きい手、攻めは小さい手を優先する。
+
+着手後の数値だけで位置を保つCNNを学習する。着手前の盤面を入力し、守りの手には教師の値 $v$、攻めの手には $1-v$ を与える。学習時はシグモイドを通したスコアを数値教師と比較し、推論時はシグモイドの前のスコアが高い順で読む。検証損失が最小の時点の重みを保存する。
+
+```sh
+OPENBLAS_NUM_THREADS=1 python3 scripts/train-move-values.py "$MOVE_VALUES_DIR" \
+  --name value4488 --epochs 60 --report-test
+target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
+  --model "$MOVE_VALUES_DIR/gotools-board-value4488.cnn"
+```
+
+#### 3×3の残差ブロックと生き・死にの誤差
+
+位置保持CNNの8チャネルに、3×3畳み込み2層の残差ブロックを加える。中間層は4チャネル。学習時は候補手の周りの9×9と盤面全体から計算した方向別の特徴を使う。これは盤面全体を畳み込んだときの、その候補手の計算に相当する。
+
+生き・死にを教師とする手の交差エントロピーに $1+4(p-y)^2$ を掛ける。$p$ は手番側から見た予測値、$y$ は教師値。反対の結果を強く予測すると倍率は最大5に近づく。コウの教師には通常の交差エントロピーを使う。
+
+PyTorchを使い、既存の数値教師版を共通の初期値として、残差ブロックとペナルティの有無4通りを学習する。検証データの通常の交差エントロピーで各版の保存時点を選ぶ。下記の入出力はGoTools用の所有者専用ディレクトリに置く。
+
+```sh
+OPENBLAS_NUM_THREADS=1 python3 scripts/train-residual-move-values.py \
+  "$MOVE_VALUES_DIR" "$RESIDUAL_RUN_DIR" "$MOVE_VALUES_DIR/gotools-board-value4488.cnn"
+target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
+  --model "$RESIDUAL_RUN_DIR/gotools-board-residualterminal.cnn"
 ```
 
 ### GoTools のローカル計測
@@ -88,3 +149,11 @@ python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
 同じ `compare` で、ローカルに保存した前版と比較できる。配布ファイル、変換 SGF、個別結果、重みは Git 管理外に置く。除外設定とフックを有効にするには `git config core.hooksPath .githooks`。 [混入防止](../scripts/gotools_private.py)
 
 従来の固定512局面を10万評価の基準と比べる場合は `--gotools-suite` を省略し、`--budget 100000` を使う。 [上限ごとの集計](benchmarks/history.md#gotools-固定512局面)
+
+速度の前後比較では、難問を含む固定20問を `$GOTOOLS_DATA_DIR/benchmarks/speed-v1` に置く。入力とCNNのハッシュを検査し、1億評価を上限に、値のみを同じ論理CPUで1問ずつ測る。各問題の変更前後を逆順でもう一度測り、2回の中央値と評価数を保存する。上限に達した問題の時間は、両版で確定した問題の時間と分けて集計する。
+
+```sh
+python3 "$GOTOOLS_DATA_DIR/benchmarks/speed-v1/bench.py" \
+  --baseline "$BASELINE_SOLVER" --candidate target/release/tsumego_cli \
+  --output "$GOTOOLS_DATA_DIR/benchmarks/speed-v1/gotools-candidate.json"
+```

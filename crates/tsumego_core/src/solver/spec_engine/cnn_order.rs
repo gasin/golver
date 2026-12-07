@@ -1,13 +1,20 @@
 //! A small fully convolutional ordering model for the current specification.
 use std::{collections::HashSet, io, sync::OnceLock};
 
-use super::{Bits, Child, Grid, Move, Position, Side};
+use super::{
+    board_order,
+    spatial_order::{self, ResidualWeights, SpatialBoard, SpatialWeights},
+    Bits, Child, Grid, Move, Position, Side,
+};
 
-const CHANNELS: usize = 6;
-const HIDDEN: usize = 8;
-const PATCH: usize = 25;
+pub(super) const CHANNELS: usize = 6;
+pub(super) const HIDDEN: usize = 8;
+pub(super) const PATCH: usize = 25;
 const PHASES: usize = 8;
 const MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-order-cnn-v1\n";
+const BOARD_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-board-order-cnn-v2\n";
+const SPATIAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-spatial-order-cnn-v3\n";
+const RESIDUAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-residual-order-cnn-v4\n";
 const BUNDLED_MODEL_HEADER: &[u8] = b"golver-spec-order-cnn-v1\n";
 const BUNDLED_MODEL: &[u8] = include_bytes!("bundled-order.cnn");
 const BUNDLED_PROOF_COST_MODEL: &[u8] = include_bytes!("bundled-proof-cost.cnn");
@@ -18,6 +25,10 @@ pub struct MoveRanker {
     products: Box<[[[f32; HIDDEN]; 1 << CHANNELS]]>,
     phase_bias: [[f32; HIDDEN]; PHASES],
     output: [[f32; HIDDEN]; PHASES],
+    context: Option<Box<[[f32; HIDDEN]]>>,
+    tactical_correction: bool,
+    spatial: Option<SpatialWeights>,
+    residual: Option<ResidualWeights>,
 }
 
 impl MoveRanker {
@@ -37,17 +48,28 @@ impl MoveRanker {
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
         const COUNT: usize = (PATCH * CHANNELS + 2 * PHASES) * HIDDEN;
-        let bytes = bytes
-            .strip_prefix(MODEL_HEADER)
-            .or_else(|| bytes.strip_prefix(BUNDLED_MODEL_HEADER))
-            .filter(|bytes| bytes.len() == COUNT * 4)
-            .ok_or("expected a spec-order-cnn-v1 model")?;
+        const SPATIAL_COUNT: usize = COUNT + spatial_order::DIRECTIONS * CHANNELS * HIDDEN;
+        const RESIDUAL_COUNT: usize = SPATIAL_COUNT + ResidualWeights::COUNT;
+        let (bytes, count) = if let Some(bytes) = bytes.strip_prefix(BOARD_MODEL_HEADER) {
+            (bytes, COUNT + board_order::CELLS * CHANNELS * HIDDEN)
+        } else if let Some(bytes) = bytes.strip_prefix(SPATIAL_MODEL_HEADER) {
+            (bytes, SPATIAL_COUNT)
+        } else if let Some(bytes) = bytes.strip_prefix(RESIDUAL_MODEL_HEADER) {
+            (bytes, RESIDUAL_COUNT)
+        } else {
+            (bytes.strip_prefix(MODEL_HEADER)
+                .or_else(|| bytes.strip_prefix(BUNDLED_MODEL_HEADER))
+                .ok_or("expected a spec ordering CNN")?, COUNT)
+        };
+        if bytes.len() != count * 4 {
+            return Err("incorrect number of ordering CNN weights");
+        }
         let weights: Vec<_> = bytes
             .chunks_exact(4)
             .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
             .collect();
         if weights.iter().any(|w| !w.is_finite() || w.abs() > 100.0) {
-            return Err("invalid spec-order-cnn-v1 weights");
+            return Err("invalid ordering CNN weights");
         }
         let products = (0..PATCH)
             .map(|i| {
@@ -71,11 +93,42 @@ impl MoveRanker {
             products,
             phase_bias: table(PATCH * CHANNELS),
             output: table(PATCH * CHANNELS + PHASES),
+            tactical_correction: true,
+            spatial: matches!(count, SPATIAL_COUNT | RESIDUAL_COUNT)
+                .then(|| SpatialWeights::new(&weights[COUNT..SPATIAL_COUNT])),
+            residual: (count == RESIDUAL_COUNT)
+                .then(|| ResidualWeights::new(&weights[SPATIAL_COUNT..])),
+            context: (count == COUNT + board_order::CELLS * CHANNELS * HIDDEN).then(|| {
+                weights[COUNT..].chunks_exact(HIDDEN)
+                    .map(|chunk| chunk.try_into().unwrap())
+                    .collect()
+            }),
         })
     }
 
-    fn score(&self, phase: usize, input: [u8; PATCH]) -> f32 {
+    pub fn without_tactical_correction(mut self) -> Self {
+        self.tactical_correction = false;
+        self
+    }
+
+    fn board_bias(
+        &self, phase: usize, channels: [Bits; CHANNELS], masks: &[(Bits, f32); board_order::CELLS],
+    ) -> [f32; HIDDEN] {
         let mut hidden = self.phase_bias[phase];
+        if let Some(weights) = &self.context {
+            for (&(mask, scale), weights) in masks.iter().zip(weights.chunks_exact(CHANNELS)) {
+                for (bits, weights) in channels.into_iter().zip(weights) {
+                    let density = (bits & mask).count_ones() as f32 * scale;
+                    for (value, weight) in hidden.iter_mut().zip(weights) {
+                        *value += density * weight;
+                    }
+                }
+            }
+        }
+        hidden
+    }
+
+    fn score(&self, phase: usize, input: [u8; PATCH], mut hidden: [f32; HIDDEN]) -> f32 {
         for (table, bits) in self.products.iter().zip(input) {
             for (sum, product) in hidden.iter_mut().zip(table[usize::from(bits)]) {
                 *sum += product;
@@ -100,10 +153,18 @@ struct Example {
 pub struct OrderExamples {
     seen: HashSet<Example>,
     rows: Vec<Example>,
+    pub(super) board: Option<board_order::BoardExamples>,
+    pub(super) targets: Option<super::move_targets::MoveTargets>,
 }
 
 impl OrderExamples {
     pub fn write(&self, mut output: impl io::Write) -> io::Result<()> {
+        if let Some(targets) = &self.targets {
+            return targets.write(output);
+        }
+        if let Some(board) = &self.board {
+            return board.write(output);
+        }
         output.write_all(EXAMPLE_HEADER)?;
         for example in &self.rows {
             output.write_all(&[example.phase])?;
@@ -121,6 +182,10 @@ pub(super) struct MoveOrder<'a> {
     examples: OrderExamples,
     patches: Vec<[Bits; PATCH]>,
     scores: Vec<(u64, f32)>,
+    pool_masks: Option<[(Bits, f32); board_order::CELLS]>,
+    on_board: Bits,
+    spatial_board: Option<SpatialBoard>,
+    spatial_scores: Vec<(u64, [i32; 128])>,
 }
 
 impl<'a> MoveOrder<'a> {
@@ -132,7 +197,7 @@ impl<'a> MoveOrder<'a> {
     ) -> Self {
         let width = grid.width as isize;
         let height = grid.edges.len() as isize / width;
-        let patches = (0..grid.edges.len() as isize)
+        let patches: Vec<_> = (0..grid.edges.len() as isize)
             .map(|point| {
                 std::array::from_fn(|index| {
                     let x = point % width + index as isize % 5 - 2;
@@ -145,6 +210,7 @@ impl<'a> MoveOrder<'a> {
                 })
             })
             .collect();
+        let spatial_board = model.filter(|m| m.spatial.is_some()).map(|_| SpatialBoard::new(grid, &patches));
         Self {
             model,
             minimum,
@@ -152,6 +218,10 @@ impl<'a> MoveOrder<'a> {
             examples: OrderExamples::default(),
             patches,
             scores: Vec::new(),
+            on_board: grid.on_board,
+            spatial_board,
+            spatial_scores: Vec::new(),
+            pool_masks: model.filter(|m| m.context.is_some()).map(|_| board_order::pool_masks(grid)),
         }
     }
 
@@ -176,9 +246,12 @@ impl<'a> MoveOrder<'a> {
         })
     }
 
-    fn score(&mut self, p: Position, point: usize, region: Bits, model: &MoveRanker) -> f32 {
+    fn score(
+        &mut self, p: Position, point: usize, region: Bits, model: &MoveRanker,
+        board_bias: &mut impl FnMut() -> [f32; HIDDEN],
+    ) -> f32 {
         let phase = Self::phase(p);
-        let compute = |this: &Self| model.score(phase, this.input(p, point, region));
+        let mut compute = |this: &Self| model.score(phase, this.input(p, point, region), board_bias());
         let Some(node) = p.node else {
             return compute(self);
         };
@@ -193,12 +266,46 @@ impl<'a> MoveOrder<'a> {
         score
     }
 
+    fn spatial_scores(&mut self, p: Position, region: Bits, model: &MoveRanker) -> [i32; 128] {
+        let phase = Self::phase(p);
+        let board = self.spatial_board.as_ref().unwrap();
+        let [attack, defense] = p.config.board.0;
+        let ban = p.config.ban.map_or(0, |q| 1 << q);
+        let channels = [attack, defense, region, p.config.goals, ban, self.on_board];
+        let compute = || {
+            board.evaluate(
+                channels,
+                model.spatial.as_ref().unwrap(),
+                &model.products,
+                model.phase_bias[phase],
+                model.output[phase],
+                model.residual.as_ref(),
+            )
+            .map(|score| quantize(-score))
+        };
+        let Some(node) = p.node else { return compute() };
+        if self.spatial_scores.is_empty() {
+            self.spatial_scores.resize(1 << 10, (u64::MAX, [0; 128]));
+        }
+        let key = u64::from(node) * PHASES as u64 + phase as u64;
+        let index = (key.wrapping_mul(0x9E3779B97F4A7C15) >> 54) as usize;
+        let entry = &mut self.spatial_scores[index];
+        if entry.0 != key {
+            *entry = (key, compute());
+        }
+        entry.1
+    }
+
     pub(super) fn ranks_moves(&self) -> bool {
         self.model.is_some()
     }
 
-    pub(super) fn rank(&mut self, p: Position, children: &mut [Child], region: Bits) {
-        self.rank_candidates(p, children, region, |child| child.movement);
+    pub(super) fn uses_tactical_correction(&self) -> bool {
+        self.model.is_some_and(|model| model.tactical_correction)
+    }
+
+    pub(super) fn rank(&mut self, p: Position, children: &mut [Child], region: Bits) -> bool {
+        self.rank_candidates(p, children, region, |child| child.movement)
     }
 
     pub(super) fn rank_candidates<T>(
@@ -207,9 +314,9 @@ impl<'a> MoveOrder<'a> {
         children: &mut [T],
         region: Bits,
         movement: impl Fn(&T) -> Move,
-    ) {
+    ) -> bool {
         let Some(model) = self.model else {
-            return;
+            return false;
         };
         // Only ordinary placements (and the trailing pass) reach this call.
         let candidates = children
@@ -217,21 +324,39 @@ impl<'a> MoveOrder<'a> {
             .map(&movement)
             .filter(|m| matches!(m, Move::Play(_)));
         if candidates.clone().count() < self.minimum {
-            return;
+            return false;
         }
-        if p.node.is_some() && self.scores.is_empty() {
-            self.scores.resize(1 << 15, (u64::MAX, 0.0));
-        }
-        let mut scores = [0; 128];
-        for child in candidates {
-            if let Move::Play(point) = child {
-                scores[point] = quantize(-self.score(p, point, region, model));
+        let scores = if self.spatial_board.is_some() {
+            self.spatial_scores(p, region, model)
+        } else {
+            if p.node.is_some() && self.scores.is_empty() {
+                self.scores.resize(1 << 15, (u64::MAX, 0.0));
             }
-        }
+            let phase = Self::phase(p);
+            let masks = self.pool_masks;
+            let on_board = self.on_board;
+            let mut bias = None;
+            let mut board_bias = || *bias.get_or_insert_with(|| {
+                masks.as_ref().map_or(model.phase_bias[phase], |masks| {
+                    let [attack, defense] = p.config.board.0;
+                    let ban = p.config.ban.map_or(0, |q| 1 << q);
+                    model.board_bias(phase, [attack, defense, region, p.config.goals, ban,
+                        on_board], masks)
+                })
+            });
+            let mut scores = [0; 128];
+            for child in candidates {
+                if let Move::Play(point) = child {
+                    scores[point] = quantize(-self.score(p, point, region, model, &mut board_bias));
+                }
+            }
+            scores
+        };
         children.sort_by_key(|child| match movement(child) {
             Move::Play(point) => scores[point],
             Move::Pass => i32::MAX,
         });
+        true
     }
 
     pub(super) fn record_proof_costs(
@@ -311,6 +436,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn board_context_changes_the_relative_scores_with_the_same_local_patches() {
+        const BASE: usize = (PATCH * CHANNELS + 2 * PHASES) * HIDDEN;
+        let mut weights = [0.0_f32; BASE + board_order::CELLS * CHANNELS * HIDDEN];
+        weights[12 * CHANNELS * HIDDEN + HIDDEN] = 1.0;
+        weights[12 * CHANNELS * HIDDEN + 1] = 2.0;
+        let head = (PATCH * CHANNELS + PHASES) * HIDDEN;
+        weights[head] = 1.0;
+        weights[head + 1] = 1.0;
+        // A distant attacking stone (right-hand third) reduces one unit's activation.
+        weights[BASE + 5 * CHANNELS * HIDDEN + 1] = -9.0;
+        let mut bytes = BOARD_MODEL_HEADER.to_vec();
+        bytes.extend(weights.into_iter().flat_map(f32::to_le_bytes));
+        let ranker = MoveRanker::from_bytes(&bytes).unwrap();
+        let grid = Grid::new(9, 1, (1 << 9) - 1).unwrap();
+        let masks = board_order::pool_masks(&grid);
+        let mut defense = [0; PATCH];
+        defense[12] = 2;
+        let mut attack = [0; PATCH];
+        attack[12] = 1;
+        let before = ranker.board_bias(0, [0; CHANNELS], &masks);
+        assert!(ranker.score(0, attack, before) > ranker.score(0, defense, before));
+        let after = ranker.board_bias(0, [1 << 8, 0, 0, 0, 0, 0], &masks);
+        assert!(ranker.score(0, defense, after) > ranker.score(0, attack, after));
+    }
+
+    #[test]
     fn ranked_candidates_use_packed_features_and_keep_the_pass_last() {
         let grid = Grid::new(3, 2, 0b11_1111).unwrap();
         let config = Config {
@@ -342,6 +493,7 @@ mod tests {
             config,
             irreversible: false,
             priority: 3,
+            large_atari: false,
         });
         order.rank(position, &mut children, grid.region);
         assert_eq!(

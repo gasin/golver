@@ -378,6 +378,7 @@ impl Parents {
 #[derive(Default)]
 pub(super) struct RootProofs {
     facts: Vec<RootFact>,
+    pub(super) revision: usize,
     proved: Vec<u32>,
     // Share storage across the nodes in this ko phase. A processed proof
     // releases its overflow links for use by later expansions.
@@ -417,6 +418,7 @@ impl RootProofs {
             fact.winner = Some(winner);
             fact.distance = 0;
             self.proved.push(id);
+            self.revision += 1;
         }
     }
 
@@ -432,6 +434,7 @@ impl RootProofs {
             if turn == proof.winner || fact.remaining == 0 {
                 fact.winner = Some(proof.winner);
                 self.proved.push(parent);
+                self.revision += 1;
             }
         }
     }
@@ -607,6 +610,7 @@ pub(super) struct BoardEdge {
 impl BoardEdge {
     const PASS: u16 = Bits::BITS as u16;
     const IRREVERSIBLE: u16 = 1 << 8;
+    const LARGE_ATARI: u16 = 1 << 9;
 
     pub(super) fn new(child: u32, point: Option<u8>, irreversible: bool) -> Self {
         debug_assert!(point.is_none_or(|point| u16::from(point) < Self::PASS));
@@ -638,6 +642,14 @@ impl BoardEdge {
 
     pub(super) fn mark_irreversible_if(&mut self, irreversible: bool) {
         self.move_and_flags |= u16::from(irreversible) * Self::IRREVERSIBLE;
+    }
+
+    pub(super) fn large_atari(&self) -> bool {
+        self.move_and_flags & Self::LARGE_ATARI != 0
+    }
+
+    pub(super) fn mark_large_atari_if(&mut self, large_atari: bool) {
+        self.move_and_flags |= u16::from(large_atari) * Self::LARGE_ATARI;
     }
 }
 
@@ -687,14 +699,17 @@ mod tests {
         let mut play = BoardEdge::new(u32::MAX, Some(point), false);
         play.mark_irreversible_if(true);
         play.mark_irreversible_if(false);
+        play.mark_large_atari_if(true);
         assert_eq!(play.child(), u32::MAX);
         assert_eq!(play.movement(), Move::Play(usize::from(point)));
         assert!(play.requires_ko(Some(point)));
         assert!(play.irreversible());
+        assert!(play.large_atari());
 
         let pass = BoardEdge::new(0, None, false);
         assert_eq!(pass.movement(), Move::Pass);
         assert!(!pass.requires_ko(Some(point)));
+        assert!(!pass.large_atari());
     }
 
     #[test]

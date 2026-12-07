@@ -10,6 +10,7 @@
 golver-private-data/
 golver-private-gotools/
 gotools-private/
+gotools-board-*/
 gotools-*.sgf
 gotools-*.pdf
 gotools-*.png
@@ -17,6 +18,8 @@ gotools-*.svg
 gotools-*.tsv
 gotools-*.json
 gotools-*.pairs
+gotools-*.pairs.gz
+gotools-*.jsonl
 gotools-*.cnn
 ld40000.zip
 d[0-9][0-9][0-9][0-9]p

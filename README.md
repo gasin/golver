@@ -16,6 +16,6 @@ cargo run --release --locked -p tsumego_cli -- solve --sgf fixtures/sgf/cases/on
 
 現行ソルバは石・着手範囲・隣接点を保って空白を切り詰め、最大128交点を扱う。仕様例題の値と手順は Rust と Wasm で照合する。 [ビルドと検証](docs/VERIFICATION.md)
 
-`XQ` のある問題では、CLI とブラウザ版が同梱の CNN を既定で使う。CLI の `solve --no-cnn` で無効化でき、`solve --model <重みファイル>` で差し替えられる。`XQ` のない問題は従来の互換解析を使う。 [学習と計測](docs/VERIFICATION.md#現行仕様のcnn)
+`XQ` のある問題では、リポジトリのルートで CLI を実行すると、`gotools-default-order.cnn` があれば通常探索に使う。同梱CNNは、この設定がない環境、ブラウザ版、CLIの `solve --bundled-cnn` で使う。`solve --no-cnn` で無効化でき、`solve --model <重みファイル>` で明示的に選べる。`XQ` のない問題は従来の互換解析を使う。 [学習と計測](docs/VERIFICATION.md#現行仕様のcnn)
 
 探索の改善は公開固定21題と、ローカルの GoTools 固定セットで比較する。 [現行ソルバの探索仕様](docs/SPEC_SEARCH.md) · [性能基準](docs/benchmarks/README.md) · [計測と比較の手順](docs/VERIFICATION.md#ネイティブ)

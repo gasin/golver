@@ -240,6 +240,26 @@ impl Position {
         }
     }
 
+    /// Evaluate the reply to a paid recapture when it restores the preceding configuration.
+    pub(super) fn paid_ko_return(self, previous: Self, before: Visit) -> Option<(Move, Value)> {
+        let played = previous.config.ban?;
+        let reply = self.config.ban?;
+        let mover = previous.config.turn;
+        let mut restored = self.config.board;
+        restored.0[mover as usize] ^= 1 << played;
+        restored.0[mover.other() as usize] ^= 1 << reply;
+        if restored != previous.config.board || self.config.goals != previous.config.goals {
+            return None;
+        }
+
+        let movement = Move::Play(usize::from(reply));
+        let history = self.history.step(self.config, movement, self.resources);
+        match (Self { history, ..previous }).revisit(before) {
+            Inspection::Finish(end) => Some((movement, end.value())),
+            _ => None,
+        }
+    }
+
     pub(super) fn revisit(self, before: Visit) -> Inspection {
         let h = self.history;
         let diff = [h.pass.s - before.pass.s, h.ko.s - before.ko.s];

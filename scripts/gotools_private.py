@@ -74,9 +74,10 @@ def private_name(name):
     path = Path(name)
     base = path.name.lower()
     return (bool(PRIVATE_DIRS.intersection(part.lower() for part in path.parts))
+            or any(part.lower().startswith("gotools-board-") for part in path.parts[:-1])
             or base == "ld40000.zip" or RAW_NAME.fullmatch(base) is not None
             or (base.startswith("gotools-")
-                and base.endswith((".sgf", ".pdf", ".png", ".svg", ".tsv", ".json", ".pairs", ".cnn"))))
+                and base.endswith((".sgf", ".pdf", ".png", ".svg", ".tsv", ".json", ".jsonl", ".pairs", ".pairs.gz", ".cnn"))))
 
 
 def private_header(prefix):

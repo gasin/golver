@@ -1,0 +1,169 @@
+//! Reuse promising moves from nearby boards as ordering hints.
+use std::{
+    cmp::Reverse,
+    hash::{DefaultHasher, Hash, Hasher},
+};
+
+use super::{points, Bits, Board, Child, Grid, Move, Position, Side};
+
+const PARTITIONS: usize = 3;
+const SLOTS: usize = 4096;
+
+#[derive(Clone, Copy)]
+struct Record {
+    board: Board,
+    goals: Bits,
+    ban: Option<u8>,
+    phase: u8,
+    point: u8,
+    sequence: u32,
+}
+
+impl Record {
+    fn new(p: Position, point: usize, sequence: u32) -> Self {
+        Self {
+            board: p.config.board,
+            goals: p.config.goals,
+            ban: p.config.ban,
+            phase: p.resources.index() as u8 + 4 * p.config.turn as u8,
+            point: point as u8,
+            sequence,
+        }
+    }
+
+    fn slot(self, mask: Bits) -> usize {
+        let mut hash = DefaultHasher::new();
+        (
+            self.board.0.map(|stones| stones & mask),
+            self.goals,
+            self.ban,
+            self.phase,
+        )
+            .hash(&mut hash);
+        hash.finish() as usize & (SLOTS - 1)
+    }
+
+    fn distance(self, other: Self) -> u32 {
+        let [a, d] = self.board.0;
+        let [b, e] = other.board.0;
+        ((a ^ b) | (d ^ e)).count_ones()
+    }
+}
+
+pub(super) struct SimilarOrder {
+    masks: [Bits; PARTITIONS],
+    tables: [Box<[Option<Record>]>; PARTITIONS],
+    sequence: u32,
+}
+
+impl SimilarOrder {
+    pub(super) fn new(region: Bits) -> Self {
+        let mut masks = [0; PARTITIONS];
+        for (i, point) in points(region).enumerate() {
+            masks[i % PARTITIONS] |= 1 << point;
+        }
+        Self {
+            masks,
+            tables: std::array::from_fn(|_| vec![None; SLOTS].into_boxed_slice()),
+            sequence: 0,
+        }
+    }
+
+    pub(super) fn record(&mut self, p: Position, movement: Move) {
+        let Move::Play(point) = movement else { return };
+        self.sequence += 1;
+        let record = Record::new(p, point, self.sequence);
+        for (&mask, table) in self.masks.iter().zip(&mut self.tables) {
+            table[record.slot(mask)] = Some(record);
+        }
+    }
+
+    pub(super) fn prefer(
+        &self,
+        grid: &Grid,
+        p: Position,
+        children: &mut [Child],
+        losses: &[bool; 129],
+    ) -> bool {
+        if self.sequence == 0 || children.len() < 2 {
+            return false;
+        }
+        let query = Record::new(p, 0, 0);
+        // Two differing points cannot affect all three partitions.
+        // A reused slot may evict a match, so confirm the full context and distance.
+        let nearest = self
+            .masks
+            .iter()
+            .zip(&self.tables)
+            .filter_map(|(&mask, table)| {
+                let candidate = table[query.slot(mask)]?;
+                let distance = query.distance(candidate);
+                if query.phase != candidate.phase
+                    || query.goals != candidate.goals
+                    || query.ban != candidate.ban
+                    || !(1..=2).contains(&distance)
+                    || losses[usize::from(candidate.point)]
+                {
+                    return None;
+                }
+                let i = children.iter().position(|child| {
+                    child.movement == Move::Play(usize::from(candidate.point))
+                        && (p.config.turn != Side::Attack
+                            || !child.can_be_captured_in_reply(grid, p.resources))
+                })?;
+                Some((distance, Reverse(candidate.sequence), i))
+            })
+            .min();
+        if let Some((_, _, i)) = nearest {
+            children[..=i].rotate_right(1);
+            return true;
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solver::spec_engine::Config;
+
+    #[test]
+    fn lookup_requires_the_same_phase_and_a_legal_move_on_a_nearby_board() {
+        let grid = Grid::new(3, 3, 0x1ff).unwrap();
+        let source = Position::root(Config {
+            board: Board([0, 1 << 8]),
+            turn: Side::Defense,
+            ban: None,
+            goals: 1 << 8,
+        });
+        let mut order = SimilarOrder::new(grid.region);
+        order.record(source, Move::Play(6));
+        let mut query = source;
+        query.config.board = Board([1 << 0, (1 << 8) | (1 << 1)]);
+        let child = |point| Child {
+            movement: Move::Play(point),
+            node: None,
+            config: query.config,
+            irreversible: false,
+            priority: 3,
+            large_atari: false,
+        };
+        let mut children = [child(3), child(6)];
+        let mut losses = [false; 129];
+        order.prefer(&grid, query, &mut children, &losses);
+        assert_eq!(children[0].movement, Move::Play(6));
+
+        let mut children = [child(3), child(6)];
+        losses[6] = true;
+        order.prefer(&grid, query, &mut children, &losses);
+        assert_eq!(children[0].movement, Move::Play(3));
+        losses[6] = false;
+        query.resources.ko = !query.resources.ko;
+        order.prefer(&grid, query, &mut children, &losses);
+        assert_eq!(children[0].movement, Move::Play(3));
+        query.resources.ko = !query.resources.ko;
+        query.config.board.0[0] |= 1 << 4;
+        order.prefer(&grid, query, &mut children, &losses);
+        assert_eq!(children[0].movement, Move::Play(3));
+    }
+}

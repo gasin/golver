@@ -92,6 +92,7 @@ mod tests {
             config: defender,
             irreversible: false,
             priority: 3,
+            large_atari: false,
         }];
         assert_eq!(search.prove_children(ancestor, &epoch, &children, &mut [false; 129]), None);
         let mut epoch = Epoch::default();
@@ -108,6 +109,7 @@ mod tests {
             config,
             irreversible: false,
             priority: 3,
+            large_atari: false,
         }];
         let mut losses = [false; 129];
         let mut before_return = Epoch::default();
@@ -181,6 +183,30 @@ impl BoardBuilder {
         node.expanded() && node.terminal().is_none()
     }
 
+    pub(super) fn known_terminal(&self, id: usize) -> Option<Option<Side>> {
+        self.index.facts[self.nodes[id].state.board_id as usize].terminal
+    }
+
+    pub(super) fn inspect_child_terminal(
+        &mut self,
+        search: &mut Search<'_>,
+        id: usize,
+    ) -> Result<Option<Side>> {
+        match self.known_terminal(id) {
+            Some(None) => return Ok(None),
+            Some(Some(_)) => {}
+            None => {
+                search.charge()?;
+                search.rule_states += 1;
+            }
+        }
+        let winner = self.terminal(search, id)?;
+        if let Some(winner) = winner {
+            self.prove_terminal(id, winner);
+        }
+        Ok(winner)
+    }
+
     pub(super) fn terminal(&mut self, search: &mut Search<'_>, id: usize) -> Result<Option<Side>> {
         let node = &mut self.nodes[id];
         let fact = &mut self.index.facts[node.state.board_id as usize];
@@ -247,7 +273,9 @@ impl BoardBuilder {
                     debug_assert!(fact.terminal.is_none_or(|value| value == Some(winner)));
                     fact.terminal = Some(Some(winner));
                 }
-                self.edges.push(BoardEdge::new(child_id, point, child.irreversible));
+                let mut edge = BoardEdge::new(child_id, point, child.irreversible);
+                edge.mark_large_atari_if(child.large_atari);
+                self.edges.push(edge);
                 self.nodes[id].add_edge(paid);
             }
         }
@@ -262,6 +290,10 @@ impl BoardBuilder {
 
     pub(super) fn root_winner(&self) -> Option<Side> {
         self.proof(0).map(|proof| proof.winner)
+    }
+
+    pub(super) fn proof_revision(&self) -> usize {
+        self.root_proofs.as_ref().map_or(0, |proofs| proofs.revision)
     }
 
     pub(super) fn proof(&self, id: usize) -> Option<BoardProof> {

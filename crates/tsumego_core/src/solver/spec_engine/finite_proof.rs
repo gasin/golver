@@ -57,6 +57,7 @@ pub(super) struct Probe {
     winner: Side,
     horizon: usize,
     request: (usize, usize),
+    proof_revision: usize,
 }
 
 impl Probe {
@@ -70,7 +71,38 @@ impl Probe {
             winner: root_side,
             horizon: 1,
             request: (0, 1),
+            proof_revision: 0,
         }
+    }
+
+    fn board_answer(
+        graph: &BoardBuilder,
+        winner: Side,
+        id: usize,
+        depth: usize,
+    ) -> Option<bool> {
+        let proof = graph.proof(id)?;
+        if proof.winner != winner {
+            Some(false)
+        } else {
+            (proof.distance as usize <= depth).then_some(true)
+        }
+    }
+
+    fn resolved_frame(&mut self, graph: &BoardBuilder) -> Option<bool> {
+        let revision = graph.proof_revision();
+        if self.proof_revision == revision {
+            return None;
+        }
+        self.proof_revision = revision;
+        // Exact search can establish a proof while this probe is suspended.
+        // Resume at the parent of the shallowest pending query that it answers.
+        let (index, answer) = self.stack.iter().enumerate().find_map(|(index, frame)| {
+            Self::board_answer(graph, self.winner, frame.id, frame.depth)
+                .map(|answer| (index, answer))
+        })?;
+        self.stack.truncate(index);
+        Some(answer)
     }
 
     fn inspect(
@@ -80,13 +112,8 @@ impl Probe {
         order: Option<&mut MoveOrder<'_>>,
     ) -> Result<Step> {
         let (id, depth) = self.request;
-        if let Some(proof) = graph.proof(id) {
-            if proof.winner != self.winner {
-                return Ok(Step::Decided(false));
-            }
-            if proof.distance as usize <= depth {
-                return Ok(Step::Decided(true));
-            }
+        if let Some(answer) = Self::board_answer(graph, self.winner, id, depth) {
+            return Ok(Step::Decided(answer));
         }
         if let Some(state) = self.states.get(&id) {
             if let Some(answer) = state.horizons[self.winner as usize].answer(depth) {
@@ -153,7 +180,11 @@ impl Probe {
         graph: &mut BoardBuilder,
         order: Option<&mut MoveOrder<'_>>,
     ) -> Result<Option<Side>> {
-        let answer = match self.inspect(search, graph, order)? {
+        let step = match self.resolved_frame(graph) {
+            Some(answer) => Step::Decided(answer),
+            None => self.inspect(search, graph, order)?,
+        };
+        let answer = match step {
             Step::Decided(answer) => answer,
             Step::Read(mut frame) => {
                 let first = frame
@@ -211,5 +242,44 @@ pub(super) fn prove(search: &mut Search<'_>, root: Config) -> Result<Option<Side
             // propagation found no finite win for either side.
             return Ok(None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solver::spec_engine::{board_graph::BoardNode, Board, Grid};
+
+    #[test]
+    fn resumes_at_the_parent_of_a_proven_pending_frame() {
+        let config = Config {
+            board: Board([1, 2]),
+            turn: Side::Attack,
+            ban: None,
+            goals: 2,
+        };
+        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
+        let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
+        for _ in 0..2 {
+            graph.nodes.push(BoardNode::new(config, 0));
+        }
+        let mut probe = Probe::new(Side::Attack);
+        probe.stack = (0..3)
+            .map(|id| Frame {
+                id,
+                depth: 3 - id,
+                cutoff: true,
+                pending: 0..0,
+            })
+            .collect();
+        assert_eq!(probe.resolved_frame(&graph), None);
+        assert_eq!(probe.stack.len(), 3);
+
+        graph.prove_terminal(2, Side::Attack);
+        graph.prove_terminal(1, Side::Defense);
+        assert_eq!(probe.resolved_frame(&graph), Some(false));
+        assert_eq!(probe.stack.len(), 1);
+        assert_eq!(probe.stack[0].id, 0);
+        assert_eq!(probe.resolved_frame(&graph), None);
     }
 }

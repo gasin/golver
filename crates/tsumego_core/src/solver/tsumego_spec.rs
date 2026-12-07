@@ -56,6 +56,9 @@ pub struct Game {
     origin: Point,
     width: u8,
     defender: Color,
+    eye_order: bool,
+    similar_order: bool,
+    threat_order: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -63,6 +66,9 @@ enum SearchMode {
     BreadthFirst,
     SharedProof,
     OnDemand,
+    CollectBoardOrder,
+    CollectMoveTargets,
+    CollectMoveValues,
 }
 
 impl Game {
@@ -155,7 +161,28 @@ impl Game {
             origin,
             width,
             defender,
+            eye_order: false,
+            similar_order: false,
+            threat_order: false,
         })
+    }
+
+    /// Add an eye-potential adjustment to ordinary candidate ordering.
+    pub fn with_eye_order(mut self) -> Self {
+        self.eye_order = true;
+        self
+    }
+
+    /// Use nearby evaluated positions as ordering hints for ordinary moves.
+    pub fn with_similar_order(mut self) -> Self {
+        self.similar_order = true;
+        self
+    }
+
+    /// Read legal plays at points where an extra opposing move would end the game.
+    pub fn with_threat_order(mut self) -> Self {
+        self.threat_order = true;
+        self
     }
 
     pub fn solve(&self, work: u64, trace: bool) -> Result<Report, &'static str> {
@@ -208,6 +235,25 @@ impl Game {
     ) -> Result<Report, &'static str> {
         self.solve_configured(work, trace, model, minimum, 0, SearchMode::OnDemand)
             .map(|(report, _)| report)
+    }
+
+    /// Collect whole-board comparisons from completed branches and independent probes.
+    pub fn collect_board_order(
+        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+    ) -> Result<(Report, OrderExamples), &'static str> {
+        self.solve_configured(work, false, model, minimum, 0, SearchMode::CollectBoardOrder)
+    }
+
+    pub fn collect_move_targets(
+        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+    ) -> Result<(Report, OrderExamples), &'static str> {
+        self.solve_configured(work, false, model, minimum, 0, SearchMode::CollectMoveTargets)
+    }
+
+    pub fn collect_move_values(
+        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+    ) -> Result<(Report, OrderExamples), &'static str> {
+        self.solve_configured(work, false, model, minimum, 0, SearchMode::CollectMoveValues)
     }
 
     fn solve_configured(
@@ -319,7 +365,8 @@ impl Game {
                 search.configure_shared_proof(model, minimum);
                 model.map(|_| MoveRanker::bundled())
             }
-            SearchMode::OnDemand => {
+            SearchMode::OnDemand | SearchMode::CollectBoardOrder | SearchMode::CollectMoveTargets
+            | SearchMode::CollectMoveValues => {
                 search.configure_on_demand();
                 if model.is_some() && !trace {
                     search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), minimum);
@@ -327,7 +374,23 @@ impl Game {
                 model
             }
         };
+        if self.eye_order {
+            search.enable_eye_order(
+                [usize::from(self.origin.x), usize::from(self.origin.y)],
+                usize::from(self.size),
+            );
+        }
+        if self.similar_order {
+            search.enable_similar_order();
+        }
+        search.threat_order = self.threat_order;
         search.configure_order(order_model, minimum, sample_limit);
+        if matches!(mode, SearchMode::CollectBoardOrder) {
+            search.enable_board_examples();
+        }
+        if matches!(mode, SearchMode::CollectMoveTargets | SearchMode::CollectMoveValues) {
+            search.enable_move_targets(self.root, matches!(mode, SearchMode::CollectMoveValues))?;
+        }
         let solution = match search.solve(self.root, trace) {
             Ok(output) => Some(Solution {
                 value: output.value,

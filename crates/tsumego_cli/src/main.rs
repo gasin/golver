@@ -1,6 +1,11 @@
 //! CLI: `validate` (load + region), `solve` (validate + static life).
 
-use std::{fs, path::PathBuf, time::Instant};
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,6 +20,13 @@ use tsumego_core::{
 };
 use tsumego_core::solver::tsumego_spec::{self, MoveRanker, DEFAULT_CNN_MIN_CANDIDATES};
 use tsumego_sgf::{load_setup, Setup};
+
+const LOCAL_ORDER_MODEL: &str = "gotools-default-order.cnn";
+
+fn model_error(path: &Path, error: impl std::fmt::Display) -> ! {
+    eprintln!("ModelError: {}: {error}", path.display());
+    std::process::exit(1);
+}
 
 fn peak_rss_kib() -> Option<u64> {
     if !cfg!(target_os = "linux") {
@@ -53,9 +65,24 @@ enum Cmd {
     Solve {
         #[command(flatten)]
         args: SgfArgs,
-        /// Replace the bundled CNN with a local current-spec model.
+        /// Select a current-spec CNN weight file explicitly.
         #[arg(long, value_name = "FILE")]
         model: Option<PathBuf>,
+        /// Use the bundled CNN in place of the worktree's default model.
+        #[arg(long, conflicts_with_all = ["model", "no_cnn"])]
+        bundled_cnn: bool,
+        /// Use the supplied model's order without heuristic correction of ordinary moves.
+        #[arg(long, requires = "model", conflicts_with_all = ["finite_proof", "shared_proof"])]
+        cnn_raw_order: bool,
+        /// Adjust ordinary move order by the target's eye potential.
+        #[arg(long, conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        eye_order: bool,
+        /// Prefer legal moves that were best on a similar board in this search.
+        #[arg(long, conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        similar_order: bool,
+        /// Prefer points where an extra opposing move would reach a board terminal.
+        #[arg(long, conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        threat_order: bool,
         /// Disable CNN move ordering.
         #[arg(long, conflicts_with_all = ["model", "cnn_min_candidates"])]
         no_cnn: bool,
@@ -66,6 +93,18 @@ enum Cmd {
         /// Write up to 512 training comparisons. With --finite-proof, compare measured proof costs.
         #[arg(long, value_name = "FILE")]
         collect_cnn: Option<PathBuf>,
+        /// Collect whole-board comparisons for an experimental ordering model.
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "finite_proof",
+              "shared_proof", "on_demand", "breadth_first", "show_trace"])]
+        collect_board_order: Option<PathBuf>,
+        /// Record exact results and minimum proof-tree sizes for individual moves.
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
+              "finite_proof", "shared_proof", "on_demand", "breadth_first", "show_trace"])]
+        collect_move_targets: Option<PathBuf>,
+        /// Record each labeled move's exact value and its before/after board.
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
+              "collect_move_targets", "finite_proof", "shared_proof", "on_demand", "breadth_first", "show_trace"])]
+        collect_move_values: Option<PathBuf>,
         /// Experimentally look for a finite board win. May return Unknown for any other result.
         #[arg(long, conflicts_with = "show_trace")]
         finite_proof: bool,
@@ -203,9 +242,17 @@ fn main() {
         Cmd::Solve {
             args,
             model,
+            bundled_cnn,
+            cnn_raw_order,
+            eye_order,
+            similar_order,
+            threat_order,
             no_cnn,
             cnn_min_candidates,
             collect_cnn,
+            collect_board_order,
+            collect_move_targets,
+            collect_move_values,
             finite_proof,
             shared_proof,
             on_demand,
@@ -239,15 +286,25 @@ fn main() {
                     eprintln!("Legacy debug flags are unavailable for SGF with an XQ move domain");
                     std::process::exit(1);
                 }
-                let custom_ranker = model.as_ref().map(|path| {
-                    let bytes = fs::read(path).unwrap_or_else(|error| {
-                        eprintln!("ModelError: {}: {error}", path.display());
-                        std::process::exit(1);
-                    });
-                    MoveRanker::from_bytes(&bytes).unwrap_or_else(|error| {
-                        eprintln!("ModelError: {}: {error}", path.display());
-                        std::process::exit(1);
-                    })
+                let model_path = model.as_deref().or_else(|| {
+                    if bundled_cnn || no_cnn || finite_proof || shared_proof || collect_cnn.is_some()
+                        || collect_board_order.is_some() || collect_move_targets.is_some()
+                        || collect_move_values.is_some()
+                    {
+                        return None;
+                    }
+                    let local = Path::new(LOCAL_ORDER_MODEL);
+                    match fs::symlink_metadata(local) {
+                        Ok(_) => Some(local),
+                        Err(error) if error.kind() == ErrorKind::NotFound => None,
+                        Err(error) => model_error(local, error),
+                    }
+                });
+                let custom_ranker = model_path.map(|path| {
+                    let bytes = fs::read(path).unwrap_or_else(|error| model_error(path, error));
+                    let model = MoveRanker::from_bytes(&bytes)
+                        .unwrap_or_else(|error| model_error(path, error));
+                    if cnn_raw_order { model.without_tactical_correction() } else { model }
                 });
                 let bundled = if finite_proof || shared_proof { MoveRanker::bundled_proof_cost } else { MoveRanker::bundled };
                 let ranker = custom_ranker.as_ref().or_else(|| (!no_cnn).then(bundled));
@@ -256,10 +313,22 @@ fn main() {
                         eprintln!("ValidationError: {error}");
                         std::process::exit(1);
                     });
+                let game = if eye_order { game.with_eye_order() } else { game };
+                let game = if similar_order { game.with_similar_order() } else { game };
+                let game = if threat_order { game.with_threat_order() } else { game };
                 let start = Instant::now();
                 let work = move_budget.unwrap_or(10_000_000) as u64;
                 let minimum = cnn_min_candidates.unwrap_or(DEFAULT_CNN_MIN_CANDIDATES);
-                let report = if finite_proof {
+                let report = if collect_move_values.is_some() {
+                    game.collect_move_values(work, ranker, minimum)
+                        .map(|(report, rows)| (report, Some(rows)))
+                } else if collect_move_targets.is_some() {
+                    game.collect_move_targets(work, ranker, minimum)
+                        .map(|(report, rows)| (report, Some(rows)))
+                } else if collect_board_order.is_some() {
+                    game.collect_board_order(work, ranker, minimum)
+                        .map(|(report, rows)| (report, Some(rows)))
+                } else if finite_proof {
                     game.prove_board_terminal(work, ranker, minimum).map(|report| (report, None))
                 } else if shared_proof {
                     game.solve_with_shared_proof(work, ranker, minimum).map(|report| (report, None))
@@ -290,7 +359,7 @@ fn main() {
                         eprintln!("value={value} solve_ns={solve_ns}");
                     }
                 }
-                if let Some(path) = collect_cnn {
+                if let Some(path) = collect_cnn.or(collect_board_order).or(collect_move_targets).or(collect_move_values) {
                     let examples = examples.unwrap_or_else(|| game.collect_proof_costs(work)
                         .unwrap_or_else(|error| {
                             eprintln!("TrainingDataError: {error}");
@@ -310,8 +379,10 @@ fn main() {
                 print_spec(report, show_trace);
                 return;
             }
-            if model.is_some() || no_cnn || cnn_min_candidates.is_some()
-                || move_budget.is_some() || collect_cnn.is_some() || stats
+            if model.is_some() || bundled_cnn || no_cnn || cnn_min_candidates.is_some()
+                || eye_order || similar_order || threat_order
+                || move_budget.is_some() || collect_cnn.is_some() || collect_board_order.is_some()
+                || collect_move_targets.is_some() || collect_move_values.is_some() || stats
                 || finite_proof || shared_proof || on_demand || breadth_first
             {
                 eprintln!("CNN options, --move-budget, search modes and --stats require an XQ move domain");
