@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="tsumego-spec 準拠のソルバ">
   <title>golver — 詰碁の死活解析</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./preview.js"></script>
@@ -11,7 +10,7 @@
 <body>
   <header class="site-header">
     <div class="site-bar">
-      <div class="brand"><h1>golver</h1><small>tsumego-spec 準拠のソルバ</small></div>
+      <div class="brand"><h1>golver</h1></div>
       <nav class="site-nav" aria-label="案内">
         <a class="spec-link" href="./help.html">ソルバについて</a>
         <a class="spec-link" href="https://gasin.github.io/tsumego-spec/introduction.html">詰碁仕様</a>
@@ -69,61 +68,39 @@
           <button type="button" id="reset-plays" hidden>問題局面に戻す</button>
         </div>
         <p id="board-description" class="sr-only"></p>
-        <ul id="board-legend" class="board-legend" aria-label="盤面の凡例" hidden>
-          <li id="legend-target" hidden><span class="legend-target" aria-hidden="true"></span>生存対象</li>
-          <li id="legend-moves" hidden><span class="legend-moves" aria-hidden="true"></span>着手点</li>
-          <li id="legend-last" hidden><span class="legend-last" aria-hidden="true"></span>直前の手</li>
-        </ul>
+        <section id="reader" aria-label="死活判定">
+          <div class="result-line">
+            <div class="result-status">
+              <output id="result" aria-live="polite" hidden></output>
+              <span id="ko-summary" title="各組はパス、コウ材の順" hidden></span>
+            </div>
+            <button type="button" id="toggle-solve-settings" class="settings-button" aria-label="メモリ設定" aria-haspopup="dialog" aria-controls="solve-settings"><span aria-hidden="true">⚙︎</span></button>
+          </div>
+          <dialog id="solve-settings" class="settings-dialog" aria-labelledby="memory-settings-heading">
+            <form method="dialog" class="memory-settings">
+              <label id="memory-settings-heading" for="memory-limit">メモリ上限</label>
+              <select id="memory-limit">
+                <option value="128">128 MiB</option>
+                <option value="256" selected>256 MiB</option>
+                <option value="512">512 MiB</option>
+                <option value="1024">1 GiB</option>
+                <option value="2048">2 GiB</option>
+              </select>
+              <button type="submit">閉じる</button>
+            </form>
+          </dialog>
+          <p id="solve-note" class="muted" hidden></p>
+          <table id="initial-values" aria-label="初手ごとの最善値" hidden>
+            <thead><tr><th scope="col">初手</th><th scope="col">最善値</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p id="search-count" class="muted" hidden></p>
+        </section>
         <div id="edit-actions" class="actions" hidden>
           <button type="button" id="save" class="primary" disabled>登録</button>
           <button type="button" id="new-problem">新規作成</button>
         </div>
       </section>
-
-      <section id="reader" class="panel side-panel" aria-labelledby="result-heading">
-        <h2 id="result-heading">死活判定</h2>
-        <div class="solve-options">
-          <label for="solve-mode">実行モード</label>
-          <select id="solve-mode">
-            <option value="initial-values" selected>初手ごとの最善値</option>
-            <option value="value-line">最善手順（1例）</option>
-          </select>
-        </div>
-        <div class="solve-options">
-          <label for="memory-limit">メモリ上限</label>
-          <select id="memory-limit">
-            <option value="128">128 MiB</option>
-            <option value="256" selected>256 MiB</option>
-            <option value="512">512 MiB</option>
-            <option value="1024">1 GiB</option>
-            <option value="2048">2 GiB</option>
-          </select>
-        </div>
-        <div class="result-line">
-          <div class="result-status">
-            <output id="result" aria-live="polite" hidden></output>
-            <span id="ko-summary" title="各組はパス、コウ材の順" hidden></span>
-          </div>
-          <button type="button" id="solve" class="primary" disabled>死活を計算</button>
-        </div>
-        <p id="search-count" class="muted" hidden></p>
-        <p id="solve-note" class="muted" hidden></p>
-        <table id="initial-values" hidden>
-          <caption>初手ごとの最善値</caption>
-          <thead><tr><th scope="col">初手</th><th scope="col">最善値</th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <section id="trace" class="trace" aria-labelledby="trace-heading" hidden>
-          <h3 id="trace-heading">最善手順（1例）</h3>
-          <div class="trace-nav">
-            <button type="button" id="previous">前の手</button>
-            <span id="trace-position" aria-live="polite"></span>
-            <button type="button" id="next">次の手</button>
-          </div>
-          <p id="trace-event" class="muted" aria-live="polite" hidden></p>
-        </section>
-      </section>
-
     </div>
   </main>
 
