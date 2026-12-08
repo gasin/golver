@@ -301,7 +301,7 @@ pub fn preview_continuation(input: &str, moves: &str, output: Option<String>) ->
         None => None,
         Some("value-line") => Some(OutputMode::ValueLine),
         Some("initial-values") => Some(OutputMode::InitialValues),
-        _ => return Err("表示モードが無効です".into()),
+        _ => return Err("実行モードが無効です".into()),
     };
     let prefix: Vec<Option<String>> = serde_json::from_str(moves).map_err(|e| e.to_string())?;
     let prefix: Vec<_> = prefix.iter().map(|p| p.as_deref().map(setup_point).transpose())
