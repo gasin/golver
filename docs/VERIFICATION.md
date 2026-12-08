@@ -9,7 +9,7 @@ cargo build --release --locked -p tsumego_cli
 bash web/build-static-preview.sh target/release/tsumego_cli
 ```
 
-静的版のビルドで公開例題の評価と全合法初手の値をゴールデンデータと照合し、Rust と Wasm の手順も比べる。ビルド後に `node web/bench-static-fixtures.mjs 5` で Wasm の時間を計測できる。ビルド要件は [Web の説明](../web/README.md) を参照。
+静的版のビルドで、公開17例の3モードを既知の値と照合する。ネイティブ CLI を渡すと、初手別の値と手順も Wasm と比較する。ビルド後の `node web/bench-static-fixtures.mjs 5` は、Wasm の手数最適化モードを計時する。 [Webのビルド要件](../web/README.md)
 
 現行仕様の形式化と証明の範囲は [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html) を参照。golver 内の Lean と抽象遷移図は互換規則の回帰テストとして `bash scripts/check-lean.sh` で確認できる。`--slow` を付けると全件を照合する。 [互換規則のフィクスチャ](../fixtures/game_model/README.md)
 
@@ -20,12 +20,12 @@ bash web/build-static-preview.sh target/release/tsumego_cli
 ```sh
 cargo build --release --locked -p tsumego_cli
 python3 scripts/spec_benchmark.py run --output /tmp/golver-candidate.json
-python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-board-terminals.json /tmp/golver-candidate.json
+python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-spatial-cnn.json /tmp/golver-candidate.json
 ```
 
 ケース別の計測差も見る場合は、比較コマンドに `--details` を付ける。従来の CNN 無効のスナップショットとの比較には、計測時に `run --no-cnn` を指定する。
 
-値のみの既定は必要になった局面からの展開で、手順つきの既定は幅優先の展開。CLI の `--breadth-first` は値のみでも幅優先を使い、`--on-demand` は手順つきでも動的に展開する。計測コマンドにも同じオプションがあり、いずれも入力や評価条件を揃えて比較できる。 [探索モードの詳細](SPEC_SEARCH.md#探索の入口)
+計測の `--mode` は `value`（値のみ）、`trace`（手数も最適化）、`value-line`（代表手順）、`initial-values`（初手別の値）から選ぶ。既定の `both` は CI と同じ `value` と `trace` を計測する。`--breadth-first` は値のみでも幅優先を使い、`--on-demand` は手数を最適化する場合にも動的展開を使う。 [探索モードの詳細](SPEC_SEARCH.md#探索の入口)
 
 | 指標 | 数えるもの |
 | --- | --- |
@@ -146,7 +146,7 @@ python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
   --mode value --budget 10000000 --runs 1 --output "$GOTOOLS_DATA_DIR/gotools-candidate-10m.json"
 ```
 
-同じ `compare` で、ローカルに保存した前版と比較できる。配布ファイル、変換 SGF、個別結果、重みは Git 管理外に置く。除外設定とフックを有効にするには `git config core.hooksPath .githooks`。 [混入防止](../scripts/gotools_private.py)
+同じ `compare` で、ローカルに保存した前版と比較できる。原本、変換 SGF、個別結果、実験用モデルは Git 管理外に置く。フックは `git config core.hooksPath .githooks` で有効にする。 [混入防止](../scripts/gotools_private.py) · [公開済みCNN](../models/README.md)
 
 従来の固定512局面を10万評価の基準と比べる場合は `--gotools-suite` を省略し、`--budget 100000` を使う。 [上限ごとの集計](benchmarks/history.md#gotools-固定512局面)
 

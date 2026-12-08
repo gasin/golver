@@ -157,6 +157,12 @@ select {
 textarea { resize: vertical; padding: .65rem; font-family: ui-monospace, monospace; }
 .actions, .result-line { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: .7rem; }
 .result-line { justify-content: space-between; gap: .75rem; }
+.solve-options { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; margin-top: .7rem; }
+.solve-options label { font-size: .9rem; }
+#initial-values { width: 100%; border-collapse: collapse; margin-top: .75rem; }
+#initial-values caption { text-align: start; font-weight: 650; margin-bottom: .35rem; }
+#initial-values th, #initial-values td { padding: .3rem .35rem; text-align: start; border-bottom: 1px solid var(--panel-line); }
+#initial-values th:first-child { white-space: nowrap; }
 .result-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem .65rem; }
 .result-line output { font-size: 1.1rem; font-weight: 750; padding: .4rem .75rem; border-radius: .45rem; background: #edf0ee; }
 output[data-outcome="Alive"] { background: #e0f1e7; color: #20543e; }

@@ -18,7 +18,7 @@ use tsumego_core::{
     analyze_target_life_with_config_trace, validate_v1,
     LifeSearchConfig, LifeStatus, TraceMove, TracePolicy,
 };
-use tsumego_core::solver::tsumego_spec::{self, MoveRanker, DEFAULT_CNN_MIN_CANDIDATES};
+use tsumego_core::solver::tsumego_spec::{self, MoveRanker, OutputMode, DEFAULT_CNN_MIN_CANDIDATES};
 use tsumego_sgf::{load_setup, Setup};
 
 const LOCAL_ORDER_MODEL: &str = "gotools-default-order.cnn";
@@ -132,6 +132,16 @@ enum Cmd {
         /// 選ばれた手順（principal variation）を表示する。
         #[arg(long, default_value_t = false)]
         show_trace: bool,
+        /// Print the exact value and one value-preserving line without optimizing its length (XQ only).
+        #[arg(long, conflicts_with_all = ["show_trace", "breadth_first", "finite_proof",
+              "shared_proof", "collect_cnn", "collect_board_order", "collect_move_targets",
+              "collect_move_values"])]
+        show_value_line: bool,
+        /// Print the exact value of each legal first move without building a line (XQ only).
+        #[arg(long, conflicts_with_all = ["show_trace", "show_value_line", "breadth_first",
+              "finite_proof", "shared_proof", "collect_cnn", "collect_board_order",
+              "collect_move_targets", "collect_move_values"])]
+        show_initial_values: bool,
         /// 指定手数（0始まり）で候補手の評価値一覧を表示（traceと併用推奨）。
         #[arg(long)]
         show_trace_candidates_at: Option<usize>,
@@ -185,12 +195,12 @@ fn parse_trace_path(s: &str) -> Option<Vec<TraceMove>> {
     Some(out)
 }
 
-fn print_spec(report: tsumego_spec::Report, trace: bool) {
+fn print_spec(report: tsumego_spec::Report, output: OutputMode) {
     let Some(solution) = report.solution else {
         println!("Unknown");
         return;
     };
-    if !trace {
+    if output == OutputMode::Value {
         println!("{}", solution.value.status_name());
         return;
     }
@@ -198,6 +208,12 @@ fn print_spec(report: tsumego_spec::Report, trace: bool) {
     println!("value={}", solution.value);
     for (movement, value) in solution.initial {
         println!("move {} {value}", name(movement));
+    }
+    if output == OutputMode::InitialValues {
+        if !solution.initial_complete {
+            println!("initial=Unknown");
+        }
+        return;
     }
     if let Some(line) = solution.line {
         let moves = line.steps.iter().map(|step| format!("{}{}", name(step.point), if step.paid_ko { "*" } else { "" }));
@@ -262,6 +278,8 @@ fn main() {
             full_board_moves,
             tt_omit_moves_left,
             show_trace,
+            show_value_line,
+            show_initial_values,
             show_trace_candidates_at,
             show_branch_after,
             show_branch_debug,
@@ -319,6 +337,13 @@ fn main() {
                 let start = Instant::now();
                 let work = move_budget.unwrap_or(10_000_000) as u64;
                 let minimum = cnn_min_candidates.unwrap_or(DEFAULT_CNN_MIN_CANDIDATES);
+                let output = if show_value_line {
+                    OutputMode::ValueLine
+                } else if show_initial_values {
+                    OutputMode::InitialValues
+                } else {
+                    show_trace.into()
+                };
                 let report = if collect_move_values.is_some() {
                     game.collect_move_values(work, ranker, minimum)
                         .map(|(report, rows)| (report, Some(rows)))
@@ -333,11 +358,11 @@ fn main() {
                 } else if shared_proof {
                     game.solve_with_shared_proof(work, ranker, minimum).map(|report| (report, None))
                 } else if on_demand {
-                    game.solve_on_demand(work, show_trace, ranker, minimum).map(|report| (report, None))
+                    game.solve_on_demand(work, output, ranker, minimum).map(|report| (report, None))
                 } else if breadth_first {
                     game.solve_breadth_first(work, show_trace, ranker, minimum).map(|report| (report, None))
                 } else {
-                    game.solve_with_order(work, show_trace, ranker, minimum,
+                    game.solve_with_order(work, output, ranker, minimum,
                         if collect_cnn.is_some() { 512 } else { 0 })
                         .map(|(report, examples)| (report, Some(examples)))
                 };
@@ -376,7 +401,7 @@ fn main() {
                             std::process::exit(1);
                         });
                 }
-                print_spec(report, show_trace);
+                print_spec(report, output);
                 return;
             }
             if model.is_some() || bundled_cnn || no_cnn || cnn_min_candidates.is_some()
@@ -384,6 +409,7 @@ fn main() {
                 || move_budget.is_some() || collect_cnn.is_some() || collect_board_order.is_some()
                 || collect_move_targets.is_some() || collect_move_values.is_some() || stats
                 || finite_proof || shared_proof || on_demand || breadth_first
+                || show_value_line || show_initial_values
             {
                 eprintln!("CNN options, --move-budget, search modes and --stats require an XQ move domain");
                 std::process::exit(1);

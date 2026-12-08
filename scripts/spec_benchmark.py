@@ -23,6 +23,11 @@ MANIFEST = ROOT / "fixtures/benchmarks/spec-v1.json"
 BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
 BUNDLED_PROOF_MODEL = ROOT / "crates/tsumego_core/src/solver/spec_engine/bundled-proof-cost.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
+DETAIL_FLAGS = {
+    "trace": "--show-trace",
+    "value-line": "--show-value-line",
+    "initial-values": "--show-initial-values",
+}
 VALUE = re.compile(r"(?:Alive|Dead|Unknown|Ko\(-?\d+(?:/\d+)?(?:,-?\d+(?:/\d+)?){3}\))")
 BOARD_LIMIT = "ValidationError: spec solver supports up to 128 intersections after trimming empty margins"
 
@@ -87,8 +92,8 @@ def manifest_cases(args):
 
 def measure(command, path, mode, private_suite, *, collect_rss=False):
     cmd = [*command, "--sgf", str(path)]
-    if mode == "trace":
-        cmd.append("--show-trace")
+    if mode in DETAIL_FLAGS:
+        cmd.append(DETAIL_FLAGS[mode])
     proc = subprocess.run(cmd, text=True, capture_output=True)
     if private_suite and proc.returncode == 1 and proc.stderr.strip() == BOARD_LIMIT:
         return {"value": "Unsupported", **dict.fromkeys(WORK, 0)}, None
@@ -103,7 +108,7 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
     row = {"value": value, **{key: int(work[key]) for key in WORK}}
     if collect_rss and "peak_rss_kib" in result:
         row["peak_rss_kib"] = int(result["peak_rss_kib"])
-    if mode == "trace":
+    if mode in DETAIL_FLAGS:
         initial = {}
         fields = {}
         for line in proc.stdout.splitlines():
@@ -114,7 +119,11 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
                 key, field_value = line.split("=", 1)
                 fields[key] = field_value
         full_line = fields.get("pv", "Unknown") != "Unknown"
-        if initial or fields.get("pv") == "[]":
+        if mode == "initial-values":
+            has_initial = value != "Unknown" and fields.get("initial") != "Unknown"
+        else:
+            has_initial = mode == "trace" and (initial or fields.get("pv") == "[]")
+        if has_initial:
             row["initial"] = initial
             row["best_moves"] = sorted(move for move in initial if initial[move] == value)
         if full_line:
@@ -172,7 +181,7 @@ def measure_suite(args, cases):
                                 "median_ms": round(median(times) / 1_000_000, 6) if times else None,
                                 "peak_rss_kib": max(peaks, default=None)})
             if len(known_values) > 1:
-                raise ValueError("value and trace modes disagree")
+                raise ValueError("solver output modes disagree on the value")
         return results, model_sha
 
 
@@ -254,11 +263,15 @@ def outcome(row):
         return "unresolved"
     if row["mode"] == "trace" and ("line" not in row or "initial" not in row):
         return "partial_trace"
+    if row["mode"] == "value-line" and "line" not in row:
+        return "partial_trace"
+    if row["mode"] == "initial-values" and "initial" not in row:
+        return "partial_initial"
     return "completed"
 
 
 def print_outcome_comparison(pairs):
-    for status in ("completed", "unresolved", "partial_trace"):
+    for status in ("completed", "unresolved", "partial_trace", "partial_initial"):
         cohort = [(a, b) for a, b in pairs if outcome(a) == outcome(b) == status]
         if not cohort:
             continue
@@ -333,7 +346,7 @@ def main():
     run.add_argument("--solver", type=Path, default=ROOT / "target/release/tsumego_cli")
     run.add_argument("--output", type=Path)
     run.add_argument("--spec-revision", help="spec Git revision for this solver")
-    run.add_argument("--mode", choices=("value", "trace", "both"), default="both")
+    run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "both"), default="both")
     strategy = run.add_mutually_exclusive_group()
     strategy.add_argument("--finite-proof", action="store_true", help="run the finite board-proof experiment")
     strategy.add_argument("--shared-proof", action="store_true", help="interleave finite proofs and exact search")
@@ -359,6 +372,8 @@ def main():
             raise ValueError("--cnn-min-candidates requires CNN move ordering")
         if (args.finite_proof or args.shared_proof) and args.mode != "value":
             raise ValueError("proof strategies require --mode value")
+        if args.breadth_first and args.mode in ("value-line", "initial-values"):
+            raise ValueError(f"--mode {args.mode} uses on-demand expansion")
         if args.cnn_min_candidates is None:
             args.cnn_min_candidates = 4
         if args.budget < 1 or args.runs < 1 or args.cnn_min_candidates < 2:

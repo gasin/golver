@@ -1,16 +1,23 @@
 # golver
 
-明示した着手範囲で詰碁の死活を計算する。SGF の `XQ` は着手範囲、`TR` は生存対象、`PL` は初手番。`XQ` がある問題を [tsumego-spec](https://github.com/gasin/tsumego-spec) で評価し、生き・死に・コウを返す。予算切れは `Unknown` となる。
+明示した着手範囲で詰碁の死活を計算する。SGF の `XQ` は着手範囲、`TR` は生存対象、`PL` は初手番。`XQ` がある問題を [tsumego-spec](https://github.com/gasin/tsumego-spec) で評価し、生き・死に・コウを返す。値の確定前に探索予算を使い切ると `Unknown` を返す。
 
 ## 使う
 
 ```sh
-cargo run --release --locked -p tsumego_cli -- solve --sgf fixtures/sgf/cases/one_move_capture/problem.sgf --show-trace
+cargo run --release --locked -p tsumego_cli -- solve --sgf fixtures/sgf/cases/one_move_capture/problem.sgf --show-value-line
 ```
 
-`--show-trace` で合法初手ごとの評価と最善手順を表示する。コウ値の四成分はパスの長期平均、コウ材の長期平均、パスの一次補正、コウ材の一次補正の順。明示着手範囲では、`MA` の印で石の捕獲を禁止しない。着手範囲外の空点が呼吸点として残る連は取れない。
+| CLI | 出力 |
+| --- | --- |
+| `solve` | 局面全体の値 |
+| `--show-value-line` | 最善値と、双方が最善値を保つ手順を1例 |
+| `--show-initial-values` | パスを含む各合法初手の最善値 |
+| `--show-trace` | 手数も最適化した手順と、各合法初手の最善値 |
 
-盤面を編集し、スマホのブラウザ内で計算する静的版をビルドできる。 [Web の使い方](web/README.md)
+コウ値の四成分はパスの長期平均、コウ材の長期平均、パスの一次補正、コウ材の一次補正の順。 [手順と探索予算](docs/SPEC_SEARCH.md#手順初手別の値探索予算)
+
+ブラウザ版では、スマホでも盤面の編集、SGFの入出力、手順の再生ができる。 [golver 詰碁プレビュー](https://golver-sgf-preview.fuzzywhale19.chatgpt.site) · [Webの使い方](web/README.md)
 
 ## 開発する
 

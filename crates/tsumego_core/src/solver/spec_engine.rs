@@ -526,6 +526,34 @@ fn board_result(winner: Side) -> Value {
 const DEMAND_ROOT_PROVEN: &str = "on-demand root proven";
 const DEMAND_COMPLETE_GRAPH: &str = "finish graph for on-demand trace";
 
+/// Detail to compute in addition to the minimax value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OutputMode {
+    Value,
+    /// One line in which both sides preserve the minimax value.
+    ValueLine,
+    /// The minimax value after each legal first move.
+    InitialValues,
+    /// The first-move values and a representative line with optimal length for Alive or Dead.
+    FullTrace,
+}
+
+impl OutputMode {
+    fn includes_line(self) -> bool {
+        matches!(self, Self::ValueLine | Self::FullTrace)
+    }
+
+    fn includes_initial(self) -> bool {
+        matches!(self, Self::InitialValues | Self::FullTrace)
+    }
+}
+
+impl From<bool> for OutputMode {
+    fn from(trace: bool) -> Self {
+        if trace { Self::FullTrace } else { Self::Value }
+    }
+}
+
 struct DemandGuide {
     probe: finite_proof::Probe,
     work: u64,
@@ -1725,11 +1753,11 @@ impl<'a> Search<'a> {
         result
     }
 
-    fn principal_line(&mut self, mut p: Position, target: Value) -> Result<Line> {
-        let winner = match target {
-            Value::Alive => Some(Side::Defense),
-            Value::Dead => Some(Side::Attack),
-            Value::Ko(_) => None,
+    fn principal_line(&mut self, mut p: Position, target: Value, mode: OutputMode) -> Result<Line> {
+        let winner = match (mode, target) {
+            (OutputMode::FullTrace, Value::Alive) => Some(Side::Defense),
+            (OutputMode::FullTrace, Value::Dead) => Some(Side::Attack),
+            _ => None,
         };
         let mut finish = if let Some(winner) = winner {
             let mut search = FinishSearch::new(winner);
@@ -1755,12 +1783,20 @@ impl<'a> Search<'a> {
                 }
                 Inspection::Choose => {
                     epoch.push(p, self.proof(p));
+                    let mut children = self.children(p)?;
+                    if mode == OutputMode::ValueLine {
+                        let hint = self.hint(p);
+                        children.sort_by_key(|child| (child.priority != 0, Some(child.movement) != hint));
+                    }
                     let mut chosen = None;
-                    for successor in self.children(p)? {
+                    for successor in children {
                         let child = p.child(&successor);
                         let matches = match &mut finish {
                             Some((search, distance)) => {
                                 search.follows(self, p, &successor, &mut epoch, *distance)?
+                            }
+                            None if mode == OutputMode::ValueLine => {
+                                self.preserves_value(p, &successor, &mut epoch, target)?
                             }
                             None => self.child_value(
                                 p, &successor, &mut epoch,
@@ -1785,13 +1821,28 @@ impl<'a> Search<'a> {
         }
     }
 
+    fn preserves_value(
+        &mut self, p: Position, child: &Child, epoch: &mut Epoch, target: Value,
+    ) -> Result<bool> {
+        // If the mover already has the worst value, every legal child attains it.
+        if target == board_result(p.config.turn.other()) {
+            return Ok(true);
+        }
+        // The parent's exact value already bounds every child on one side.
+        // Check only the other side, keeping the actual history for this move.
+        let mut replies = ReplyOrder::default();
+        match p.config.turn {
+            Side::Defense => Ok(self.child_value(p, child, epoch, &mut replies, None, Some(target))? >= target),
+            Side::Attack => Ok(self.child_value(p, child, epoch, &mut replies, Some(target), None)? <= target),
+        }
+    }
+
     fn initial_values(&mut self, p: Position, value: Value) -> Result<Vec<(Move, Value)>> {
         let mut epoch = Epoch::default();
         epoch.push(p, self.proof(p));
         // If the side to move has the worst possible result, every legal move
         // has that same result.
-        let forced = matches!((p.config.turn, value),
-            (Side::Attack, Value::Alive) | (Side::Defense, Value::Dead));
+        let forced = value == board_result(p.config.turn.other());
         self.children(p)?.into_iter().map(|successor| {
             let value = if forced {
                 value
@@ -1805,15 +1856,16 @@ impl<'a> Search<'a> {
         }).collect()
     }
 
-    pub(super) fn solve(&mut self, root: Config, trace: bool) -> Result<Output> {
+    pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
         // MAX_WORK bounds the number of placements on a line and keeps the
         // moments and exact rational comparisons within i128.
+        let trace = mode == OutputMode::FullTrace;
         let mut p = Position::root(root);
         if let Inspection::Finish(end) = self.inspect(p, &Epoch::default())? {
             return Ok(Output {
                 value: end.value(),
-                initial: Vec::new(),
-                line: trace.then(|| Line {
+                initial: mode.includes_initial().then(Vec::new),
+                line: mode.includes_line().then(|| Line {
                     steps: Vec::new(),
                     deactivations: Vec::new(),
                     end,
@@ -1821,11 +1873,12 @@ impl<'a> Search<'a> {
             });
         }
         if !self.use_board_proofs {
-            return self.complete(p, trace);
+            return self.complete(p, mode);
         }
 
         if self.on_demand {
-            let mut graph = BoardBuilder::new(self, root, !trace)?;
+            // Initial-move output needs every root edge, even after a winning move is found.
+            let mut graph = BoardBuilder::new(self, root, !mode.includes_initial())?;
             graph.enable_phase_proofs();
             self.pending_graph = Some(graph);
             p.node = Some(0);
@@ -1841,11 +1894,11 @@ impl<'a> Search<'a> {
                     let graph = self.pending_graph.as_ref().expect("on-demand graph");
                     let winner = self.demand_winner(graph).expect("on-demand root proof");
                     self.demand_guide = None;
-                    return self.report_value(p, board_result(winner), trace);
+                    return self.report_value(p, board_result(winner), mode);
                 }
                 value => {
                     self.demand_guide = None;
-                    return self.report_value(p, value?, trace);
+                    return self.report_value(p, value?, mode);
                 }
             }
         }
@@ -1854,19 +1907,21 @@ impl<'a> Search<'a> {
             return Ok(Output::value_only(board_result(winner)));
         }
         p.node = Some(0);
-        self.complete(p, trace)
+        self.complete(p, mode)
     }
 
-    fn complete(&mut self, p: Position, trace: bool) -> Result<Output> {
+    fn complete(&mut self, p: Position, mode: OutputMode) -> Result<Output> {
         let value = self.value(p, &mut Epoch::default(), &mut ReplyOrder::default(), None, None)?;
-        self.report_value(p, value, trace)
+        self.report_value(p, value, mode)
     }
 
-    fn report_value(&mut self, p: Position, value: Value, trace: bool) -> Result<Output> {
+    fn report_value(&mut self, p: Position, value: Value, mode: OutputMode) -> Result<Output> {
         let mut output = Output::value_only(value);
-        if trace {
-            output.line = optional_work(self.principal_line(p, value))?;
-            output.initial = optional_work(self.initial_values(p, value))?.unwrap_or_default();
+        if mode.includes_line() {
+            output.line = optional_work(self.principal_line(p, value, mode))?;
+        }
+        if mode.includes_initial() {
+            output.initial = optional_work(self.initial_values(p, value))?;
         }
         Ok(output)
     }
@@ -1874,13 +1929,13 @@ impl<'a> Search<'a> {
 
 pub(super) struct Output {
     pub(super) value: Value,
-    pub(super) initial: Vec<(Move, Value)>,
+    pub(super) initial: Option<Vec<(Move, Value)>>,
     pub(super) line: Option<Line>,
 }
 
 impl Output {
     fn value_only(value: Value) -> Self {
-        Self { value, initial: Vec::new(), line: None }
+        Self { value, initial: None, line: None }
     }
 }
 
@@ -2508,15 +2563,15 @@ mod tests {
             ban: None,
         };
         let expected = Search::new(grid.clone(), 2_000_000, true, false)
-            .solve(root, true)
+            .solve(root, OutputMode::FullTrace)
             .unwrap();
         let value = Search::new(grid.clone(), 2_000_000, true, true)
-            .solve(root, false)
+            .solve(root, OutputMode::Value)
             .unwrap()
             .value;
         assert_eq!(value, expected.value);
         let mut search = Search::new(grid, 2_000_000, true, true);
-        let actual = search.solve(root, true).unwrap();
+        let actual = search.solve(root, OutputMode::FullTrace).unwrap();
         assert_eq!(actual.value, expected.value);
         assert_eq!(actual.initial, expected.initial);
         let moves = |line: Line| {

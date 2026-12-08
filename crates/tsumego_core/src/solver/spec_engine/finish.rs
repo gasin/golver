@@ -165,7 +165,10 @@ impl FinishSearch {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{board_graph::{BoardEdge, BoardGraph, BoardNode}, history::History, Board, Config, Grid, Move};
+    use super::super::{
+        board_graph::{BoardEdge, BoardGraph, BoardNode}, history::History, Board, Config, Grid, Move,
+        OutputMode,
+    };
     use super::*;
 
     #[test]
@@ -219,9 +222,15 @@ mod tests {
         search.graph_hints.resize(graph.nodes.len(), [None; 4]);
         search.board_graph = graph;
         let line = search
-            .principal_line(root, board_result(Side::Attack))
+            .principal_line(root, board_result(Side::Attack), OutputMode::FullTrace)
             .unwrap();
         let moves: Vec<_> = line.steps.iter().map(|step| step.movement).collect();
         assert_eq!(moves, [Move::Play(1), Move::Play(1), Move::Play(0)]);
+
+        let line = search
+            .principal_line(root, board_result(Side::Attack), OutputMode::ValueLine)
+            .unwrap();
+        assert_eq!(line.steps.len(), 5);
+        assert_eq!(line.steps[0].movement, Move::Play(0));
     }
 }

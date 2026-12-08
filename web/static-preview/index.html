@@ -67,6 +67,14 @@
 
       <section id="reader" class="panel side-panel" aria-labelledby="result-heading">
         <h2 id="result-heading">死活判定</h2>
+        <div class="solve-options">
+          <label for="solve-mode">表示モード</label>
+          <select id="solve-mode">
+            <option value="value-line">最善手順（1例）</option>
+            <option value="full-trace">手数も最適化</option>
+            <option value="initial-values">初手ごとの最善値</option>
+          </select>
+        </div>
         <div class="result-line">
           <div class="result-status">
             <output id="result" aria-live="polite" hidden></output>
@@ -76,6 +84,11 @@
         </div>
         <p id="search-count" class="muted" hidden></p>
         <p id="solve-note" class="muted" hidden></p>
+        <table id="initial-values" hidden>
+          <caption>初手ごとの最善値</caption>
+          <thead><tr><th scope="col">初手</th><th scope="col">最善値</th></tr></thead>
+          <tbody></tbody>
+        </table>
         <section id="trace" class="trace" aria-labelledby="trace-heading" hidden>
           <h3 id="trace-heading">最善手順（1例）</h3>
           <div class="trace-nav">

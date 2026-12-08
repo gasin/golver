@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
-use tsumego_core::solver::tsumego_spec::{self, End, MoveRanker, Resource, Value, DEFAULT_CNN_MIN_CANDIDATES};
+use tsumego_core::solver::tsumego_spec::{
+    self, End, MoveRanker, OutputMode, Resource, Value, DEFAULT_CNN_MIN_CANDIDATES,
+};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_setup, setup_to_sgf};
 use wasm_bindgen::prelude::*;
@@ -87,7 +89,7 @@ fn setup_point(name: &str) -> Result<Point, String> {
     }
 }
 
-fn compute_setup(input: &str, calculate: bool, work: u64) -> Result<String, String> {
+fn compute_setup(input: &str, output: Option<OutputMode>, work: u64) -> Result<String, String> {
     let setup: Setup = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let width = usize::from(setup.size);
     if !(1..=19).contains(&width) || setup.board.len() != width * width {
@@ -133,9 +135,9 @@ fn compute_setup(input: &str, calculate: bool, work: u64) -> Result<String, Stri
         &problem,
         &targets,
         points.as_deref(),
-        calculate,
+        output,
         work,
-        calculate.then(MoveRanker::bundled),
+        output.map(|_| MoveRanker::bundled()),
     )
 }
 
@@ -225,7 +227,7 @@ pub fn preview_sgf(
     compute_preview(
         sgf,
         move_points.as_deref(),
-        calculate,
+        calculate.then_some(OutputMode::FullTrace),
         PREVIEW_MOVE_BUDGET,
         calculate.then(MoveRanker::bundled),
     )
@@ -244,7 +246,7 @@ pub fn solve_ranked_sgf(
     compute_preview(
         sgf,
         None,
-        true,
+        Some(OutputMode::FullTrace),
         work.map_or(PREVIEW_MOVE_BUDGET, u64::from),
         ranker.as_ref(),
     ).map_err(|error| JsValue::from_str(&error))
@@ -254,16 +256,30 @@ pub fn solve_ranked_sgf(
 pub fn preview_setup(input: &str, calculate: bool, work: Option<u32>) -> Result<String, JsValue> {
     compute_setup(
         input,
-        calculate,
+        calculate.then_some(OutputMode::FullTrace),
         work.map_or(PREVIEW_MOVE_BUDGET, u64::from),
     )
     .map_err(|error| JsValue::from_str(&error))
 }
 
+/// Calculate the value and one optimal line, without optimizing its length.
+#[wasm_bindgen]
+pub fn preview_value_line(input: &str, work: Option<u32>) -> Result<String, JsValue> {
+    compute_setup(input, Some(OutputMode::ValueLine), work.map_or(PREVIEW_MOVE_BUDGET, u64::from))
+        .map_err(|error| JsValue::from_str(&error))
+}
+
+/// Calculate each legal first move's exact value without building a line.
+#[wasm_bindgen]
+pub fn preview_initial_values(input: &str, work: Option<u32>) -> Result<String, JsValue> {
+    compute_setup(input, Some(OutputMode::InitialValues), work.map_or(PREVIEW_MOVE_BUDGET, u64::from))
+        .map_err(|error| JsValue::from_str(&error))
+}
+
 fn compute_preview(
     sgf: &str,
     move_points: Option<&str>,
-    calculate: bool,
+    output: Option<OutputMode>,
     work: u64,
     ranker: Option<&MoveRanker>,
 ) -> Result<String, String> {
@@ -285,7 +301,7 @@ fn compute_preview(
         &problem,
         &targets,
         points.as_deref(),
-        calculate,
+        output,
         work,
         ranker,
     )
@@ -295,7 +311,7 @@ fn evaluate_preview(
     problem: &Problem,
     targets: &[Point],
     points: Option<&[Point]>,
-    calculate: bool,
+    output: Option<OutputMode>,
     work: u64,
     ranker: Option<&MoveRanker>,
 ) -> Result<String, String> {
@@ -316,17 +332,19 @@ fn evaluate_preview(
         trace: None,
         search_work: None,
     };
-    if calculate {
+    if let Some(output) = output {
         let points = points.ok_or("着手範囲を指定してください")?;
         let game = tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points)?;
-        let (report, _) = game.solve_with_order(work, true, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
+        let (report, _) = game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
         preview.search_work = Some(SearchWork::new(&report, work));
         if let Some(solution) = report.solution {
             preview.result = Some(solution.value.status_name());
             if let Value::Ko(values) = solution.value {
                 preview.ko = Some(values.map(|v| v.to_string()));
             }
-            preview.initial = Some(
+            let show_initial = output == OutputMode::FullTrace
+                || (output == OutputMode::InitialValues && solution.initial_complete);
+            preview.initial = show_initial.then(|| {
                 solution
                     .initial
                     .into_iter()
@@ -336,8 +354,8 @@ fn evaluate_preview(
                             value.to_string(),
                         )
                     })
-                    .collect(),
-            );
+                    .collect()
+            });
             preview.trace = solution
                 .line
                 .map(|line| Trace::from_line(line, problem.to_play));

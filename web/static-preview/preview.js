@@ -4,6 +4,8 @@ let defaults = [
   {
     title: 'セキ', spec_example: 'seki', url: './examples/seki-001.sgf',
     solution: { url: './examples/seki-001.solution.json' },
+    value_line: { url: './examples/seki-001.value-line.solution.json' },
+    initial_values: { url: './examples/seki-001.initial-values.solution.json' },
   },
 ];
 const storageKey = 'golver.saved-sgf.v1';
@@ -26,6 +28,7 @@ const newProblem = document.querySelector('#new-problem');
 const toggleSaved = document.querySelector('#toggle-saved');
 const solveNote = document.querySelector('#solve-note');
 const searchCount = document.querySelector('#search-count');
+const initialValues = document.querySelector('#initial-values');
 const boardDescription = document.querySelector('#board-description');
 const boardLegend = document.querySelector('#board-legend');
 const legendTarget = document.querySelector('#legend-target');
@@ -35,6 +38,7 @@ const editNote = document.querySelector('#edit-note');
 const turn = document.querySelector('#turn');
 const problemTitle = document.querySelector('#problem-title');
 const sgfInput = document.querySelector('#sgf');
+const solveMode = document.querySelector('#solve-mode');
 const solve = document.querySelector('#solve');
 const load = document.querySelector('#load');
 const save = document.querySelector('#save');
@@ -147,17 +151,39 @@ function stoneColor(value) {
   return value === 'B' ? '黒' : '白';
 }
 
+function formatKo([passMean, koMean, passOrder, koOrder]) {
+  return `μ (${passMean}, ${koMean}) · β (${passOrder}, ${koOrder})`;
+}
+
 function renderResult(status, ko) {
   result.textContent = outcomes[status] ?? status ?? '';
   result.hidden = !status;
   result.dataset.outcome = status in outcomes ? status : '';
   koSummary.hidden = status !== 'Ko' || !Array.isArray(ko);
-  koSummary.textContent = koSummary.hidden ? '' : `μ (${ko[0]}, ${ko[1]}) · β (${ko[2]}, ${ko[3]})`;
+  koSummary.textContent = koSummary.hidden ? '' : formatKo(ko);
+}
+
+function hasRequestedDetails() {
+  return Boolean(solveMode.value === 'initial-values' ? current?.initial : current?.trace);
+}
+
+function solveMessage() {
+  if (!current) return '';
+  if (!current.targets.length) return '生存対象を指定してください。';
+  if (points === null) return '着手点を指定してください。';
+  if (solveMode.value === 'initial-values' && current.initial?.length === 0) {
+    return '初期局面で判定が確定しているため、比較する初手はありません。';
+  }
+  if (current.search_work && current.result && current.result !== 'Unknown' && !hasRequestedDetails()) {
+    const detail = solveMode.value === 'initial-values' ? '初手ごとの値' : '手順';
+    return `探索上限内で${detail}を確定できませんでした。`;
+  }
+  return '';
 }
 
 function updateControls() {
   const editing = mode === 'edit';
-  example.disabled = toggleSaved.disabled = busy;
+  example.disabled = toggleSaved.disabled = solveMode.disabled = busy;
   toggleMode.disabled = busy || current === null;
   newProblem.disabled = busy;
   problemTitle.disabled = sgfInput.disabled = busy;
@@ -168,16 +194,11 @@ function updateControls() {
   for (const input of tools) input.disabled = !canEdit;
   const hasTarget = Boolean(current?.targets.length);
   solve.disabled = editing || busy || !hasTarget || points === null;
-  solve.textContent = current?.trace ? '再計算' : '死活を計算';
+  solve.textContent = current?.search_work ? '再計算' : '死活を計算';
   save.disabled = download.disabled = !canEdit || !hasTarget;
   save.textContent = savedId ? '登録した問題を更新' : 'このブラウザに登録';
 
-  solveNote.textContent = !current ? ''
-    : !hasTarget ? '生存対象を指定してください。'
-    : points === null ? '着手点を指定してください。'
-    : current.search_work && current.result && current.result !== 'Unknown' && !current.trace
-      ? '探索上限内で手順を確定できませんでした。'
-      : '';
+  solveNote.textContent = solveMessage();
   solveNote.hidden = !solveNote.textContent;
   const trace = displayedTrace();
   if (trace) {
@@ -249,6 +270,7 @@ function render(preview, replaceSgf = false) {
   renderHeading();
   renderResult(preview.result, preview.ko);
   renderSearchCount();
+  renderInitialValues();
   renderBoard();
   renderTrace();
 }
@@ -258,9 +280,25 @@ function renderSearchCount() {
   searchCount.hidden = !work;
   if (!work) return;
   const count = numberFormat.format(work.evaluations);
-  const limit = current.result === 'Unknown' || !current.trace
+  const limit = current.result === 'Unknown' || !hasRequestedDetails()
     ? `／上限 ${numberFormat.format(work.limit)}回` : '';
   searchCount.textContent = `探索 ${count}回${limit}`;
+}
+
+function renderInitialValues() {
+  const moves = solveMode.value === 'initial-values' ? current.initial ?? [] : [];
+  initialValues.hidden = moves.length === 0;
+  initialValues.tBodies[0].replaceChildren(...moves.map(([point, value]) => {
+    const row = document.createElement('tr');
+    const move = document.createElement('th');
+    move.scope = 'row';
+    move.textContent = point === 'pass' ? 'パス' : boardCoordinate(point, current.size);
+    const score = row.insertCell();
+    const ko = /^Ko\(([^)]+)\)$/.exec(value)?.[1];
+    score.textContent = ko ? `コウ ${formatKo(ko.split(','))}` : outcomes[value] ?? value;
+    row.prepend(move);
+    return row;
+  }));
 }
 
 function renderBoardCoordinates(size) {
@@ -437,11 +475,12 @@ function updateTracePosition() {
 }
 
 function clearTrace() {
-  current.trace = current.result = current.ko = current.search_work = null;
+  current.trace = current.result = current.ko = current.initial = current.search_work = null;
   viewedMove = 0;
   tracePanel.hidden = true;
   renderResult();
   renderSearchCount();
+  renderInitialValues();
 }
 
 function addMark(point, style) {
@@ -452,7 +491,10 @@ function addMark(point, style) {
 }
 
 function requestBoard(calculate = false) {
-  return requestPreview({ setup: JSON.stringify(editorSetup(current, points)), calculate });
+  return requestPreview({
+    setup: JSON.stringify(editorSetup(current, points)),
+    calculate, solveMode: solveMode.value,
+  });
 }
 
 async function run(operation) {
@@ -465,6 +507,14 @@ async function run(operation) {
   finally { busy = false; updateControls(); }
 }
 
+async function loadFixture(fixture) {
+  const key = { 'value-line': 'value_line', 'full-trace': 'solution', 'initial-values': 'initial_values' };
+  const solution = fixture[key[solveMode.value]];
+  const response = await fetch(solution?.url ?? fixture.url);
+  if (!response.ok) throw new Error('例題を読み込めませんでした。');
+  return solution ? response.json() : requestPreview({ sgf: await response.text() });
+}
+
 function selectExample(value) {
   if (!value || value === selectedProblem) return;
   return run(async () => {
@@ -472,14 +522,7 @@ function selectExample(value) {
       const fixture = /^\d+$/.test(value) ? defaults[Number(value)] : undefined;
       let preview;
       if (fixture) {
-        const response = await fetch(fixture.solution?.url ?? fixture.url);
-        if (!response.ok) throw new Error('例題を読み込めませんでした。');
-        if (fixture.solution) {
-          preview = await response.json();
-        } else {
-          preview = await requestPreview({ sgf: await response.text() });
-          preview = { ...preview, result: fixture.result, ko: fixture.ko, search_work: fixture.search_work };
-        }
+        preview = await loadFixture(fixture);
         savedId = null;
         problemTitle.value = '';
       } else {
@@ -531,6 +574,13 @@ toggleSaved.addEventListener('click', () => {
   updateExamples();
 });
 example.addEventListener('change', () => selectExample(example.value));
+solveMode.addEventListener('change', () => run(async () => {
+  if (!current) return;
+  clearTrace();
+  renderBoard();
+  const fixture = selectedFixture();
+  if (fixture) render(await loadFixture(fixture));
+}));
 previous.addEventListener('click', () => showMove(viewedMove - 1));
 next.addEventListener('click', () => showMove(viewedMove + 1));
 sgfInput.addEventListener('input', updateControls);

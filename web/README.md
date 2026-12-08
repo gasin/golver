@@ -1,10 +1,11 @@
-# tsumego Web UI（React + Vite）
+# golver のWeb版
 
-`tsumego_web`（Rust / Axum）の **fixture ビューア** 用フロントエンドです。
+- [静的版](#静的版をビルドする)は、WebAssembly でブラウザ内の死活判定を行う。 [golver 詰碁プレビュー](https://golver-sgf-preview.fuzzywhale19.chatgpt.site)
+- サーバー版は、Rust / Axum のフィクスチャビューアと React / Vite の編集画面を使う。
+
+## サーバー版を開発する
 
 Axum 版は、`XQ` がある問題を CLI と同じ [現行仕様](https://github.com/gasin/tsumego-spec) で評価します。探索上限は1,000万評価です。`XQ` がない問題は互換解析を使います。
-
-## 開発
 
 1. バックエンドを起動（API のみ、ポート 3000）。フィクスチャは `fixtures/sgf/cases/*/case.toml` を走査します。
 
@@ -67,7 +68,13 @@ cargo run -p tsumego_web
 
 「問題を選ぶ」の「仕様書の例題」には、仕様書の盤面付き例題を掲載順に収録しています。追加の2題は「その他のサンプル」から選べます。
 
-画面上の上限は1,000万評価です。探索回数を表示し、上限に達した計算を未確定とします。例題はビルド時に計算した手順を表示します。「最善手順（1例）」は、値が生き・死にの場合に勝つ側が最短、負ける側が最長を選んだ手順です。手数は裁定までの着手を数え、パスも一手に含めます。手順の確定前に上限に達した場合は、確定した値を表示します。
+「表示モード」で次の三つから選べます。
+
+- **最善手順（1例）**（既定）では、双方が各局面の最善値を保つ手順を一つ表示します。
+- **手数も最適化**では、生き・死にに対し勝つ側が最短、負ける側が最長を目指す手順を表示します。パスも一手に数えます。
+- **初手ごとの最善値**では、各合法初手のあとに双方が最善を尽くしたときの値を一覧表示します。パスも一覧に含めます。
+
+画面上の上限は1,000万評価です。例題では選んだモードの計算済み結果を表示します。編集・登録した盤面は、モードを選んでから「死活を計算」を押します。手順や初手別の値が予算内にそろわない場合は、確定した局面全体の値を表示します。
 
 Rust の `wasm32-unknown-unknown` ターゲット、`wasm-bindgen` CLI 0.2.108、Node.js 22 を用意し、次のコマンドを実行します。出力は `web/dist-static/` です。
 
@@ -77,11 +84,11 @@ bash web/build-static-preview.sh target/release/tsumego_cli
 node web/bench-static-fixtures.mjs 5
 ```
 
-ビルドでは検証用に1,000万評価を使い、同じ例題の全合法初手の値と代表手順を CLI と Wasm で照合します。公開版は [golver](https://golver.pages.dev/) で確認できます。
+ビルドでは検証用に1,000万評価を使い、各モードの代表手順や初手別の値を CLI と Wasm で照合します。公開版は [golver](https://golver.pages.dev/) で確認できます。
 
 ### サーバー版を Codespaces で使う
 
-1. [作業ブランチ](https://github.com/gasin/golver/tree/codex/game-model-ko-resources) の **Code → Codespaces** から Codespace を作成します。初回はビルドが自動で走り、作成後や再開時に Web サーバーが起動します。
+1. [main](https://github.com/gasin/golver/tree/main) の **Code → Codespaces** から Codespace を作成します。初回はビルドが自動で走り、作成後や再開時に Web サーバーが起動します。
 2. プレビューが自動で開かない場合は **Ports** の **golver プレビュー**（`3000`）をブラウザで開きます。公開範囲は **Private** のまま使います。
 3. 同じ GitHub アカウントで、スマホからその URL を開きます。**エディタ**に進むと、SGF の登録と死活計算を試せます。
 
