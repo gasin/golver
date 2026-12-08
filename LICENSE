@@ -1,0 +1,46 @@
+golver License
+
+Copyright (c) 2026 Eiichiro Sato
+
+1. Permission
+
+Subject to the terms of this license, permission is granted, free of charge,
+to use, copy, modify, distribute, make available over a network, and
+integrate golver into other applications or services, for commercial or
+non-commercial purposes. "Software" means the golver source code, its
+executable forms (including WebAssembly), and modified versions of either.
+
+No credit display is required when you run or modify the Software solely
+for your own use.
+
+2. Credit in Applications and Web Services
+
+If you use all or a substantial portion of the Software, including a
+modified version, to provide analysis functionality to others through an
+application or web service, you must display the credit below. This
+includes server-side use and offering a modified version of the Software
+itself as an application or web service, regardless of its name or
+appearance. Sharing individual analysis results does not, by itself,
+trigger this requirement.
+
+Display the following credit in an About, Help, or equivalent section
+accessible to users:
+
+    Tsumego analysis powered by golver
+    https://golver.pages.dev/
+
+Link the name "golver" to that URL where hyperlinks are supported.
+For a service or API without a user interface, the credit may appear in
+the user-facing or developer documentation.
+
+3. Distribution Notice
+
+If you distribute copies of all or a substantial portion of the Software,
+you must include the original copyright notice and the full text of this
+license with those copies.
+
+4. Warranty and Liability
+
+The Software is provided "as is." To the extent permitted by applicable
+law, the copyright holder makes no warranties and is not liable for
+damages arising from use of the Software.
