@@ -148,6 +148,10 @@ impl OpponentCaptures {
 }
 
 impl Grid {
+    pub(super) fn contains_move_point(&self, point: usize) -> bool {
+        point < Bits::BITS as usize && self.region & (1 << point) != 0
+    }
+
     pub(super) fn new(width: usize, height: usize, region: Bits) -> Result<Self> {
         let size = width.checked_mul(height).ok_or("invalid size")?;
         if size == 0 || size > 128 || width > 26 || height > 26 {
@@ -594,7 +598,7 @@ pub(super) struct Search<'a> {
     move_targets: Option<move_targets::MoveTargets>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Epoch {
     seen: HashMap<Config, Visit>,
     graph_seen: HashMap<u32, Visit>,
@@ -1753,7 +1757,13 @@ impl<'a> Search<'a> {
         result
     }
 
-    fn principal_line(&mut self, mut p: Position, target: Value, mode: OutputMode) -> Result<Line> {
+    #[cfg(test)]
+    fn principal_line(&mut self, p: Position, target: Value, mode: OutputMode) -> Result<Line> {
+        self.line_in_history(p, target, mode, Epoch::default())
+    }
+
+    fn line_in_history(&mut self, mut p: Position, target: Value, mode: OutputMode, mut epoch: Epoch) -> Result<Line> {
+        let start_ply = p.history.ply;
         let winner = match (mode, target) {
             (OutputMode::FullTrace, Value::Alive) => Some(Side::Defense),
             (OutputMode::FullTrace, Value::Dead) => Some(Side::Attack),
@@ -1766,7 +1776,6 @@ impl<'a> Search<'a> {
         } else {
             None
         };
-        let mut epoch = Epoch::default();
         let mut steps = Vec::new();
         let mut deactivations = Vec::new();
         loop {
@@ -1777,7 +1786,7 @@ impl<'a> Search<'a> {
                     return Ok(Line { steps, deactivations, end });
                 }
                 Inspection::Retire(next) => {
-                    deactivations.push((p.history.ply, p.resources.pass));
+                    deactivations.push((p.history.ply - start_ply, p.resources.pass));
                     p = next;
                     epoch = Epoch::default();
                 }
@@ -1837,8 +1846,7 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn initial_values(&mut self, p: Position, value: Value) -> Result<Vec<(Move, Value)>> {
-        let mut epoch = Epoch::default();
+    fn initial_values(&mut self, p: Position, value: Value, mut epoch: Epoch) -> Result<Vec<(Move, Value)>> {
         epoch.push(p, self.proof(p));
         // If the side to move has the worst possible result, every legal move
         // has that same result.
@@ -1857,20 +1865,63 @@ impl<'a> Search<'a> {
     }
 
     pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
+        self.solve_position(Position::root(root), mode)
+    }
+
+    pub(super) fn continuation(
+        &mut self, root: Config, moves: &[Move], mode: Option<OutputMode>,
+    ) -> Result<(Config, Vec<Move>, Option<Result<Output>>)> {
+        let mut p = Position::root(root);
+        let mut epoch = Epoch::default();
+        let mut remaining = moves.iter();
+        loop {
+            match self.inspect(p, &epoch)? {
+                Inspection::Retire(next) => {
+                    p = next;
+                    epoch = Epoch::default();
+                }
+                Inspection::Finish(end) => {
+                    if remaining.next().is_some() {
+                        return Err("move after the end of the game");
+                    }
+                    let output = Output::terminal(end, mode.unwrap_or(OutputMode::Value));
+                    return Ok((p.config, Vec::new(), Some(Ok(output))));
+                }
+                Inspection::Choose => {
+                    let children = self.children(p)?;
+                    if let Some(movement) = remaining.next() {
+                        let child = children.iter().find(|child| child.movement == *movement)
+                            .ok_or("illegal continuation move")?;
+                        if child.irreversible {
+                            epoch = Epoch::default();
+                        } else {
+                            epoch.push(p, None);
+                        }
+                        p = p.child(child);
+                    } else {
+                        let legal = children.into_iter().map(|child| child.movement).collect();
+                        let result = mode.map(|mode| {
+                            if epoch.seen.is_empty() && p.resources.ko {
+                                self.solve_position(p, mode)
+                            } else {
+                                let value = self.value(p, &mut epoch, &mut ReplyOrder::default(), None, None)?;
+                                self.report_value_in_history(p, value, mode, epoch)
+                            }
+                        });
+                        return Ok((p.config, legal, result));
+                    }
+                }
+            }
+        }
+    }
+
+    fn solve_position(&mut self, mut p: Position, mode: OutputMode) -> Result<Output> {
         // MAX_WORK bounds the number of placements on a line and keeps the
         // moments and exact rational comparisons within i128.
         let trace = mode == OutputMode::FullTrace;
-        let mut p = Position::root(root);
+        let root = p.config;
         if let Inspection::Finish(end) = self.inspect(p, &Epoch::default())? {
-            return Ok(Output {
-                value: end.value(),
-                initial: mode.includes_initial().then(Vec::new),
-                line: mode.includes_line().then(|| Line {
-                    steps: Vec::new(),
-                    deactivations: Vec::new(),
-                    end,
-                }),
-            });
+            return Ok(Output::terminal(end, mode));
         }
         if !self.use_board_proofs {
             return self.complete(p, mode);
@@ -1916,12 +1967,18 @@ impl<'a> Search<'a> {
     }
 
     fn report_value(&mut self, p: Position, value: Value, mode: OutputMode) -> Result<Output> {
+        self.report_value_in_history(p, value, mode, Epoch::default())
+    }
+
+    fn report_value_in_history(
+        &mut self, p: Position, value: Value, mode: OutputMode, epoch: Epoch,
+    ) -> Result<Output> {
         let mut output = Output::value_only(value);
         if mode.includes_line() {
-            output.line = optional_work(self.principal_line(p, value, mode))?;
+            output.line = optional_work(self.line_in_history(p, value, mode, epoch.clone()))?;
         }
         if mode.includes_initial() {
-            output.initial = optional_work(self.initial_values(p, value))?;
+            output.initial = optional_work(self.initial_values(p, value, epoch))?;
         }
         Ok(output)
     }
@@ -1934,6 +1991,18 @@ pub(super) struct Output {
 }
 
 impl Output {
+    fn terminal(end: Ending, mode: OutputMode) -> Self {
+        Self {
+            value: end.value(),
+            initial: mode.includes_initial().then(Vec::new),
+            line: mode.includes_line().then(|| Line {
+                steps: Vec::new(),
+                deactivations: Vec::new(),
+                end,
+            }),
+        }
+    }
+
     fn value_only(value: Value) -> Self {
         Self { value, initial: None, line: None }
     }

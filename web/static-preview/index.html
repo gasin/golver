@@ -21,7 +21,6 @@
       <div id="library" class="library">
         <label for="example">問題を選ぶ</label>
         <select id="example"></select>
-        <button type="button" id="toggle-saved" aria-controls="example" aria-pressed="false" hidden>保存した問題を表示</button>
       </div>
       <button type="button" id="toggle-mode" disabled>盤面を編集</button>
     </div>
@@ -30,16 +29,20 @@
     <div class="layout">
       <section class="panel board-panel" aria-labelledby="board-heading">
         <header class="board-header">
-          <h2 id="board-heading">盤面</h2>
-          <p id="turn" class="board-turn"></p>
-        </header>
-        <div id="board-tools" hidden>
-          <fieldset class="tools">
-            <legend>編集ツール</legend>
-            <div class="editor-options">
+          <div class="board-title">
+            <h2 id="board-heading">盤面</h2>
+            <input id="problem-title" type="text" maxlength="80" aria-label="問題名" placeholder="問題名" hidden>
+          </div>
+          <div class="board-meta">
+            <p id="turn" class="board-turn"></p>
+            <div id="board-options" class="board-options" hidden>
               <label>盤サイズ <select id="board-size"></select></label>
               <label>初手 <select id="to-play"><option value="B">黒</option><option value="W">白</option></select></label>
             </div>
+          </div>
+        </header>
+        <div id="board-tools" hidden>
+          <fieldset class="tools" aria-label="盤面の編集操作">
             <div class="tool-grid">
               <label><input type="radio" name="tool" value="B">黒石</label>
               <label><input type="radio" name="tool" value="W">白石</label>
@@ -56,6 +59,11 @@
             <div id="board-rows" class="board-rows" aria-hidden="true"></div>
             <div id="board" class="board"></div>
           </div>
+          <button type="button" id="play-pass" hidden>パス</button>
+        </div>
+        <div id="continuation-controls" class="actions" hidden>
+          <button type="button" id="undo-play" hidden>一手戻す</button>
+          <button type="button" id="reset-plays" hidden>問題局面に戻す</button>
         </div>
         <p id="board-description" class="sr-only"></p>
         <ul id="board-legend" class="board-legend" aria-label="盤面の凡例" hidden>
@@ -63,6 +71,10 @@
           <li id="legend-moves" hidden><span class="legend-moves" aria-hidden="true"></span>着手点</li>
           <li id="legend-last" hidden><span class="legend-last" aria-hidden="true"></span>直前の手</li>
         </ul>
+        <div id="edit-actions" class="actions" hidden>
+          <button type="button" id="save" class="primary" disabled>登録</button>
+          <button type="button" id="new-problem">新規作成</button>
+        </div>
       </section>
 
       <section id="reader" class="panel side-panel" aria-labelledby="result-heading">
@@ -71,7 +83,6 @@
           <label for="solve-mode">表示モード</label>
           <select id="solve-mode">
             <option value="value-line">最善手順（1例）</option>
-            <option value="full-trace">手数も最適化</option>
             <option value="initial-values">初手ごとの最善値</option>
           </select>
         </div>
@@ -100,24 +111,6 @@
         </section>
       </section>
 
-      <section id="editor" class="panel side-panel" aria-labelledby="edit-heading" hidden>
-        <div class="editor-heading">
-          <h2 id="edit-heading">問題登録</h2>
-          <button type="button" id="new-problem">新規作成</button>
-        </div>
-        <div class="editor-save">
-          <label for="problem-title">問題名</label>
-          <input id="problem-title" type="text" maxlength="80" placeholder="例　アタリ">
-          <div class="actions">
-            <button type="button" id="save" class="primary" disabled>このブラウザに登録</button>
-            <button type="button" id="download" disabled>SGF をダウンロード</button>
-          </div>
-        </div>
-        <div class="sgf-import">
-          <textarea id="sgf" aria-label="SGF" rows="4" spellcheck="false" autocapitalize="off"></textarea>
-          <button type="button" id="load" disabled>盤面に読み込む</button>
-        </div>
-      </section>
     </div>
   </main>
 

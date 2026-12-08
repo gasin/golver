@@ -28,6 +28,8 @@ struct Preview {
     initial: Option<Vec<(String, String)>>,
     trace: Option<Trace>,
     search_work: Option<SearchWork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legal_moves: Option<Vec<Option<String>>>,
 }
 
 #[derive(Serialize)]
@@ -90,6 +92,14 @@ fn setup_point(name: &str) -> Result<Point, String> {
 }
 
 fn compute_setup(input: &str, output: Option<OutputMode>, work: u64) -> Result<String, String> {
+    let (problem, targets, points) = read_setup(input)?;
+    evaluate_preview(
+        &problem, &targets, points.as_deref(), output, work,
+        output.map(|_| MoveRanker::bundled()),
+    )
+}
+
+fn read_setup(input: &str) -> Result<(Problem, Vec<Point>, Option<Vec<Point>>), String> {
     let setup: Setup = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let width = usize::from(setup.size);
     if !(1..=19).contains(&width) || setup.board.len() != width * width {
@@ -131,14 +141,7 @@ fn compute_setup(input: &str, output: Option<OutputMode>, work: u64) -> Result<S
         target,
         max_region_points: 361,
     };
-    evaluate_preview(
-        &problem,
-        &targets,
-        points.as_deref(),
-        output,
-        work,
-        output.map(|_| MoveRanker::bundled()),
-    )
+    Ok((problem, targets, points))
 }
 
 fn board_cells(board: &Board) -> Vec<Option<Intersection>> {
@@ -276,6 +279,39 @@ pub fn preview_initial_values(input: &str, work: Option<u32>) -> Result<String, 
         .map_err(|error| JsValue::from_str(&error))
 }
 
+#[wasm_bindgen]
+pub fn preview_continuation(input: &str, moves: &str, output: Option<String>) -> Result<String, JsValue> {
+    let (problem, targets, points) = read_setup(input)?;
+    let points = points.as_deref().ok_or("着手範囲を指定してください")?;
+    let output = match output.as_deref() {
+        None => None,
+        Some("value-line") => Some(OutputMode::ValueLine),
+        Some("initial-values") => Some(OutputMode::InitialValues),
+        _ => return Err("表示モードが無効です".into()),
+    };
+    let prefix: Vec<Option<String>> = serde_json::from_str(moves).map_err(|e| e.to_string())?;
+    let prefix: Vec<_> = prefix.iter().map(|p| p.as_deref().map(setup_point).transpose())
+        .collect::<Result<_, _>>()?;
+    let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, points)?;
+    let state = game.continue_after(&prefix, PREVIEW_MOVE_BUDGET, output).map_err(|e| match e {
+        "illegal continuation move" => "その交点には着手できません。",
+        "move after the end of the game" => "すでに終端に達しています。",
+        _ => e,
+    })?;
+    let mut preview = initial_preview(&problem, &targets, Some(points));
+    preview.board = board_cells(&state.board);
+    preview.turn = state.turn.as_str();
+    preview.targets = state.targets.into_iter().map(Point::to_sgf).collect();
+    preview.legal_moves = Some(state.legal_moves.into_iter().map(|p| p.map(Point::to_sgf)).collect());
+    if let Some(report) = state.report {
+        if output.is_some() {
+            preview.search_work = Some(SearchWork::new(&report, PREVIEW_MOVE_BUDGET));
+        }
+        preview.apply_report(report, output.unwrap_or(OutputMode::Value), state.turn);
+    }
+    serde_json::to_string(&preview).map_err(|e| e.to_string().into())
+}
+
 fn compute_preview(
     sgf: &str,
     move_points: Option<&str>,
@@ -318,7 +354,19 @@ fn evaluate_preview(
     if points.is_some_and(|points| points.iter().any(|&point| !problem.board.in_bounds(point))) {
         return Err("着手点が盤の外にあります".into());
     }
-    let mut preview = Preview {
+    let mut preview = initial_preview(problem, targets, points);
+    if let Some(output) = output {
+        let points = points.ok_or("着手範囲を指定してください")?;
+        let game = tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points)?;
+        let (report, _) = game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
+        preview.search_work = Some(SearchWork::new(&report, work));
+        preview.apply_report(report, output, problem.to_play);
+    }
+    serde_json::to_string(&preview).map_err(|e| e.to_string())
+}
+
+fn initial_preview(problem: &Problem, targets: &[Point], points: Option<&[Point]>) -> Preview {
+    Preview {
         size: problem.board.size,
         board: board_cells(&problem.board),
         target: problem.target.to_sgf(),
@@ -331,20 +379,20 @@ fn evaluate_preview(
         initial: None,
         trace: None,
         search_work: None,
-    };
-    if let Some(output) = output {
-        let points = points.ok_or("着手範囲を指定してください")?;
-        let game = tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points)?;
-        let (report, _) = game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
-        preview.search_work = Some(SearchWork::new(&report, work));
+        legal_moves: None,
+    }
+}
+
+impl Preview {
+    fn apply_report(&mut self, report: tsumego_spec::Report, output: OutputMode, turn: Color) {
         if let Some(solution) = report.solution {
-            preview.result = Some(solution.value.status_name());
+            self.result = Some(solution.value.status_name());
             if let Value::Ko(values) = solution.value {
-                preview.ko = Some(values.map(|v| v.to_string()));
+                self.ko = Some(values.map(|v| v.to_string()));
             }
             let show_initial = output == OutputMode::FullTrace
                 || (output == OutputMode::InitialValues && solution.initial_complete);
-            preview.initial = show_initial.then(|| {
+            self.initial = show_initial.then(|| {
                 solution
                     .initial
                     .into_iter()
@@ -356,12 +404,11 @@ fn evaluate_preview(
                     })
                     .collect()
             });
-            preview.trace = solution
+            self.trace = solution
                 .line
-                .map(|line| Trace::from_line(line, problem.to_play));
+                .map(|line| Trace::from_line(line, turn));
         } else {
-            preview.result = Some("Unknown");
+            self.result = Some("Unknown");
         }
     }
-    serde_json::to_string(&preview).map_err(|e| e.to_string())
 }

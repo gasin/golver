@@ -1,9 +1,8 @@
-import { boardCoordinate, columnNames, editorSetup, setupSgf } from './setup.js';
+import { boardCoordinate, columnNames, connectedPoints, editorSetup, sgfPoint } from './setup.js';
 
 let defaults = [
   {
     title: 'セキ', spec_example: 'seki', url: './examples/seki-001.sgf',
-    solution: { url: './examples/seki-001.solution.json' },
     value_line: { url: './examples/seki-001.value-line.solution.json' },
     initial_values: { url: './examples/seki-001.initial-values.solution.json' },
   },
@@ -19,13 +18,13 @@ const toPlay = document.querySelector('#to-play');
 const tools = [...document.querySelectorAll('input[name="tool"]')];
 const workspace = document.querySelector('#workspace');
 const reader = document.querySelector('#reader');
-const editor = document.querySelector('#editor');
+const editActions = document.querySelector('#edit-actions');
 const library = document.querySelector('#library');
 const boardTools = document.querySelector('#board-tools');
+const boardOptions = document.querySelector('#board-options');
 const boardHeading = document.querySelector('#board-heading');
 const toggleMode = document.querySelector('#toggle-mode');
 const newProblem = document.querySelector('#new-problem');
-const toggleSaved = document.querySelector('#toggle-saved');
 const solveNote = document.querySelector('#solve-note');
 const searchCount = document.querySelector('#search-count');
 const initialValues = document.querySelector('#initial-values');
@@ -37,12 +36,9 @@ const legendLast = document.querySelector('#legend-last');
 const editNote = document.querySelector('#edit-note');
 const turn = document.querySelector('#turn');
 const problemTitle = document.querySelector('#problem-title');
-const sgfInput = document.querySelector('#sgf');
 const solveMode = document.querySelector('#solve-mode');
 const solve = document.querySelector('#solve');
-const load = document.querySelector('#load');
 const save = document.querySelector('#save');
-const download = document.querySelector('#download');
 const result = document.querySelector('#result');
 const koSummary = document.querySelector('#ko-summary');
 const notice = document.querySelector('#notice');
@@ -51,12 +47,14 @@ const tracePosition = document.querySelector('#trace-position');
 const traceEvent = document.querySelector('#trace-event');
 const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
+const continuationControls = document.querySelector('#continuation-controls');
+const playPass = document.querySelector('#play-pass');
+const undoPlay = document.querySelector('#undo-play');
+const resetPlays = document.querySelector('#reset-plays');
 
 let current = null;
-let boardSgf = '';
 let mode = 'view';
 let selectedProblem = '';
-let showSaved = false;
 let activeTool = 'moves';
 let points = null;
 let savedId = null;
@@ -64,15 +62,18 @@ let busy = false;
 let worker = null;
 let requestId = 0;
 let viewedMove = 0;
+let branchBase = null;
+let branchMoves = [];
 const numberFormat = new Intl.NumberFormat('ja-JP');
 
 const outcomes = { Alive: '生き', Dead: '死に', Ko: 'コウ', Unknown: '未確定' };
+const evaluationLabels = { best: '最善手', loss: '不利な生き・死に', ko: 'コウ' };
 const toolHelp = {
-  B: '交点を選んで黒石を置きます。',
-  W: '交点を選んで白石を置きます。',
+  B: '黒石を置きます。黒石を押すと消えます。',
+  W: '白石を置きます。白石を押すと消えます。',
   erase: '消したい石を選びます。',
-  target: '生きるかを調べたい石を選びます。',
-  moves: '探索で着手を許す交点を選びます。',
+  target: '生存対象の石を一つ選びます。',
+  moves: '空点の領域や石の連をまとめて着手点に指定します。',
 };
 
 function savedProblems() {
@@ -98,21 +99,13 @@ function updateExamples() {
     const group = fixture.spec_example ? specification : recommended;
     group.append(new Option(fixture.title, String(index)));
   }
-  const entries = savedProblems();
-  toggleSaved.hidden = entries.length === 0;
-  toggleSaved.setAttribute('aria-pressed', String(showSaved));
-  const options = [specification, recommended].filter(group => group.children.length > 0);
   const saved = document.createElement('optgroup');
-  if (showSaved && entries.length) {
-    saved.label = 'このブラウザの問題';
-    for (const entry of entries) saved.append(new Option(entry.title, entry.id));
-    options.push(saved);
-  }
+  saved.label = 'このブラウザの問題';
+  for (const entry of savedProblems()) saved.append(new Option(entry.title, entry.id));
+  const options = [specification, recommended, saved].filter(group => group.children.length > 0);
   if (!selectedProblem) options.unshift(new Option('問題を選択', ''));
   else if (![...specification.children, ...recommended.children, ...saved.children].some(option => option.value === selectedProblem)) {
-    const title = entries.find(entry => entry.id === selectedProblem)?.title ?? selectedFixture()?.title ??
-      (selectedProblem === 'paste' ? '読み込んだ SGF' : '編集中の問題');
-    options.unshift(new Option(title, selectedProblem));
+    options.unshift(new Option('編集中の問題', selectedProblem));
   }
 
   example.replaceChildren(...options);
@@ -122,7 +115,7 @@ function updateExamples() {
 function renderHeading() {
   const fixture = selectedFixture();
   boardHeading.textContent = problemTitle.value.trim() || fixture?.title ||
-    (selectedProblem === 'paste' ? '読み込んだ SGF' : current ? '編集中の問題' : '盤面');
+    (current ? '編集中の問題' : '盤面');
 }
 
 function setTool(value) {
@@ -133,10 +126,14 @@ function setTool(value) {
 function setMode(value) {
   mode = value;
   const editing = mode === 'edit';
+  if (editing && branchBase) render(branchBase);
+  if (editing && !problemTitle.value) problemTitle.value = selectedFixture()?.title ?? '';
   workspace.dataset.mode = mode;
   reader.hidden = editing;
   library.hidden = editing;
-  editor.hidden = boardTools.hidden = !editing;
+  turn.hidden = editing;
+  editActions.hidden = boardTools.hidden = boardOptions.hidden = problemTitle.hidden = !editing;
+  boardHeading.classList.toggle('sr-only', editing);
   toggleMode.textContent = editing ? '盤面を閲覧' : '盤面を編集';
   if (editing && viewedMove > 0) {
     viewedMove = 0;
@@ -169,7 +166,7 @@ function hasRequestedDetails() {
 
 function solveMessage() {
   if (!current) return '';
-  if (!current.targets.length) return '生存対象を指定してください。';
+  if (!current.targets.length && !branchBase) return '生存対象を指定してください。';
   if (points === null) return '着手点を指定してください。';
   if (solveMode.value === 'initial-values' && current.initial?.length === 0) {
     return '初期局面で判定が確定しているため、比較する初手はありません。';
@@ -181,22 +178,32 @@ function solveMessage() {
   return '';
 }
 
+function canPlay() {
+  return mode === 'view' && viewedMove === 0 && current?.targets.length && points !== null
+    && (current.legal_moves ? current.legal_moves.length > 0
+      : current.trace?.steps.length !== 0 && current.initial?.length !== 0);
+}
+
 function updateControls() {
   const editing = mode === 'edit';
-  example.disabled = toggleSaved.disabled = solveMode.disabled = busy;
+  example.disabled = solveMode.disabled = busy;
   toggleMode.disabled = busy || current === null;
   newProblem.disabled = busy;
-  problemTitle.disabled = sgfInput.disabled = busy;
-  load.disabled = busy || !sgfInput.value.trim() || sgfInput.value.trim() === boardSgf;
+  problemTitle.disabled = busy;
 
   const canEdit = editing && current !== null && !busy;
   boardSize.disabled = toPlay.disabled = !canEdit;
   for (const input of tools) input.disabled = !canEdit;
   const hasTarget = Boolean(current?.targets.length);
-  solve.disabled = editing || busy || !hasTarget || points === null;
-  solve.textContent = current?.search_work ? '再計算' : '死活を計算';
-  save.disabled = download.disabled = !canEdit || !hasTarget;
-  save.textContent = savedId ? '登録した問題を更新' : 'このブラウザに登録';
+  solve.disabled = editing || busy || (!hasTarget && !branchBase) || points === null;
+  solve.textContent = branchBase ? 'この局面から計算' : current?.search_work ? '再計算' : '死活を計算';
+  continuationControls.hidden = editing || !branchBase;
+  playPass.hidden = editing || !current || points === null;
+  playPass.disabled = busy || !canPlay() || (current?.legal_moves && !current.legal_moves.includes(null));
+  undoPlay.hidden = resetPlays.hidden = !branchBase;
+  undoPlay.disabled = resetPlays.disabled = busy;
+  save.disabled = !canEdit || !hasTarget;
+  save.textContent = savedId ? '登録した問題を更新' : '登録';
 
   solveNote.textContent = solveMessage();
   solveNote.hidden = !solveNote.textContent;
@@ -253,16 +260,13 @@ function requestPreview(input) {
   });
 }
 
-function syncSgf(replace = false) {
-  const previous = boardSgf;
-  boardSgf = setupSgf(editorSetup(current, points));
-  if (replace || sgfInput.value === previous) sgfInput.value = boardSgf;
-}
-
-function render(preview, replaceSgf = false) {
+function render(preview, continuation = false) {
+  if (!continuation) {
+    branchBase = null;
+    branchMoves = [];
+  }
   current = { ...preview, targets: preview.targets ?? (preview.target ? [preview.target] : []) };
   points = preview.move_points === null ? null : new Set(preview.move_points);
-  syncSgf(replaceSgf);
   boardSize.value = String(preview.size);
   toPlay.value = preview.turn;
   viewedMove = 0;
@@ -316,21 +320,48 @@ function renderBoardCoordinates(size) {
   }
 }
 
+function moveEvaluations(preview) {
+  const evaluations = new Map();
+  if (!preview.result || preview.result === 'Unknown') return evaluations;
+  const target = preview.targets[0];
+  const stone = target && preview.board[(target.charCodeAt(1) - 97) * preview.size + target.charCodeAt(0) - 97];
+  const loss = stone && (stone.color === preview.turn ? 'Dead' : 'Alive');
+  if (preview.initial == null) {
+    const first = preview.trace?.steps[0];
+    if (first) evaluations.set(first.point ?? 'pass', preview.result === loss ? 'loss' : 'best');
+    return evaluations;
+  }
+  const best = preview.result === 'Ko' && preview.ko ? `Ko(${preview.ko.join(',')})` : preview.result;
+  for (const [point, value] of preview.initial) {
+    if (value === loss) evaluations.set(point, 'loss');
+    else if (value === best) evaluations.set(point, 'best');
+    else if (value.startsWith('Ko(')) evaluations.set(point, 'ko');
+  }
+  return evaluations;
+}
+
 function renderBoard() {
   const editing = mode === 'edit';
   const step = viewedMove === 0 ? null : displayedTrace().steps[viewedMove - 1];
   const snapshot = step ? step.board : current.board;
   board.replaceChildren();
   renderBoardCoordinates(current.size);
-  turn.textContent = step ? `${viewedMove}手目 · ${moveLabel(step)}` : `${current.size}路盤 · ${stoneColor(current.turn)}番`;
+  const lastMove = step ? step.point : branchMoves.at(-1);
+  const turnLabel = current.legal_moves?.length === 0 ? '終端' : `${stoneColor(current.turn)}番`;
+  turn.textContent = step ? `${viewedMove}手目 · ${moveLabel(step)}`
+    : `${branchBase ? `試し打ち ${branchMoves.length}手 · ` : `${current.size}路盤 · `}${turnLabel}`;
   editNote.textContent = toolHelp[activeTool];
   const stonesByColor = { B: [], W: [] };
   const targets = new Set(step?.targets ?? current.targets);
+  const playable = canPlay();
+  const legal = current.legal_moves && new Set(current.legal_moves);
+  const evaluations = editing || viewedMove !== 0 ? new Map() : moveEvaluations(current);
   for (const [i, stone] of snapshot.entries()) {
     const x = i % current.size;
     const y = Math.floor(i / current.size);
-    const name = String.fromCharCode(97 + x, 97 + y);
-    const point = document.createElement(editing ? 'button' : 'span');
+    const name = sgfPoint(i, current.size);
+    const play = playable && !stone && (legal ? legal.has(name) : points.has(name));
+    const point = document.createElement(editing || play ? 'button' : 'span');
     point.className = 'point';
     if (x === 0) point.classList.add('edge-left');
     if (x === current.size - 1) point.classList.add('edge-right');
@@ -346,7 +377,12 @@ function renderBoard() {
     }
     if (isTarget) addMark(point, 'target');
     if (isMove) addMark(point, 'move-point');
-    if (step?.point === name) addMark(point, 'last-move');
+    if (lastMove === name) addMark(point, 'last-move');
+    const evaluation = evaluations.get(name);
+    if (evaluation) {
+      addMark(point, 'move-evaluation').dataset.evaluation = evaluation;
+      point.title = evaluationLabels[evaluation];
+    }
 
     if (editing) {
       point.type = 'button';
@@ -357,6 +393,11 @@ function renderBoard() {
       const marked = { moves: isMove, target: isTarget };
       if (activeTool in marked) point.setAttribute('aria-pressed', String(marked[activeTool]));
       point.addEventListener('click', () => editPoint(i, name));
+    } else if (play) {
+      point.type = 'button';
+      const move = `${coordinate}に${stoneColor(current.turn)}を打つ`;
+      point.setAttribute('aria-label', evaluation ? `${move}、${evaluationLabels[evaluation]}` : move);
+      point.addEventListener('click', () => tryMove(name));
     } else {
       point.setAttribute('aria-hidden', 'true');
     }
@@ -372,7 +413,11 @@ function renderBoard() {
   ].filter(Boolean).join('。');
   legendTarget.hidden = targets.size === 0;
   legendMoves.hidden = !points?.size;
-  legendLast.hidden = !step?.point;
+  legendLast.hidden = !lastMove;
+  const pass = evaluations.get('pass');
+  if (pass) playPass.dataset.evaluation = pass;
+  else delete playPass.dataset.evaluation;
+  playPass.setAttribute('aria-label', pass ? `パス、${evaluationLabels[pass]}` : 'パス');
   boardLegend.hidden = [...boardLegend.children].every(item => item.hidden);
 }
 
@@ -382,8 +427,7 @@ function editPoint(index, name) {
   switch (activeTool) {
     case 'B':
     case 'W':
-      if (stone?.color === activeTool) return;
-      current.board[index] = { color: activeTool, fixed: false };
+      current.board[index] = stone?.color === activeTool ? null : { color: activeTool, fixed: false };
       current.targets = current.targets.filter(target => target !== name);
       break;
     case 'erase':
@@ -396,13 +440,18 @@ function editPoint(index, name) {
         editNote.textContent = '石のある交点を選んでください。';
         return;
       }
-      current.targets = current.targets.includes(name)
-        ? current.targets.filter(target => target !== name) : [...current.targets, name];
+      current.targets = current.targets.length === 1 && current.targets[0] === name ? [] : [name];
       break;
-    case 'moves':
+    case 'moves': {
+      const group = connectedPoints(current.board, current.size, index);
       points ??= new Set();
-      if (!points.delete(name)) points.add(name);
+      const remove = group.every(point => points.has(point));
+      for (const point of group) {
+        if (remove) points.delete(point);
+        else points.add(point);
+      }
       break;
+    }
   }
   const restoreFocus = document.activeElement === board.children[index];
   boardChanged();
@@ -415,7 +464,6 @@ function boardChanged() {
     updateExamples();
   }
   clearTrace();
-  syncSgf();
   announce('');
   renderHeading();
   renderBoard();
@@ -488,12 +536,32 @@ function addMark(point, style) {
   mark.className = style;
   mark.setAttribute('aria-hidden', 'true');
   point.append(mark);
+  return mark;
 }
 
 function requestBoard(calculate = false) {
   return requestPreview({
     setup: JSON.stringify(editorSetup(current, points)),
     calculate, solveMode: solveMode.value,
+  });
+}
+
+function requestBranch(base, moves, calculate = false) {
+  return requestPreview({
+    setup: JSON.stringify(editorSetup(base)),
+    moves, calculate, solveMode: solveMode.value,
+  });
+}
+
+function tryMove(point) {
+  if (!canPlay()) return;
+  return run(async () => {
+    const base = branchBase ?? { ...current, move_points: [...points] };
+    const moves = [...branchMoves, point];
+    const preview = await requestBranch(base, moves);
+    branchBase = base;
+    branchMoves = moves;
+    render(preview, true);
   });
 }
 
@@ -508,7 +576,7 @@ async function run(operation) {
 }
 
 async function loadFixture(fixture) {
-  const key = { 'value-line': 'value_line', 'full-trace': 'solution', 'initial-values': 'initial_values' };
+  const key = { 'value-line': 'value_line', 'initial-values': 'initial_values' };
   const solution = fixture[key[solveMode.value]];
   const response = await fetch(solution?.url ?? fixture.url);
   if (!response.ok) throw new Error('例題を読み込めませんでした。');
@@ -536,7 +604,7 @@ function selectExample(value) {
       selectedProblem = value;
       setTool('moves');
       updateExamples();
-      render(preview, true);
+      render(preview);
     } catch (error) {
       updateExamples();
       throw error;
@@ -555,7 +623,7 @@ newProblem.addEventListener('click', () => run(() => {
   selectedProblem = 'draft';
   setTool('B');
   updateExamples();
-  render({ size, board: Array(size * size).fill(null), targets: [], turn: 'B', move_points: null }, true);
+  render({ size, board: Array(size * size).fill(null), targets: [], turn: 'B', move_points: null });
 }));
 boardSize.addEventListener('change', () => resizeBoard(Number(boardSize.value)));
 for (const input of tools) {
@@ -569,13 +637,13 @@ toPlay.addEventListener('change', () => {
   boardChanged();
 });
 problemTitle.addEventListener('input', renderHeading);
-toggleSaved.addEventListener('click', () => {
-  showSaved = !showSaved;
-  updateExamples();
-});
 example.addEventListener('change', () => selectExample(example.value));
 solveMode.addEventListener('change', () => run(async () => {
   if (!current) return;
+  if (branchBase) {
+    render(await requestBranch(branchBase, branchMoves), true);
+    return;
+  }
   clearTrace();
   renderBoard();
   const fixture = selectedFixture();
@@ -583,21 +651,25 @@ solveMode.addEventListener('change', () => run(async () => {
 }));
 previous.addEventListener('click', () => showMove(viewedMove - 1));
 next.addEventListener('click', () => showMove(viewedMove + 1));
-sgfInput.addEventListener('input', updateControls);
-load.addEventListener('click', () => run(async () => {
-  const preview = await requestPreview({ sgf: sgfInput.value });
-  savedId = null;
-  problemTitle.value = '';
-  selectedProblem = 'paste';
-  setTool('moves');
-  updateExamples();
+playPass.addEventListener('click', () => tryMove(null));
+undoPlay.addEventListener('click', () => run(async () => {
+  const moves = branchMoves.slice(0, -1);
+  if (!moves.length) {
+    render(branchBase);
+    return;
+  }
+  const preview = await requestBranch(branchBase, moves);
+  branchMoves = moves;
   render(preview, true);
-  boardHeading.scrollIntoView({ block: 'nearest' });
 }));
+resetPlays.addEventListener('click', () => run(() => render(branchBase)));
 solve.addEventListener('click', () => run(async () => {
   renderResult('計算中…');
   solve.textContent = '計算中…';
-  try { render(await requestBoard(true)); }
+  try {
+    if (branchBase) render(await requestBranch(branchBase, branchMoves, true), true);
+    else render(await requestBoard(true));
+  }
   catch (error) {
     renderResult(current.result, current.ko);
     throw error;
@@ -614,22 +686,13 @@ save.addEventListener('click', () => run(async () => {
   try {
     localStorage.setItem(storageKey, JSON.stringify(problems));
   } catch {
-    throw new Error('このブラウザに登録できませんでした。SGF をダウンロードして保存できます。');
+    throw new Error('このブラウザに登録できませんでした。');
   }
   savedId = selectedProblem = id;
   problemTitle.value = title;
   updateExamples();
   renderHeading();
-  announce('このブラウザに登録しました。');
-}));
-download.addEventListener('click', () => run(async () => {
-  const preview = await requestBoard();
-  const url = URL.createObjectURL(new Blob([preview.sgf], { type: 'application/x-go-sgf' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'problem.sgf';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  announce('登録しました。');
 }));
 
 boardSize.replaceChildren(...Array.from({ length: 19 }, (_, i) => new Option(`${i + 1} 路`, String(i + 1))));

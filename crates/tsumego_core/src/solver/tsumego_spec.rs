@@ -51,6 +51,14 @@ pub struct Report {
     pub board_states: u64,
 }
 
+pub struct Continuation {
+    pub board: Board,
+    pub targets: Vec<Point>,
+    pub turn: Color,
+    pub legal_moves: Vec<Option<Point>>,
+    pub report: Option<Report>,
+}
+
 pub struct Game {
     grid: engine::Grid,
     root: engine::Config,
@@ -185,6 +193,51 @@ impl Game {
     pub fn with_threat_order(mut self) -> Self {
         self.threat_order = true;
         self
+    }
+
+    /// Preview or solve after replaying moves under the original problem's rules.
+    pub fn continue_after(
+        &self, prefix: &[Option<Point>], work: u64, output: Option<OutputMode>,
+    ) -> Result<Continuation, &'static str> {
+        if work == 0 || work > MAX_WORK || output == Some(OutputMode::FullTrace) {
+            return Err("unsupported continuation settings");
+        }
+        let moves: Vec<_> = prefix.iter().map(|point| match point {
+            None => Ok(engine::Move::Pass),
+            Some(p) if p.x >= self.origin.x && p.x - self.origin.x < self.width
+                && p.y >= self.origin.y && p.y < self.size => {
+                let q = usize::from(p.y - self.origin.y) * usize::from(self.width)
+                    + usize::from(p.x - self.origin.x);
+                self.grid.contains_move_point(q).then_some(engine::Move::Play(q))
+                    .ok_or("illegal continuation move")
+            }
+            Some(_) => Err("illegal continuation move"),
+        }).collect::<Result<_, _>>()?;
+        let run = || {
+            let mut search = engine::Search::new(self.grid.clone(), work, true, true);
+            search.configure_on_demand();
+            search.configure_order(Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES, 0);
+            search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), DEFAULT_CNN_MIN_CANDIDATES);
+            let (position, legal, result) = search.continuation(self.root, &moves, output)?;
+            Ok(Continuation {
+                board: self.restore(position.board),
+                targets: engine::points(position.goals).map(|q| self.point(q)).collect(),
+                turn: match position.turn {
+                    engine::Side::Defense => self.defender,
+                    engine::Side::Attack => self.defender.opponent(),
+                },
+                legal_moves: legal.into_iter().map(|m| self.movement(m)).collect(),
+                report: result.map(|output| self.report(&search, output)).transpose()?,
+            })
+        };
+        #[cfg(target_arch = "wasm32")]
+        return run();
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::scope(|scope| {
+            std::thread::Builder::new().stack_size(32 * 1024 * 1024)
+                .spawn_scoped(scope, run).map_err(|_| "could not start spec solver")?
+                .join().map_err(|_| "spec solver panicked")?
+        })
     }
 
     pub fn solve(&self, work: u64, trace: bool) -> Result<Report, &'static str> {
@@ -396,7 +449,13 @@ impl Game {
         if matches!(mode, SearchMode::CollectMoveTargets | SearchMode::CollectMoveValues) {
             search.enable_move_targets(self.root, matches!(mode, SearchMode::CollectMoveValues))?;
         }
-        let solution = match search.solve(self.root, output_mode) {
+        let output = search.solve(self.root, output_mode);
+        Ok((self.report(&search, output)?, search.take_order_examples()))
+    }
+
+    fn report(&self, search: &engine::Search<'_>, output: Result<engine::Output, &'static str>)
+        -> Result<Report, &'static str> {
+        let solution = match output {
             Ok(output) => Some(Solution {
                 value: output.value,
                 initial_complete: output.initial.is_some(),
@@ -434,21 +493,47 @@ impl Game {
             Err("work limit reached") => None,
             Err(error) => return Err(error),
         };
-        Ok((
-            Report {
-                solution,
-                rule_states: search.rule_states,
-                attack_states: search.attack_states,
-                board_states: search.board_states,
-            },
-            search.take_order_examples(),
-        ))
+        Ok(Report {
+            solution,
+            rule_states: search.rule_states,
+            attack_states: search.attack_states,
+            board_states: search.board_states,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ko_continuation_preserves_the_value_of_its_full_move_history() {
+        let point = |s: &str| Point::new(s.as_bytes()[0] - b'a', s.as_bytes()[1] - b'a');
+        let mut board = Board::new(4);
+        for (color, names) in [
+            (Color::Black, "aa bb ac bc bd"),
+            (Color::White, "da cb db cc cd"),
+        ] {
+            for name in names.split_whitespace() {
+                board.set(point(name), Some(Stone { color, fixed: false }));
+            }
+        }
+        let region = "aa ab ac ad ba bb bc bd ca".split_whitespace().map(point).collect::<Vec<_>>();
+        let game = Game::new(&board, Color::White, &[point("bb")], &region).unwrap();
+        let root = game.solve_with_order(
+            100_000, OutputMode::InitialValues, Some(MoveRanker::bundled()),
+            DEFAULT_CNN_MIN_CANDIDATES, 0,
+        ).unwrap().0.solution.unwrap();
+        assert!(root.initial_complete);
+        assert!(matches!(root.value, Value::Ko(_)));
+        for (movement, expected) in root.initial {
+            let branch = game.continue_after(&[movement], 100_000, Some(OutputMode::ValueLine)).unwrap();
+            assert_eq!(branch.turn, Color::Black);
+            let solution = branch.report.unwrap().solution.unwrap();
+            assert_eq!(solution.value, expected);
+            assert!(solution.line.is_some());
+        }
+    }
 
     #[test]
     fn trace_budget_can_expire_after_the_value_is_known() {

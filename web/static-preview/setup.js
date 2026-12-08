@@ -6,6 +6,33 @@ export function boardCoordinate(point, size) {
   return `${column}${row}`;
 }
 
+export function sgfPoint(index, size) {
+  return String.fromCharCode(97 + index % size, 97 + Math.floor(index / size));
+}
+
+export function connectedPoints(board, size, start) {
+  const color = board[start]?.color;
+  const connected = new Set([start]);
+  const pending = [start];
+  while (pending.length) {
+    const index = pending.pop();
+    const x = index % size;
+    const neighbors = [
+      x > 0 ? index - 1 : -1,
+      x + 1 < size ? index + 1 : -1,
+      index - size,
+      index + size,
+    ];
+    for (const neighbor of neighbors) {
+      if (neighbor < 0 || neighbor >= board.length || connected.has(neighbor)
+        || board[neighbor]?.color !== color) continue;
+      connected.add(neighbor);
+      pending.push(neighbor);
+    }
+  }
+  return Array.from(connected, index => sgfPoint(index, size));
+}
+
 // The search uses move-point indices when choosing between equal lines.
 export function editorSetup({ size, board, turn, targets, move_points }, points = move_points) {
   return {
@@ -13,20 +40,4 @@ export function editorSetup({ size, board, turn, targets, move_points }, points 
     board: board.map(stone => stone && { color: stone.color, fixed: false }),
     move_points: points === null ? null : [...points].sort(),
   };
-}
-
-export function setupSgf({ size, board, turn, targets, move_points }) {
-  const black = [];
-  const white = [];
-  for (const [index, stone] of board.entries()) {
-    if (!stone) continue;
-    const point = String.fromCharCode(97 + index % size, 97 + Math.floor(index / size));
-    (stone.color === 'B' ? black : white).push(point);
-  }
-
-  const property = (name, values) => values.length ? name + values.map(value => `[${value}]`).join('') : '';
-  const moves = move_points === null ? '' : property('XQ', move_points.length ? move_points : ['']);
-  return `(;SZ[${size}]PL[${turn}]` +
-    property('AB', black) + property('AW', white) + property('TR', targets) +
-    moves + ')';
 }
