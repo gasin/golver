@@ -263,7 +263,7 @@ function requestPreview(input, signal) {
       if (input.calculate || data.memoryLimit !== undefined) releaseWorker(activeWorker);
       if (data.memoryLimit !== undefined && input.calculate) {
         finish(null, {
-          ...current, result: current.result ?? 'Unknown', initial: null,
+          ...current, move_points: [...points], result: current.result ?? 'Unknown', initial: null,
           search_work: { memory_limited: true, memory_limit_mib: data.memoryLimit },
         });
         return;
