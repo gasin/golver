@@ -37,6 +37,7 @@ const editNote = document.querySelector('#edit-note');
 const turn = document.querySelector('#turn');
 const problemTitle = document.querySelector('#problem-title');
 const solveMode = document.querySelector('#solve-mode');
+const memoryLimit = document.querySelector('#memory-limit');
 const solve = document.querySelector('#solve');
 const save = document.querySelector('#save');
 const result = document.querySelector('#result');
@@ -171,6 +172,12 @@ function solveMessage() {
   if (solveMode.value === 'initial-values' && current.initial?.length === 0) {
     return '初期局面で判定が確定しているため、比較する初手はありません。';
   }
+  if (current.search_work?.memory_limited) {
+    const limit = current.search_work.memory_limit_mib;
+    const detail = solveMode.value === 'initial-values' ? '初手ごとの値' : '手順';
+    const missing = current.result === 'Unknown' ? '結果' : detail;
+    return `メモリ予算（${limit} MiB）内で${missing}を確定できませんでした。`;
+  }
   if (current.search_work && current.result && current.result !== 'Unknown' && !hasRequestedDetails()) {
     const detail = solveMode.value === 'initial-values' ? '初手ごとの値' : '手順';
     return `探索上限内で${detail}を確定できませんでした。`;
@@ -186,7 +193,7 @@ function canPlay() {
 
 function updateControls() {
   const editing = mode === 'edit';
-  example.disabled = solveMode.disabled = busy;
+  example.disabled = solveMode.disabled = memoryLimit.disabled = busy;
   toggleMode.disabled = busy || current === null;
   newProblem.disabled = busy;
   problemTitle.disabled = busy;
@@ -241,19 +248,31 @@ function requestPreview(input) {
       if (error) reject(error);
       else resolve(preview);
     }
-    function restart(message) {
+    function releaseWorker() {
       activeWorker.terminate();
       worker = null;
+    }
+    function restart(message) {
+      releaseWorker();
       finish(new Error(message));
     }
     function onMessage({ data }) {
-      if (data.id === id) finish(data.error && new Error(data.error), data.preview);
+      if (data.id !== id) return;
+      if (input.calculate || data.memoryLimit !== undefined) releaseWorker();
+      if (data.memoryLimit !== undefined && input.calculate) {
+        finish(null, {
+          ...current, result: current.result ?? 'Unknown', trace: null, initial: null,
+          search_work: { memory_limited: true, memory_limit_mib: data.memoryLimit },
+        });
+        return;
+      }
+      finish(data.error && new Error(data.error), data.preview);
     }
     function onError() { restart(unavailable); }
     activeWorker.addEventListener('message', onMessage);
     activeWorker.addEventListener('error', onError);
     try {
-      activeWorker.postMessage({ id, ...input });
+      activeWorker.postMessage({ id, ...input, memoryLimit: Number(memoryLimit.value) });
     } catch {
       restart(unavailable);
     }
@@ -281,10 +300,11 @@ function render(preview, continuation = false) {
 
 function renderSearchCount() {
   const work = current.search_work;
-  searchCount.hidden = !work;
-  if (!work) return;
+  searchCount.hidden = work?.evaluations == null;
+  if (searchCount.hidden) return;
   const count = numberFormat.format(work.evaluations);
-  const limit = current.result === 'Unknown' || !hasRequestedDetails()
+  const limit = work.memory_limit_mib === undefined
+    && (current.result === 'Unknown' || !hasRequestedDetails())
     ? `／上限 ${numberFormat.format(work.limit)}回` : '';
   searchCount.textContent = `探索 ${count}回${limit}`;
 }
@@ -649,6 +669,10 @@ solveMode.addEventListener('change', () => run(async () => {
   const fixture = selectedFixture();
   if (fixture) render(await loadFixture(fixture));
 }));
+memoryLimit.addEventListener('change', () => {
+  worker?.terminate();
+  worker = null;
+});
 previous.addEventListener('click', () => showMove(viewedMove - 1));
 next.addEventListener('click', () => showMove(viewedMove + 1));
 playPass.addEventListener('click', () => tryMove(null));

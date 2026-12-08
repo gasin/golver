@@ -32,6 +32,22 @@ pub(super) use history::Ending;
 pub(super) type Bits = u128;
 type Result<T> = std::result::Result<T, &'static str>;
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static MEMORY_STOP_PAGES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Set the linear-memory threshold for searches in this Wasm instance.
+#[cfg(target_arch = "wasm32")]
+pub fn set_wasm_memory_stop(pages: usize) {
+    MEMORY_STOP_PAGES.set(pages);
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn wasm_memory_stop_enabled() -> bool {
+    MEMORY_STOP_PAGES.get() != 0
+}
+
 fn optional_work<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
@@ -768,6 +784,13 @@ impl<'a> Search<'a> {
     }
 
     fn charge(&mut self) -> Result<()> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let stop = MEMORY_STOP_PAGES.get();
+            if stop != 0 && core::arch::wasm32::memory_size::<0>() >= stop {
+                return Err("work limit reached");
+            }
+        }
         self.remaining = self.remaining.checked_sub(1).ok_or("work limit reached")?;
         Ok(())
     }

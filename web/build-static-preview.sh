@@ -9,7 +9,8 @@ if [[ -n "$native" && "$native" != /* ]]; then native="$PWD/$native"; fi
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo_root/target}"
-export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-} -C link-arg=-z -C link-arg=stack-size=33554432"
+# Keep the 34 MiB initial size in sync with the Worker. Include room for static data above the 32 MiB stack.
+export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-} -C link-arg=-z -C link-arg=stack-size=33554432 -C link-arg=--initial-memory=35651584 -C link-arg=--import-memory"
 output="$repo_root/web/dist-static"
 
 cargo build --locked --release -p tsumego_wasm --target wasm32-unknown-unknown

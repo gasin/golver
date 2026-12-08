@@ -2,6 +2,9 @@
 use super::spec_engine as engine;
 use crate::{Board, Color, Point, Stone};
 
+#[cfg(target_arch = "wasm32")]
+pub use engine::{set_wasm_memory_stop, wasm_memory_stop_enabled};
+
 pub use engine::{MoveRanker, OrderExamples, OutputMode, Rat, Value, DEFAULT_CNN_MIN_CANDIDATES, MAX_WORK};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

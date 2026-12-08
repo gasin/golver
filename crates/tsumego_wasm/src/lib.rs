@@ -8,6 +8,20 @@ use wasm_bindgen::prelude::*;
 
 const PREVIEW_MOVE_BUDGET: u64 = 10_000_000;
 
+#[cfg(target_arch = "wasm32")]
+mod memory;
+
+fn work_budget(explicit: Option<u32>) -> u64 {
+    if let Some(work) = explicit {
+        return u64::from(work);
+    }
+    #[cfg(target_arch = "wasm32")]
+    if tsumego_spec::wasm_memory_stop_enabled() {
+        return tsumego_spec::MAX_WORK;
+    }
+    PREVIEW_MOVE_BUDGET
+}
+
 #[derive(Serialize)]
 struct Intersection {
     color: &'static str,
@@ -231,7 +245,7 @@ pub fn preview_sgf(
         sgf,
         move_points.as_deref(),
         calculate.then_some(OutputMode::FullTrace),
-        PREVIEW_MOVE_BUDGET,
+        work_budget(None),
         calculate.then(MoveRanker::bundled),
     )
     .map_err(|error| JsValue::from_str(&error))
@@ -250,7 +264,7 @@ pub fn solve_ranked_sgf(
         sgf,
         None,
         Some(OutputMode::FullTrace),
-        work.map_or(PREVIEW_MOVE_BUDGET, u64::from),
+        work_budget(work),
         ranker.as_ref(),
     ).map_err(|error| JsValue::from_str(&error))
 }
@@ -260,7 +274,7 @@ pub fn preview_setup(input: &str, calculate: bool, work: Option<u32>) -> Result<
     compute_setup(
         input,
         calculate.then_some(OutputMode::FullTrace),
-        work.map_or(PREVIEW_MOVE_BUDGET, u64::from),
+        work_budget(work),
     )
     .map_err(|error| JsValue::from_str(&error))
 }
@@ -268,14 +282,14 @@ pub fn preview_setup(input: &str, calculate: bool, work: Option<u32>) -> Result<
 /// Calculate the value and one optimal line, without optimizing its length.
 #[wasm_bindgen]
 pub fn preview_value_line(input: &str, work: Option<u32>) -> Result<String, JsValue> {
-    compute_setup(input, Some(OutputMode::ValueLine), work.map_or(PREVIEW_MOVE_BUDGET, u64::from))
+    compute_setup(input, Some(OutputMode::ValueLine), work_budget(work))
         .map_err(|error| JsValue::from_str(&error))
 }
 
 /// Calculate each legal first move's exact value without building a line.
 #[wasm_bindgen]
 pub fn preview_initial_values(input: &str, work: Option<u32>) -> Result<String, JsValue> {
-    compute_setup(input, Some(OutputMode::InitialValues), work.map_or(PREVIEW_MOVE_BUDGET, u64::from))
+    compute_setup(input, Some(OutputMode::InitialValues), work_budget(work))
         .map_err(|error| JsValue::from_str(&error))
 }
 
@@ -293,7 +307,8 @@ pub fn preview_continuation(input: &str, moves: &str, output: Option<String>) ->
     let prefix: Vec<_> = prefix.iter().map(|p| p.as_deref().map(setup_point).transpose())
         .collect::<Result<_, _>>()?;
     let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, points)?;
-    let state = game.continue_after(&prefix, PREVIEW_MOVE_BUDGET, output).map_err(|e| match e {
+    let work = work_budget(None);
+    let state = game.continue_after(&prefix, work, output).map_err(|e| match e {
         "illegal continuation move" => "その交点には着手できません。",
         "move after the end of the game" => "すでに終端に達しています。",
         _ => e,
@@ -305,7 +320,7 @@ pub fn preview_continuation(input: &str, moves: &str, output: Option<String>) ->
     preview.legal_moves = Some(state.legal_moves.into_iter().map(|p| p.map(Point::to_sgf)).collect());
     if let Some(report) = state.report {
         if output.is_some() {
-            preview.search_work = Some(SearchWork::new(&report, PREVIEW_MOVE_BUDGET));
+            preview.search_work = Some(SearchWork::new(&report, work));
         }
         preview.apply_report(report, output.unwrap_or(OutputMode::Value), state.turn);
     }
