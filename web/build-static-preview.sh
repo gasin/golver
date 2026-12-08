@@ -16,5 +16,6 @@ cargo build --locked --release -p tsumego_wasm --target wasm32-unknown-unknown
 mkdir -p "$output/wasm" "$output/examples"
 wasm-bindgen --target web --no-typescript --out-dir "$output/wasm" \
     "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/tsumego_wasm.wasm"
-cp web/static-preview/{index.html,preview.js,setup.js,style.css,worker.js} "$output/"
+cp web/static-preview/{index.html,references.html,preview.js,setup.js,style.css,worker.js} "$output/"
+cp LICENSE "$output/wasm/LICENSE"
 node web/build-static-fixtures.mjs "$output" "$native"
