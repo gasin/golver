@@ -18,9 +18,33 @@ h1, h2, h3, p { margin: 0; }
 h2 { font-size: 1.2rem; line-height: 1.4; }
 h3 { font-size: 1rem; }
 .muted { color: var(--ink-muted); font-size: .9rem; line-height: 1.65; }
-.site-footer { margin-top: 1.5rem; }
-.site-footer nav { display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; }
-.site-footer a, .reference-page a { color: var(--brand); text-underline-offset: .2em; }
+.site-footer {
+  width: min(100% - 2rem, 70rem);
+  margin-inline: auto;
+  padding-block: .7rem 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.site-footer nav { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
+.site-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: .65rem;
+  border-radius: .4rem;
+  color: var(--brand);
+  font-size: .9rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.site-footer a:hover, .site-footer a:focus-visible {
+  background: #e4eee8;
+  text-decoration: underline;
+}
+.site-footer a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.reference-page a { color: var(--brand); text-underline-offset: .2em; }
+.license-page h2 { margin-top: 1.5rem; }
+.license-page p + p { margin-top: .8rem; }
+.license-credit { padding: .7rem .9rem; border-inline-start: 3px solid var(--line); }
 .reference-page { max-width: 48rem; padding-block: clamp(1.3rem, 3.5vw, 2.7rem); line-height: 1.65; }
 .reference-page section + section { margin-top: 1.5rem; }
 .reference-page h2 { margin-bottom: .6rem; }
