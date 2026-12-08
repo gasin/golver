@@ -312,8 +312,11 @@ function renderSearchCount() {
 function renderInitialValues() {
   const moves = solveMode.value === 'initial-values' ? current.initial ?? [] : [];
   initialValues.hidden = moves.length === 0;
+  const evaluations = moves.length ? moveEvaluations(current) : new Map();
   initialValues.tBodies[0].replaceChildren(...moves.map(([point, value]) => {
     const row = document.createElement('tr');
+    const evaluation = evaluations.get(point);
+    if (evaluation) row.dataset.evaluation = evaluation;
     const move = document.createElement('th');
     move.scope = 'row';
     move.textContent = point === 'pass' ? 'パス' : boardCoordinate(point, current.size);

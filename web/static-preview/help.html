@@ -3,21 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>使い方 — golver</title>
+  <title>ソルバについて — golver</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <header class="site-header">
     <div class="site-bar">
-      <div class="brand"><h1>使い方</h1></div>
+      <div class="brand"><h1>ソルバについて</h1></div>
       <a class="spec-link" href="./">ソルバに戻る</a>
     </div>
   </header>
   <main class="reference-page">
     <ul class="reference-list">
       <li>生存対象として選べる石は1つです。</li>
-      <li>自分で問題を作るときは、計算前に「着手点」で着手を許す範囲を指定してください。</li>
+      <li>問題を解くときは、着手範囲を手動で指定する必要があります。</li>
       <li>計算はブラウザ内で行います。端末の性能やメモリ・時間の上限によって、難しい問題では結果が確定しないことがあります。</li>
+      <li>「生き」「死に」「コウ」と確定した結果は、実装に不具合がない限り、指定した局面と着手範囲に対して正しいことが保証されます。</li>
       <li>コウの μ と β は<a href="https://gasin.github.io/tsumego-spec/introduction.html">詰碁仕様</a>の表記に従います。</li>
       <li>盤面から先の生死を確定できる場合は、対象石の捕獲など、詰碁仕様で定める終端に至る前に生き・死にを判定することがあります。</li>
       <li>golver を他の人向けのアプリやサービスに組み込む場合や、再配布する場合は、<a href="./license.html">ライセンス</a>をご確認ください。</li>

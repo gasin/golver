@@ -180,6 +180,11 @@ impl Game {
         })
     }
 
+    /// Color of the stones whose survival is being evaluated.
+    pub fn defender(&self) -> Color {
+        self.defender
+    }
+
     /// Add an eye-potential adjustment to ordinary candidate ordering.
     pub fn with_eye_order(mut self) -> Self {
         self.eye_order = true;

@@ -167,6 +167,7 @@ select {
 #initial-values caption { text-align: start; font-weight: 650; margin-bottom: .35rem; }
 #initial-values th, #initial-values td { padding: .3rem .35rem; text-align: start; border-bottom: 1px solid var(--panel-line); }
 #initial-values th:first-child { white-space: nowrap; }
+#initial-values tr[data-evaluation] { background: color-mix(in srgb, var(--evaluation-color) 22%, transparent); }
 .result-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem .65rem; }
 .result-line output { font-size: 1.1rem; font-weight: 750; padding: .4rem .75rem; border-radius: .45rem; background: #edf0ee; }
 output[data-outcome="Alive"] { background: #e0f1e7; color: #20543e; }

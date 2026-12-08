@@ -322,7 +322,7 @@ pub fn preview_continuation(input: &str, moves: &str, output: Option<String>) ->
         if output.is_some() {
             preview.search_work = Some(SearchWork::new(&report, work));
         }
-        preview.apply_report(report, output.unwrap_or(OutputMode::Value), state.turn);
+        preview.apply_report(report, output.unwrap_or(OutputMode::Value), state.turn, game.defender());
     }
     serde_json::to_string(&preview).map_err(|e| e.to_string().into())
 }
@@ -375,7 +375,7 @@ fn evaluate_preview(
         let game = tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points)?;
         let (report, _) = game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
         preview.search_work = Some(SearchWork::new(&report, work));
-        preview.apply_report(report, output, problem.to_play);
+        preview.apply_report(report, output, problem.to_play, game.defender());
     }
     serde_json::to_string(&preview).map_err(|e| e.to_string())
 }
@@ -399,8 +399,8 @@ fn initial_preview(problem: &Problem, targets: &[Point], points: Option<&[Point]
 }
 
 impl Preview {
-    fn apply_report(&mut self, report: tsumego_spec::Report, output: OutputMode, turn: Color) {
-        if let Some(solution) = report.solution {
+    fn apply_report(&mut self, report: tsumego_spec::Report, output: OutputMode, turn: Color, defender: Color) {
+        if let Some(mut solution) = report.solution {
             self.result = Some(solution.value.status_name());
             if let Value::Ko(values) = solution.value {
                 self.ko = Some(values.map(|v| v.to_string()));
@@ -408,6 +408,9 @@ impl Preview {
             let show_initial = output == OutputMode::FullTrace
                 || (output == OutputMode::InitialValues && solution.initial_complete);
             self.initial = show_initial.then(|| {
+                solution.initial.sort_by(|(_, a), (_, b)| {
+                    if turn == defender { b.cmp(a) } else { a.cmp(b) }
+                });
                 solution
                     .initial
                     .into_iter()
