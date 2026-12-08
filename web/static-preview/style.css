@@ -70,6 +70,8 @@ h3 { font-size: 1rem; }
 .brand { display: flex; gap: .85rem; align-items: baseline; flex-wrap: wrap; }
 .brand h1 { font-size: 1.95rem; font-weight: 760; letter-spacing: -.065em; line-height: 1; }
 .brand small { color: #ccdfd7; font-size: .875rem; }
+.site-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 .85rem; }
+.site-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; white-space: nowrap; }
 .spec-link { color: inherit; font-weight: 650; text-underline-offset: .2em; }
 .spec-link:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 
