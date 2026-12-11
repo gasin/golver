@@ -1,4 +1,6 @@
-import { calculateInitialValues as readInitialValues } from './initial-values.js';
+import {
+  calculateInitialValues as readInitialValues, initialValueText, orderedInitialValues,
+} from './initial-values.js';
 import { boardCoordinate, columnNames, connectedPoints, editorSetup, sgfPoint } from './setup.js';
 
 let defaults = [
@@ -230,7 +232,7 @@ function warmBoardWorker(memoryLimit) {
   }
 }
 
-function requestPreview(input, signal, timeLimit = Infinity) {
+function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
   if (signal?.aborted) return Promise.reject(signal.reason);
   const id = ++requestId;
   const limit = Number(memoryLimit.value);
@@ -261,6 +263,10 @@ function requestPreview(input, signal, timeLimit = Infinity) {
     }
     function onMessage({ data }) {
       if (data.id !== id) return;
+      if (data.initialValue) {
+        onProgress?.(data.initialValue);
+        return;
+      }
       if (input.calculate || data.memoryLimit !== undefined) releaseWorker(activeWorker);
       if (data.memoryLimit !== undefined && input.calculate) {
         finish(null, {
@@ -320,10 +326,14 @@ function renderSearchCount() {
   searchCount.textContent = `探索 ${count}回${limit}`;
 }
 
+function displayedInitialValues(preview) {
+  return preview.initial ?? orderedInitialValues(preview.initial_progress ?? [], defending(preview));
+}
+
 function renderInitialValues() {
-  const moves = current.initial ?? [];
+  const moves = displayedInitialValues(current);
   initialValues.hidden = moves.length === 0;
-  const evaluations = moves.length ? moveEvaluations(current) : new Map();
+  const evaluations = moveEvaluations(current, moves);
   initialValues.tBodies[0].replaceChildren(...moves.map(([point, value]) => {
     const row = document.createElement('tr');
     const evaluation = evaluations.get(point);
@@ -354,20 +364,63 @@ function renderBoardCoordinates(size) {
   }
 }
 
-function moveEvaluations(preview) {
-  const evaluations = new Map();
-  if (!preview.result || preview.result === 'Unknown') return evaluations;
+function boardIndex(point, size) {
+  return (point.charCodeAt(1) - 97) * size + point.charCodeAt(0) - 97;
+}
+
+function defending(preview) {
   const target = preview.targets[0];
-  const stone = target && preview.board[(target.charCodeAt(1) - 97) * preview.size + target.charCodeAt(0) - 97];
-  const loss = stone && (stone.color === preview.turn ? 'Dead' : 'Alive');
-  if (preview.initial == null) return evaluations;
-  const best = preview.result === 'Ko' && preview.ko ? `Ko(${preview.ko.join(',')})` : preview.result;
-  for (const [point, value] of preview.initial) {
-    if (value === loss) evaluations.set(point, 'loss');
-    else if (value === best) evaluations.set(point, 'best');
-    else if (value.startsWith('Ko(')) evaluations.set(point, 'ko');
+  return target && preview.board[boardIndex(target, preview.size)]?.color === preview.turn;
+}
+
+function moveEvaluation(preview, value) {
+  const defense = defending(preview);
+  const loss = defense ? 'Dead' : 'Alive';
+  if (value === loss) return 'loss';
+  // With incomplete analysis only a win can already be called a best move.
+  const best = preview.initial == null ? (defense ? 'Alive' : 'Dead')
+    : preview.result === 'Ko' && preview.ko ? `Ko(${preview.ko.join(',')})` : preview.result;
+  if (value === best) return 'best';
+  if (value.startsWith('Ko(')) return 'ko';
+}
+
+function moveEvaluations(preview, moves = displayedInitialValues(preview)) {
+  const evaluations = new Map();
+  for (const [point, value] of moves) {
+    const evaluation = moveEvaluation(preview, value);
+    if (evaluation) evaluations.set(point, evaluation);
   }
   return evaluations;
+}
+
+function markMove(point, evaluation) {
+  addMark(point, 'move-evaluation').dataset.evaluation = evaluation;
+  point.title = evaluationLabels[evaluation];
+}
+
+function markPass(evaluation) {
+  if (evaluation) playPass.dataset.evaluation = evaluation;
+  else delete playPass.dataset.evaluation;
+  playPass.setAttribute('aria-label', evaluation ? `パス、${evaluationLabels[evaluation]}` : 'パス');
+}
+
+function showInitialValue(entry) {
+  const [move, value] = entry;
+  current.initial_progress ??= [];
+  if (current.initial_progress.some(([point]) => point === move)) return;
+  current.initial_progress = [...current.initial_progress, entry];
+  renderInitialValues();
+  const evaluation = moveEvaluation(current, initialValueText(value));
+  if (move === 'pass') {
+    markPass(evaluation);
+    return;
+  }
+  const point = board.children[boardIndex(move, current.size)];
+  if (!point || !evaluation) return;
+  markMove(point, evaluation);
+  if (point.hasAttribute('aria-label')) {
+    point.setAttribute('aria-label', `${point.getAttribute('aria-label')}、${evaluationLabels[evaluation]}`);
+  }
 }
 
 function renderBoard() {
@@ -408,10 +461,7 @@ function renderBoard() {
     if (isMove) addMark(point, 'move-point');
     if (lastMove === name) addMark(point, 'last-move');
     const evaluation = evaluations.get(name);
-    if (evaluation) {
-      addMark(point, 'move-evaluation').dataset.evaluation = evaluation;
-      point.title = evaluationLabels[evaluation];
-    }
+    if (evaluation) markMove(point, evaluation);
 
     if (editing) {
       point.type = 'button';
@@ -440,10 +490,7 @@ function renderBoard() {
     targets.size ? `生存対象 ${[...targets].map(point => boardCoordinate(point, current.size)).join('、')}` : '',
     points?.size ? `着手点 ${[...points].map(point => boardCoordinate(point, current.size)).join('、')}` : '',
   ].filter(Boolean).join('。');
-  const pass = evaluations.get('pass');
-  if (pass) playPass.dataset.evaluation = pass;
-  else delete playPass.dataset.evaluation;
-  playPass.setAttribute('aria-label', pass ? `パス、${evaluationLabels[pass]}` : 'パス');
+  markPass(evaluations.get('pass'));
 }
 
 function editPoint(index, name) {
@@ -511,6 +558,7 @@ function resizeBoard(size) {
 
 function clearEvaluation() {
   current.result = current.ko = current.initial = current.search_work = current.legal_moves = null;
+  current.initial_progress = null;
   renderResult();
   renderSearchCount();
   renderInitialValues();
@@ -524,22 +572,22 @@ function addMark(point, style) {
   return mark;
 }
 
-function requestAnalysis(input, signal) {
+function requestAnalysis(input, signal, onProgress) {
   return input.calculate
-    ? readInitialValues(input, (request, time) => requestPreview(request, signal, time), 120_000)
+    ? readInitialValues(input, (request, time, progress) => requestPreview(request, signal, time, progress), 120_000, onProgress)
     : requestPreview(input, signal);
 }
 
-function requestBoard(calculate = false, signal) {
+function requestBoard(calculate = false, signal, onProgress) {
   return requestAnalysis({
     setup: JSON.stringify(editorSetup(current, points)), calculate,
-  }, signal);
+  }, signal, onProgress);
 }
 
-function requestBranch(base, moves, calculate = false, signal) {
+function requestBranch(base, moves, calculate = false, signal, onProgress) {
   return requestAnalysis({
     setup: JSON.stringify(editorSetup(base)), moves, calculate,
-  }, signal);
+  }, signal, onProgress);
 }
 
 function stopCalculation() {
@@ -556,12 +604,16 @@ async function calculateInitialValues(retry = false) {
   announce('');
   renderResult('計算中…');
   const continuation = Boolean(branchBase);
+  const onProgress = entry => {
+    if (activeCalculation === calculation) showInitialValue(entry);
+  };
   try {
     const preview = continuation
-      ? await requestBranch(branchBase, branchMoves, true, calculation.signal)
-      : await requestBoard(true, calculation.signal);
+      ? await requestBranch(branchBase, branchMoves, true, calculation.signal, onProgress)
+      : await requestBoard(true, calculation.signal, onProgress);
     if (activeCalculation !== calculation) return;
     activeCalculation = null;
+    if (preview.initial == null) preview.initial_progress = current.initial_progress;
     render(preview, continuation);
   } catch (error) {
     if (activeCalculation !== calculation) return;

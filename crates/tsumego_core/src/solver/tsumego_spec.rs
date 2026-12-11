@@ -68,6 +68,9 @@ pub struct Continuation {
     pub report: Option<Report>,
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) type InitialValueObserver = dyn Fn(Option<Point>, Value);
+
 pub struct Game {
     grid: engine::Grid,
     root: engine::Config,
@@ -78,6 +81,8 @@ pub struct Game {
     eye_order: bool,
     similar_order: Option<bool>,
     threat_order: bool,
+    #[cfg(target_arch = "wasm32")]
+    initial_value_observer: Option<Box<InitialValueObserver>>,
 }
 
 #[derive(Clone, Copy)]
@@ -183,6 +188,8 @@ impl Game {
             eye_order: false,
             similar_order: None,
             threat_order: false,
+            #[cfg(target_arch = "wasm32")]
+            initial_value_observer: None,
         })
     }
 
@@ -215,6 +222,26 @@ impl Game {
         self
     }
 
+    /// Observe exact first-move values as they are determined in the browser.
+    #[cfg(target_arch = "wasm32")]
+    pub fn on_initial_value(mut self, notify: impl Fn(Option<Point>, Value) + 'static) -> Self {
+        self.initial_value_observer = Some(Box::new(notify));
+        self
+    }
+
+    fn new_search(&self, work: u64) -> engine::Search<'_> {
+        let search = engine::Search::new(self.grid.clone(), work, true, true);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut search = search;
+            search.initial_value_observer = self.initial_value_observer.as_deref()
+                .map(|notify| (self.origin, self.width, notify));
+            search
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        search
+    }
+
     /// Preview or solve after replaying moves under the original problem's rules.
     pub fn continue_after(
         &self, prefix: &[Option<Point>], work: u64, output: Option<OutputMode>,
@@ -234,7 +261,7 @@ impl Game {
             Some(_) => Err("illegal continuation move"),
         }).collect::<Result<_, _>>()?;
         let run = || {
-            let mut search = engine::Search::new(self.grid.clone(), work, true, true);
+            let mut search = self.new_search(work);
             search.configure_on_demand();
             search.configure_order(Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES, 0);
             search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), DEFAULT_CNN_MIN_CANDIDATES);
@@ -367,7 +394,7 @@ impl Game {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
-        let mut search = engine::Search::new(self.grid.clone(), work, true, true);
+        let mut search = self.new_search(work);
         search.configure_order(model, minimum, 0);
         let solution = match search.prove_board_terminal(self.root) {
             Ok(Some(value)) => Some(Solution {
@@ -392,7 +419,7 @@ impl Game {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
-        let mut search = engine::Search::new(self.grid.clone(), work, true, true);
+        let mut search = self.new_search(work);
         search.configure_order(None, DEFAULT_CNN_MIN_CANDIDATES, 512);
         search.collect_proof_costs(self.root, work);
         Ok(search.take_order_examples())
@@ -442,7 +469,7 @@ impl Game {
         sample_limit: usize,
         mode: SearchMode,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        let mut search = engine::Search::new(self.grid.clone(), work, true, true);
+        let mut search = self.new_search(work);
         let order_model = match mode {
             SearchMode::BreadthFirst => model,
             SearchMode::SharedProof => {

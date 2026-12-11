@@ -12,11 +12,31 @@ function compareValues(left, right) {
   return 0;
 }
 
-export async function calculateInitialValues(input, request, timeLimit) {
+export function initialValueText(value) {
+  return value.result === 'Ko' ? `Ko(${value.ko.join(',')})` : value.result;
+}
+
+export function orderedInitialValues(entries, defending) {
+  return [...entries]
+    .sort(([, a], [, b]) => defending ? compareValues(b, a) : compareValues(a, b))
+    .map(([point, value]) => [point, initialValueText(value)]);
+}
+
+export async function calculateInitialValues(input, request, timeLimit, onProgress) {
   const deadline = performance.now() + timeLimit;
   const timeLeft = () => deadline - performance.now();
-  const shared = await request(input, timeLeft());
-  if (shared.initial || !shared.search_work?.memory_limited || timeLeft() <= 0) return shared;
+  const known = new Map();
+  function record(entry) {
+    const [point, value] = entry;
+    if (known.has(point)) return;
+    known.set(point, value);
+    onProgress?.(entry);
+  }
+  const shared = await request(input, timeLeft(), record);
+  if (shared.initial) return shared;
+  for (const entry of shared.initial_progress ?? []) record(entry);
+  shared.initial_progress = [...known];
+  if (!shared.search_work?.memory_limited || timeLeft() <= 0) return shared;
 
   const prefix = input.moves ?? [];
   const read = (moves, calculate) => request({
@@ -64,24 +84,22 @@ export async function calculateInitialValues(input, request, timeLimit) {
     return incomplete ? null : best;
   }
 
-  const known = new Map(shared.initial_progress ?? []);
-  const outcomes = [];
   for (const point of position.legal_moves) {
     const movement = point ?? 'pass';
-    const child = known.get(movement) ?? await readValue([...prefix, point], true);
-    if (!child) return { ...shared, search_work: searchWork };
-    outcomes.push([movement, child]);
+    if (known.has(movement)) continue;
+    const child = await readValue([...prefix, point], true);
+    if (!child) return { ...shared, initial_progress: [...known], search_work: searchWork };
+    record([movement, child]);
   }
 
-  outcomes.sort(([, a], [, b]) => position.turn === defender ? compareValues(b, a) : compareValues(a, b));
-  const best = outcomes[0][1];
+  const legal = position.legal_moves.map(point => point ?? 'pass');
+  const initial = orderedInitialValues(legal.map(point => [point, known.get(point)]), position.turn === defender);
+  const best = known.get(initial[0][0]);
   return {
     ...position,
     result: best.result,
     ko: best.ko,
-    initial: outcomes.map(([point, child]) => [
-      point, child.result === 'Ko' ? `Ko(${child.ko.join(',')})` : child.result,
-    ]),
+    initial,
     search_work: { ...searchWork, memory_limited: false },
   };
 }

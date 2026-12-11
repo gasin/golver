@@ -637,6 +637,9 @@ pub(super) struct Search<'a> {
     pub(super) generated_moves: std::cell::Cell<u64>,
     pub(super) board_layouts: u64,
     pub(super) initial_progress: Vec<(Move, Value)>,
+    record_initial_values: bool,
+    #[cfg(target_arch = "wasm32")]
+    pub(super) initial_value_observer: Option<(crate::Point, u8, &'a super::tsumego_spec::InitialValueObserver)>,
     board_graph: BoardGraph,
     pending_graph: Option<BoardBuilder>,
     demand_traversal: Option<DemandTraversal>,
@@ -755,6 +758,9 @@ impl<'a> Search<'a> {
             generated_moves: std::cell::Cell::new(0),
             board_layouts: 0,
             initial_progress: Vec::new(),
+            record_initial_values: false,
+            #[cfg(target_arch = "wasm32")]
+            initial_value_observer: None,
             board_graph: BoardGraph::default(),
             pending_graph: None,
             demand_traversal: None,
@@ -1986,16 +1992,33 @@ impl<'a> Search<'a> {
         }
     }
 
+    fn record_initial_value(&mut self, movement: Move, value: Value) {
+        if !self.record_initial_values {
+            return;
+        }
+        self.initial_progress.push((movement, value));
+        #[cfg(target_arch = "wasm32")]
+        if let Some((origin, width, notify)) = self.initial_value_observer {
+            let point = match movement {
+                Move::Pass => None,
+                Move::Play(q) => {
+                    let width = usize::from(width);
+                    Some(crate::Point::new(origin.x + (q % width) as u8, origin.y + (q / width) as u8))
+                }
+            };
+            notify(point, value);
+        }
+    }
+
     fn initial_values(&mut self, p: Position, value: Option<Value>, mut epoch: Epoch) -> Result<Vec<(Move, Value)>> {
         epoch.push(p, self.proof(p));
         // If the side to move has the worst possible result, every legal move
         // has that same result.
         let forced = value.filter(|&value| value == board_result(p.config.turn.other()));
-        let record_progress = value.is_none();
         self.children(p)?.into_iter().map(|successor| {
             let value = if let Some(value) = forced {
                 value
-            } else if record_progress {
+            } else if value.is_none() {
                 Self::value_with_endpoint_checks(p.config.turn.other(), |alpha, beta| {
                     self.child_value(p, &successor, &mut epoch, &mut ReplyOrder::default(), alpha, beta)
                 })?
@@ -2005,9 +2028,7 @@ impl<'a> Search<'a> {
                     &mut ReplyOrder::default(), None, None,
                 )?
             };
-            if record_progress {
-                self.initial_progress.push((successor.movement, value));
-            }
+            self.record_initial_value(successor.movement, value);
             Ok((successor.movement, value))
         }).collect()
     }
@@ -2042,6 +2063,7 @@ impl<'a> Search<'a> {
             } else {
                 self.child_value(p, &child, epoch, &mut replies, None, None)?
             };
+            self.record_initial_value(child.movement, value);
             Ok((child.movement, value))
         }).collect();
         epoch.pop(p, previous_prefix);
@@ -2050,6 +2072,7 @@ impl<'a> Search<'a> {
 
     pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
         self.full_trace = mode == OutputMode::FullTrace;
+        self.record_initial_values = mode == OutputMode::InitialValues;
         self.solve_position(Position::root(root), mode)
     }
 
@@ -2057,6 +2080,7 @@ impl<'a> Search<'a> {
         &mut self, root: Config, moves: &[Move], mode: Option<OutputMode>,
     ) -> Result<(Config, Vec<Move>, Option<Result<Output>>)> {
         self.full_trace = mode == Some(OutputMode::FullTrace);
+        self.record_initial_values = mode == Some(OutputMode::InitialValues);
         let mut p = Position::root(root);
         let mut epoch = Epoch::default();
         let mut remaining = moves.iter();

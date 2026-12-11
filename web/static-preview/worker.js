@@ -22,10 +22,14 @@ async function initialize(requestedLimit) {
 
 function preview(data) {
   if (data.setup === undefined) return preview_sgf(data.sgf, undefined, false);
+  const output = data.calculate ? (data.solveMode ?? 'initial-values') : undefined;
+  const notify = output === 'initial-values'
+    ? progress => self.postMessage({ id: data.id, initialValue: JSON.parse(progress) })
+    : undefined;
   if (data.moves !== undefined) {
-    return preview_continuation(data.setup, JSON.stringify(data.moves), data.calculate ? (data.solveMode ?? 'initial-values') : undefined);
+    return preview_continuation(data.setup, JSON.stringify(data.moves), output, notify);
   }
-  return data.calculate ? preview_initial_values(data.setup) : preview_setup(data.setup, false);
+  return data.calculate ? preview_initial_values(data.setup, undefined, notify) : preview_setup(data.setup, false);
 }
 
 self.onmessage = async ({ data }) => {

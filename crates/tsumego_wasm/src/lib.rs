@@ -117,11 +117,38 @@ fn setup_point(name: &str) -> Result<Point, String> {
     }
 }
 
-fn compute_setup(input: &str, output: Option<OutputMode>, work: u64) -> Result<String, String> {
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "(progress: string) => void")]
+    pub type InitialValueCallback;
+
+    #[wasm_bindgen(method, catch, js_name = call)]
+    fn notify(this: &InitialValueCallback, receiver: &JsValue, progress: &str) -> Result<(), JsValue>;
+}
+
+fn observe_initial_values(
+    game: tsumego_spec::Game, callback: Option<InitialValueCallback>,
+) -> tsumego_spec::Game {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(callback) = callback {
+        return game.on_initial_value(move |point, value| {
+            if let Ok(progress) = serde_json::to_string(&summarize_initial_value(point, value)) {
+                let _ = callback.notify(&JsValue::UNDEFINED, &progress);
+            }
+        });
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = callback;
+    game
+}
+
+fn compute_setup(
+    input: &str, output: Option<OutputMode>, work: u64, callback: Option<InitialValueCallback>,
+) -> Result<String, String> {
     let (problem, targets, points) = read_setup(input)?;
     evaluate_preview(
         &problem, &targets, points.as_deref(), output, work,
-        output.map(|_| MoveRanker::bundled()),
+        output.map(|_| MoveRanker::bundled()), callback,
     )
 }
 
@@ -286,7 +313,7 @@ pub fn preview_setup(input: &str, calculate: bool, work: Option<u32>) -> Result<
     compute_setup(
         input,
         calculate.then_some(OutputMode::FullTrace),
-        work_budget(work),
+        work_budget(work), None,
     )
     .map_err(|error| JsValue::from_str(&error))
 }
@@ -294,19 +321,23 @@ pub fn preview_setup(input: &str, calculate: bool, work: Option<u32>) -> Result<
 /// Calculate the value and one optimal line, without optimizing its length.
 #[wasm_bindgen]
 pub fn preview_value_line(input: &str, work: Option<u32>) -> Result<String, JsValue> {
-    compute_setup(input, Some(OutputMode::ValueLine), work_budget(work))
+    compute_setup(input, Some(OutputMode::ValueLine), work_budget(work), None)
         .map_err(|error| JsValue::from_str(&error))
 }
 
 /// Calculate each legal first move's exact value without building a line.
 #[wasm_bindgen]
-pub fn preview_initial_values(input: &str, work: Option<u32>) -> Result<String, JsValue> {
-    compute_setup(input, Some(OutputMode::InitialValues), work_budget(work))
+pub fn preview_initial_values(
+    input: &str, work: Option<u32>, callback: Option<InitialValueCallback>,
+) -> Result<String, JsValue> {
+    compute_setup(input, Some(OutputMode::InitialValues), work_budget(work), callback)
         .map_err(|error| JsValue::from_str(&error))
 }
 
 #[wasm_bindgen]
-pub fn preview_continuation(input: &str, moves: &str, output: Option<String>) -> Result<String, JsValue> {
+pub fn preview_continuation(
+    input: &str, moves: &str, output: Option<String>, callback: Option<InitialValueCallback>,
+) -> Result<String, JsValue> {
     let (problem, targets, points) = read_setup(input)?;
     let points = points.as_deref().ok_or("着手範囲を指定してください")?;
     let output = match output.as_deref() {
@@ -320,6 +351,7 @@ pub fn preview_continuation(input: &str, moves: &str, output: Option<String>) ->
     let prefix: Vec<_> = prefix.iter().map(|p| p.as_deref().map(setup_point).transpose())
         .collect::<Result<_, _>>()?;
     let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, points)?;
+    let game = observe_initial_values(game, callback);
     let work = work_budget(None);
     let state = game.continue_after(&prefix, work, output).map_err(|e| match e {
         "illegal continuation move" => "その交点には着手できません。",
@@ -367,7 +399,7 @@ fn compute_preview(
         points.as_deref(),
         output,
         work,
-        ranker,
+        ranker, None,
     )
 }
 
@@ -378,6 +410,7 @@ fn evaluate_preview(
     output: Option<OutputMode>,
     work: u64,
     ranker: Option<&MoveRanker>,
+    callback: Option<InitialValueCallback>,
 ) -> Result<String, String> {
     if points.is_some_and(|points| points.iter().any(|&point| !problem.board.in_bounds(point))) {
         return Err("着手点が盤の外にあります".into());
@@ -386,6 +419,7 @@ fn evaluate_preview(
     if let Some(output) = output {
         let points = points.ok_or("着手範囲を指定してください")?;
         let game = tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points)?;
+        let game = observe_initial_values(game, callback);
         let (report, _) = game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
         preview.search_work = Some(SearchWork::new(&report, work));
         preview.apply_report(report, output, problem.to_play, game.defender());
@@ -410,6 +444,15 @@ fn initial_preview(problem: &Problem, targets: &[Point], points: Option<&[Point]
         search_work: None,
         legal_moves: None,
     }
+}
+
+fn summarize_initial_value(point: Option<Point>, value: Value) -> (String, ValueSummary) {
+    let ko = match value {
+        Value::Ko(values) => Some(values.map(|v| v.to_string())),
+        _ => None,
+    };
+    (point.map_or_else(|| "pass".to_owned(), Point::to_sgf),
+        ValueSummary { result: value.status_name(), ko })
 }
 
 impl Preview {
@@ -442,13 +485,7 @@ impl Preview {
         } else {
             self.result = Some("Unknown");
         }
-        self.initial_progress = report.initial_progress.into_iter().map(|(point, value)| {
-            let ko = match value {
-                Value::Ko(values) => Some(values.map(|v| v.to_string())),
-                _ => None,
-            };
-            (point.map_or_else(|| "pass".to_owned(), Point::to_sgf),
-                ValueSummary { result: value.status_name(), ko })
-        }).collect();
+        self.initial_progress = report.initial_progress.into_iter()
+            .map(|(point, value)| summarize_initial_value(point, value)).collect();
     }
 }

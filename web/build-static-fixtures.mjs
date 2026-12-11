@@ -4,6 +4,7 @@ import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { editorSetup } from './static-preview/setup.js';
+import { initialValueText } from './static-preview/initial-values.js';
 
 const [output, native] = process.argv.slice(2);
 const wasm = await import(pathToFileURL(resolve(output, 'wasm/tsumego_wasm.js')));
@@ -44,8 +45,14 @@ for (const fixture of fixtures) {
   const setup = JSON.stringify(editorSetup(canonical));
   const full = JSON.parse(wasm.preview_setup(setup, true));
   const valueLine = JSON.parse(wasm.preview_value_line(setup));
-  const initialValues = JSON.parse(wasm.preview_initial_values(setup));
+  const notifiedMoves = [];
+  const initialValues = JSON.parse(wasm.preview_initial_values(setup, undefined, progress => {
+    const [point, value] = JSON.parse(progress);
+    notifiedMoves.push([point, initialValueText(value)]);
+  }));
   const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
+  assert.equal(notifiedMoves.length, Object.keys(expectedMoves).length, `${id} initial value notifications`);
+  assert.deepEqual(Object.fromEntries(notifiedMoves), expectedMoves, `${id} initial value notifications`);
   const url = `./examples/${id}.sgf`;
   const path = resolve(output, url);
   await writeFile(path, full.sgf + '\n');
