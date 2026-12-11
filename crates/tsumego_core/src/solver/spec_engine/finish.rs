@@ -200,7 +200,7 @@ mod tests {
             node.start_edges(graph.edges.len());
             node.set_terminal(targets.is_empty().then_some(Side::Attack));
             node.set_counts([targets.len() as u8; 2]);
-            graph.nodes.push(node);
+            graph.nodes.push(node).unwrap();
             graph.edges.extend(
                 targets
                     .iter()

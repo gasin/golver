@@ -41,7 +41,8 @@ self.onmessage = async ({ data }) => {
     const result = JSON.parse(preview(data));
     if (result.search_work) {
       result.search_work.memory_limit_mib = memoryLimit;
-      result.search_work.memory_limited = !result.initial && memory.buffer.byteLength >= stopPages * bytesPerPage;
+      result.search_work.memory_limited = !result.initial
+        && (allocation_failed() || memory.buffer.byteLength >= stopPages * bytesPerPage);
     }
     self.postMessage({ id: data.id, preview: result });
   } catch (error) {

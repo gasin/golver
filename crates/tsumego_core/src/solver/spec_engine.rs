@@ -954,7 +954,7 @@ impl<'a> Search<'a> {
                 Some(_) => self.with_pending_graph(|search, graph| {
                     let winner = graph.terminal(search, id as usize)?;
                     if let Some(winner) = winner {
-                        graph.prove_terminal(id as usize, winner);
+                        graph.prove_terminal(id as usize, winner)?;
                         if search.demand_traversal.is_some() && graph.root_winner().is_some() {
                             return Err(DEMAND_ROOT_PROVEN);
                         }
@@ -3101,7 +3101,7 @@ mod tests {
             ..proof
         };
         search.board_graph.layouts.push(prior.layout());
-        search.board_graph.nodes.push(BoardNode::new(prior, 0));
+        search.board_graph.nodes.push(BoardNode::new(prior, 0)).unwrap();
         search.board_graph.proofs = [vec![None], vec![Some(prior_proof)]];
         let mut epoch = Epoch::default();
         let prior_on = Position {

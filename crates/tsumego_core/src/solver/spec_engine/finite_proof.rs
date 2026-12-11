@@ -123,7 +123,7 @@ impl Probe {
         search.charge()?;
         search.rule_states += 1;
         if let Some(actual) = graph.terminal(search, id)? {
-            graph.prove_terminal(id, actual);
+            graph.prove_terminal(id, actual)?;
             return Ok(Step::Decided(actual == self.winner));
         }
         if depth == 0 {
@@ -261,7 +261,7 @@ mod tests {
         let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
         let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
         for _ in 0..2 {
-            graph.nodes.push(BoardNode::new(config, 0));
+            graph.nodes.push(BoardNode::new(config, 0)).unwrap();
         }
         let mut probe = Probe::new(Side::Attack);
         probe.stack = (0..3)
@@ -275,8 +275,8 @@ mod tests {
         assert_eq!(probe.resolved_frame(&graph), None);
         assert_eq!(probe.stack.len(), 3);
 
-        graph.prove_terminal(2, Side::Attack);
-        graph.prove_terminal(1, Side::Defense);
+        graph.prove_terminal(2, Side::Attack).unwrap();
+        graph.prove_terminal(1, Side::Defense).unwrap();
         assert_eq!(probe.resolved_frame(&graph), Some(false));
         assert_eq!(probe.stack.len(), 1);
         assert_eq!(probe.stack[0].id, 0);

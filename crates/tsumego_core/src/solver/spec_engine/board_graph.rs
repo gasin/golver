@@ -3,6 +3,7 @@ use std::{
     collections::VecDeque,
     hash::{BuildHasher, RandomState},
     num::NonZeroU32,
+    ops::{Index, IndexMut},
 };
 
 use hashbrown::{hash_table::Entry, HashTable};
@@ -192,6 +193,96 @@ impl BoardNode {
     }
 }
 
+pub(super) type BoardNodes = BlockArray<BoardNode>;
+
+/// Dense IDs without reallocating and copying an entire growing table.
+pub(super) struct BlockArray<T> {
+    blocks: Vec<Vec<T>>,
+    len: usize,
+}
+
+impl<T> Default for BlockArray<T> {
+    fn default() -> Self {
+        Self { blocks: Vec::new(), len: 0 }
+    }
+}
+
+impl<T> BlockArray<T> {
+    const BLOCK_LEN: usize = 4096;
+
+    pub(super) fn reserve(&mut self, additional: usize) -> Result<()> {
+        let needed = (self.len + additional).div_ceil(Self::BLOCK_LEN);
+        while self.blocks.len() < needed {
+            let mut block = Vec::new();
+            block.try_reserve_exact(Self::BLOCK_LEN).map_err(|_| "work limit reached")?;
+            self.blocks.try_reserve(1).map_err(|_| "work limit reached")?;
+            self.blocks.push(block);
+        }
+        Ok(())
+    }
+
+    pub(super) fn push(&mut self, value: T) -> Result<()> {
+        self.reserve(1)?;
+        self.blocks[self.len / Self::BLOCK_LEN].push(value);
+        self.len += 1;
+        Ok(())
+    }
+
+    fn resize_with(&mut self, len: usize, mut make: impl FnMut() -> T) -> Result<()> {
+        debug_assert!(len >= self.len);
+        self.reserve(len - self.len)?;
+        while self.len < len {
+            let block = &mut self.blocks[self.len / Self::BLOCK_LEN];
+            let take = (len - self.len).min(Self::BLOCK_LEN - block.len());
+            block.resize_with(block.len() + take, &mut make);
+            self.len += take;
+        }
+        Ok(())
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.len
+    }
+
+    pub(super) fn get(&self, id: usize) -> Option<&T> {
+        self.blocks.get(id / Self::BLOCK_LEN)?.get(id % Self::BLOCK_LEN)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &T> {
+        self.blocks.iter().flatten()
+    }
+
+    #[cfg(test)]
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.blocks.iter_mut().flatten()
+    }
+}
+
+impl<T> Index<usize> for BlockArray<T> {
+    type Output = T;
+
+    fn index(&self, index: usize) -> &T {
+        &self.blocks[index / Self::BLOCK_LEN][index % Self::BLOCK_LEN]
+    }
+}
+
+impl<T> IndexMut<usize> for BlockArray<T> {
+    fn index_mut(&mut self, index: usize) -> &mut T {
+        &mut self.blocks[index / Self::BLOCK_LEN][index % Self::BLOCK_LEN]
+    }
+}
+
+#[cfg(test)]
+impl FromIterator<BoardNode> for BoardNodes {
+    fn from_iter<I: IntoIterator<Item = BoardNode>>(nodes: I) -> Self {
+        let mut result = Self::default();
+        for node in nodes {
+            result.push(node).unwrap();
+        }
+        result
+    }
+}
+
 /// Intern stone layouts and surviving targets once. A layout may be reached
 /// with either turn or with a ko ban, all sharing the same board terminal.
 #[derive(Default)]
@@ -221,7 +312,7 @@ impl BoardIndex {
         index
     }
 
-    pub(super) fn node(&mut self, config: Config, nodes: &mut Vec<BoardNode>) -> Result<u32> {
+    pub(super) fn node(&mut self, config: Config, nodes: &mut BoardNodes) -> Result<u32> {
         let layout = config.layout();
         let hash = &self.board_hash;
         let seed = self.packed_seed;
@@ -272,7 +363,7 @@ impl BoardIndex {
         &mut self,
         board: u32,
         config: Config,
-        nodes: &mut Vec<BoardNode>,
+        nodes: &mut BoardNodes,
     ) -> Result<u32> {
         if let Some(ban) = config.ban {
             let key = (board, config.turn, ban);
@@ -288,8 +379,8 @@ impl BoardIndex {
                 Entry::Vacant(entry) => {
                     let id = u32::try_from(nodes.len() + 1)
                         .map_err(|_| "too many board configurations")? - 1;
+                    nodes.push(BoardNode::new(config, board))?;
                     entry.insert(id);
-                    nodes.push(BoardNode::new(config, board));
                     Ok(id)
                 }
             };
@@ -300,8 +391,8 @@ impl BoardIndex {
             return Ok(id.get() - 1);
         }
         let id = u32::try_from(nodes.len() + 1).map_err(|_| "too many board configurations")?;
+        nodes.push(BoardNode::new(config, board))?;
         *slot = NonZeroU32::new(id);
-        nodes.push(BoardNode::new(config, board));
         Ok(id - 1)
     }
 }
@@ -312,7 +403,7 @@ pub(super) struct Parents {
 }
 
 impl Parents {
-    pub(super) fn new(nodes: &[BoardNode], edges: &[BoardEdge]) -> Self {
+    pub(super) fn new(nodes: &BoardNodes, edges: &[BoardEdge]) -> Self {
         let mut offsets = vec![0; nodes.len() + 1];
         for edge in edges {
             offsets[edge.child() as usize] += 1;
@@ -342,7 +433,7 @@ impl Parents {
             .map(|link| ((link >> 1) as usize, link & 1 != 0))
     }
 
-    pub(super) fn mark_component_exits(&self, nodes: &[BoardNode], edges: &mut [BoardEdge]) {
+    pub(super) fn mark_component_exits(&self, nodes: &BoardNodes, edges: &mut [BoardEdge]) {
         let edge_end = |id: usize| nodes[id].edges().end;
         // Graph nodes were discovered from the root. Compute DFS finish order
         // iteratively, since the board graph can be much deeper than the solver stack.
@@ -399,7 +490,7 @@ impl Parents {
 /// graph is being expanded. Only fully generated move sets can prove a parent.
 #[derive(Default)]
 pub(super) struct RootProofs {
-    facts: Vec<RootFact>,
+    facts: BlockArray<RootFact>,
     pub(super) revision: usize,
     proved: Vec<u32>,
     // Share storage across the nodes in this ko phase. A processed proof
@@ -428,10 +519,11 @@ struct RootFact {
 }
 
 impl RootProofs {
-    pub(super) fn register_terminal(&mut self, id: u32, winner: Side, nodes: &[BoardNode]) {
-        self.facts.resize_with(nodes.len(), RootFact::default);
+    pub(super) fn register_terminal(&mut self, id: u32, winner: Side, nodes: &BoardNodes) -> Result<()> {
+        self.facts.resize_with(nodes.len(), RootFact::default)?;
         self.prove_terminal(id, winner);
         self.propagate(nodes);
+        Ok(())
     }
 
     fn prove_terminal(&mut self, id: u32, winner: Side) {
@@ -472,11 +564,11 @@ impl RootProofs {
     pub(super) fn expanded(
         &mut self,
         id: usize,
-        nodes: &[BoardNode],
+        nodes: &BoardNodes,
         edges: &[BoardEdge],
         ko: bool,
     ) -> Result<()> {
-        self.facts.resize_with(nodes.len(), RootFact::default);
+        self.facts.resize_with(nodes.len(), RootFact::default)?;
         let node = &nodes[id];
         if let Some(winner) = node.terminal() {
             self.prove_terminal(id as u32, winner);
@@ -542,7 +634,7 @@ impl RootProofs {
         }
     }
 
-    fn propagate(&mut self, nodes: &[BoardNode]) {
+    fn propagate(&mut self, nodes: &BoardNodes) {
         while let Some(child) = self.proved.pop() {
             let proof = self
                 .proof(child as usize)
@@ -580,7 +672,7 @@ impl RootProofs {
 /// Find configurations from which a player can force a board terminal in
 /// finitely many moves. The two graphs differ in whether ko recaptures are legal.
 pub(super) fn board_proofs(
-    nodes: &[BoardNode],
+    nodes: &BoardNodes,
     parents: &Parents,
     ko: bool,
 ) -> Vec<Option<BoardProof>> {
@@ -687,7 +779,7 @@ impl BoardEdge {
 #[derive(Default)]
 pub(super) struct BoardGraph {
     pub(super) layouts: BoardLayouts,
-    pub(super) nodes: Vec<BoardNode>,
+    pub(super) nodes: BoardNodes,
     pub(super) edges: Vec<BoardEdge>,
     // One proof table per ko phase, indexed by the same node IDs.
     pub(super) proofs: [Vec<Option<BoardProof>>; 2],
@@ -702,6 +794,24 @@ impl BoardGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_array_keeps_ids_when_appending_across_a_block_boundary() {
+        let mut array = BlockArray::<usize>::default();
+        let boundary = BlockArray::<usize>::BLOCK_LEN;
+        let mut value = 0;
+        array.resize_with(boundary + 2, || {
+            value += 1;
+            value
+        }).unwrap();
+        array.push(boundary + 3).unwrap();
+
+        assert_eq!(array.len(), boundary + 3);
+        assert_eq!(array[boundary - 1], boundary);
+        assert_eq!(array[boundary], boundary + 1);
+        assert_eq!(array[boundary + 2], boundary + 3);
+        assert_eq!(array.get(boundary + 3), None);
+    }
 
     #[test]
     fn packed_node_keeps_configuration_and_edge_metadata_independent() {
@@ -779,7 +889,7 @@ mod tests {
             ban: None,
             goals: 2,
         };
-        let mut nodes: Vec<_> = (0..4).map(|_| BoardNode::new(config, 0)).collect();
+        let mut nodes: BoardNodes = (0..4).map(|_| BoardNode::new(config, 0)).collect();
         nodes[0].start_edges(0);
         nodes[0].set_counts([1; 2]);
         nodes[1] = BoardNode::new(Config { turn: Side::Defense, ..config }, 0);
@@ -817,8 +927,8 @@ mod tests {
             goals: 2,
         };
         let defender = Config { turn: Side::Defense, ..config };
-        let mut nodes: Vec<_> = [defender, defender, defender, config, config]
-            .map(|position| BoardNode::new(position, 0)).into();
+        let mut nodes: BoardNodes = [defender, defender, defender, config, config]
+            .into_iter().map(|position| BoardNode::new(position, 0)).collect();
         let edges: Vec<_> = [3, 4, 3, 4, 3, 4]
             .map(|child| BoardEdge::new(child, None, false))
             .into();
@@ -832,17 +942,19 @@ mod tests {
             proofs.expanded(parent, &nodes, &edges, true).unwrap();
         }
         assert_eq!(proofs.links.len(), 4);
-        proofs.register_terminal(3, Side::Attack, &nodes);
+        proofs.register_terminal(3, Side::Attack, &nodes).unwrap();
         assert!((0..3).all(|parent| proofs.proof(parent).is_none()));
-        proofs.register_terminal(4, Side::Attack, &nodes);
+        proofs.register_terminal(4, Side::Attack, &nodes).unwrap();
         assert!((0..3).all(|parent| {
             let proof = proofs.proof(parent).unwrap();
             proof.winner == Side::Attack && proof.distance == 1
         }));
 
-        nodes.extend((0..4).map(|_| BoardNode::new(config, 0)));
+        for _ in 0..4 {
+            nodes.push(BoardNode::new(config, 0)).unwrap();
+        }
         let second_edges = [8; 3].map(|child| BoardEdge::new(child, None, false));
-        for (i, node) in nodes[5..8].iter_mut().enumerate() {
+        for (i, node) in nodes.iter_mut().skip(5).take(3).enumerate() {
             node.start_edges(i);
             node.set_counts([1; 2]);
         }
@@ -850,7 +962,7 @@ mod tests {
             proofs.expanded(parent, &nodes, &second_edges, true).unwrap();
         }
         assert_eq!(proofs.links.len(), 4);
-        proofs.register_terminal(8, Side::Attack, &nodes);
+        proofs.register_terminal(8, Side::Attack, &nodes).unwrap();
         assert!((5..8).all(|parent| proofs.proof(parent).unwrap().distance == 1));
     }
 
@@ -862,7 +974,7 @@ mod tests {
             ban: Some(0),
             goals: 2,
         };
-        let mut nodes: Vec<_> = (0..4).map(|_| BoardNode::new(config, 0)).collect();
+        let mut nodes: BoardNodes = (0..4).map(|_| BoardNode::new(config, 0)).collect();
         for (node, (start, count)) in nodes.iter_mut().zip([(0, 2), (2, 2), (4, 1), (5, 1)]) {
             node.start_edges(start);
             node.set_counts([count; 2]);

@@ -173,7 +173,7 @@ mod tests {
         let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
         let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
         for _ in 1..5 {
-            graph.nodes.push(BoardNode::new(config, 0));
+            graph.nodes.push(BoardNode::new(config, 0)).unwrap();
         }
         for (id, first, count) in [(0, 0, 1), (1, 1, 2), (2, 3, 1), (4, 4, 1)] {
             graph.nodes[id].start_edges(first);
@@ -209,7 +209,7 @@ mod tests {
             let mut reaches = [[false; 3]; 3];
             for (from, row) in reaches.iter_mut().enumerate() {
                 if from > 0 {
-                    graph.nodes.push(BoardNode::new(config, 0));
+                    graph.nodes.push(BoardNode::new(config, 0)).unwrap();
                 }
                 let first = graph.edges.len();
                 for (to, reachable) in row.iter_mut().enumerate() {
