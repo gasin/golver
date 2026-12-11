@@ -48,6 +48,14 @@ pub enum Value {
 }
 
 impl Value {
+    pub(super) fn fails_low(self, alpha: Self) -> bool {
+        self < alpha || (self == alpha && alpha != Self::Alive)
+    }
+
+    pub(super) fn fails_high(self, beta: Self) -> bool {
+        self > beta || (self == beta && beta != Self::Dead)
+    }
+
     pub fn status_name(self) -> &'static str {
         match self {
             Self::Alive => "Alive",

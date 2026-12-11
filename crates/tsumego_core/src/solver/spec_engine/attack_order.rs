@@ -62,6 +62,7 @@ mod tests {
                 goals: 1 << 3,
             },
             irreversible: false,
+            irreversible_if_fresh: false,
             priority: 3,
             large_atari: false,
         };

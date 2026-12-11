@@ -40,10 +40,18 @@ struct Preview {
     result: Option<&'static str>,
     ko: Option<[String; 4]>,
     initial: Option<Vec<(String, String)>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    initial_progress: Vec<(String, ValueSummary)>,
     trace: Option<Trace>,
     search_work: Option<SearchWork>,
     #[serde(skip_serializing_if = "Option::is_none")]
     legal_moves: Option<Vec<Option<String>>>,
+}
+
+#[derive(Serialize)]
+struct ValueSummary {
+    result: &'static str,
+    ko: Option<[String; 4]>,
 }
 
 #[derive(Serialize)]
@@ -52,6 +60,8 @@ struct SearchWork {
     rule_states: u64,
     attack_states: u64,
     board_states: u64,
+    generated_moves: u64,
+    board_layouts: u64,
     limit: u64,
 }
 
@@ -62,6 +72,8 @@ impl SearchWork {
             rule_states: report.rule_states,
             attack_states: report.attack_states,
             board_states: report.board_states,
+            generated_moves: report.generated_moves,
+            board_layouts: report.board_layouts,
             limit,
         }
     }
@@ -300,6 +312,7 @@ pub fn preview_continuation(input: &str, moves: &str, output: Option<String>) ->
     let output = match output.as_deref() {
         None => None,
         Some("value-line") => Some(OutputMode::ValueLine),
+        Some("value") => Some(OutputMode::Value),
         Some("initial-values") => Some(OutputMode::InitialValues),
         _ => return Err("実行モードが無効です".into()),
     };
@@ -392,6 +405,7 @@ fn initial_preview(problem: &Problem, targets: &[Point], points: Option<&[Point]
         result: None,
         ko: None,
         initial: None,
+        initial_progress: Vec::new(),
         trace: None,
         search_work: None,
         legal_moves: None,
@@ -428,5 +442,13 @@ impl Preview {
         } else {
             self.result = Some("Unknown");
         }
+        self.initial_progress = report.initial_progress.into_iter().map(|(point, value)| {
+            let ko = match value {
+                Value::Ko(values) => Some(values.map(|v| v.to_string())),
+                _ => None,
+            };
+            (point.map_or_else(|| "pass".to_owned(), Point::to_sgf),
+                ValueSummary { result: value.status_name(), ko })
+        }).collect();
     }
 }

@@ -15,12 +15,17 @@ pub(super) struct EntryCache {
     config_bounds: HashMap<(Config, Resources), Bound>,
     // Node IDs include the turn and ko ban and survive graph finalization.
     graph_bounds: HashMap<(u32, Resources), Bound>,
-    graph_winners: Vec<[Option<Side>; 4]>,
+    // Each of the four resource phases needs two bits for an exact winner.
+    graph_winners: Vec<u8>,
 }
 
 impl EntryCache {
     pub(super) fn winner(&self, node: u32, phase: usize) -> Option<Side> {
-        self.graph_winners.get(node as usize)?[phase]
+        match (self.graph_winners.get(node as usize)? >> (2 * phase)) & 0b11 {
+            1 => Some(Side::Attack),
+            2 => Some(Side::Defense),
+            _ => None,
+        }
     }
 
     pub(super) fn reuse(
@@ -43,13 +48,13 @@ impl EntryCache {
                 Bound::Exact(v) => return Some(restore(v)),
                 Bound::Upper(v) => {
                     let v = restore(v);
-                    if alpha.is_some_and(|a| v <= a) {
+                    if alpha.is_some_and(|a| v.fails_low(a)) {
                         return Some(v);
                     }
                 }
                 Bound::Lower(v) => {
                     let v = restore(v);
-                    if beta.is_some_and(|b| v >= b) {
+                    if beta.is_some_and(|b| v.fails_high(b)) {
                         return Some(v);
                     }
                 }
@@ -66,9 +71,9 @@ impl EntryCache {
         beta: Option<Value>,
     ) {
         let relative = p.history.rebase(value, p.resources, false);
-        let bound = if alpha.is_some_and(|a| value <= a) {
+        let bound = if alpha.is_some_and(|a| value.fails_low(a)) {
             Bound::Upper(relative)
-        } else if beta.is_some_and(|b| value >= b) {
+        } else if beta.is_some_and(|b| value.fails_high(b)) {
             Bound::Lower(relative)
         } else {
             Bound::Exact(relative)
@@ -88,9 +93,11 @@ impl EntryCache {
                     };
                     let index = node as usize;
                     if self.graph_winners.len() <= index {
-                        self.graph_winners.resize(index + 1, [None; 4]);
+                        self.graph_winners.resize(index + 1, 0);
                     }
-                    self.graph_winners[index][p.resources.index()] = Some(winner);
+                    let shift = 2 * p.resources.index();
+                    let slots = &mut self.graph_winners[index];
+                    *slots = (*slots & !(0b11 << shift)) | ((winner as u8 + 1) << shift);
                     self.graph_bounds.remove(&(node, p.resources));
                     return;
                 }
@@ -113,5 +120,34 @@ impl EntryCache {
             }
             (_, new) => new,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solver::spec_engine::Board;
+
+    #[test]
+    fn exact_winners_for_one_node_keep_the_resource_phases_separate() {
+        let config = Config {
+            board: Board([1, 2]),
+            turn: Side::Attack,
+            ban: None,
+            goals: 2,
+        };
+        let mut p = Position { node: Some(4), ..Position::root(config) };
+        let mut cache = EntryCache::default();
+        for (pass, ko, value) in [(false, false, Value::Alive), (true, false, Value::Dead),
+            (true, true, Value::Alive)]
+        {
+            p.resources = Resources { pass, ko };
+            cache.record(p, value, None, None);
+        }
+        assert_eq!(cache.winner(4, 0), Some(Side::Defense));
+        assert_eq!(cache.winner(4, 1), Some(Side::Attack));
+        assert_eq!(cache.winner(4, 2), None);
+        assert_eq!(cache.winner(4, 3), Some(Side::Defense));
+        assert_eq!(cache.winner(3, 0), None);
     }
 }

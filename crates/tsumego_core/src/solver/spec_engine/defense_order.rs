@@ -2,6 +2,14 @@
 use super::{points, Bits, Board, Child, Grid, Move, Side};
 
 pub(super) fn dame_regions(grid: &Grid, board: Board) -> Bits {
+    dame_regions_matching(grid, board, |_: Bits| true)
+}
+
+pub(super) fn target_dame_regions(grid: &Grid, board: Board, goals: Bits) -> Bits {
+    dame_regions_matching(grid, board, |chain| chain & goals != 0)
+}
+
+fn dame_regions_matching(grid: &Grid, board: Board, include_chain: impl Fn(Bits) -> bool) -> Bits {
     let empty = grid.on_board & !board.occupied();
     let wall = grid.external_stones(board, empty, Side::Attack);
     let wall_neighbors = grid.adjacent(wall);
@@ -21,7 +29,11 @@ pub(super) fn dame_regions(grid: &Grid, board: Board) -> Bits {
             continue;
         }
         let first = surrounding_defenders.trailing_zeros() as usize;
-        if surrounding_defenders & !grid.block(first, defenders) == 0 {
+        let chain = grid.block(first, defenders);
+        if surrounding_defenders & !chain == 0
+            && include_chain(chain)
+            && area & !grid.adjacent(chain) == 0
+        {
             dame |= area;
         }
     }

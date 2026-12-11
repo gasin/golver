@@ -80,6 +80,9 @@ enum Cmd {
         /// Prefer legal moves that were best on a similar board in this search.
         #[arg(long, conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
         similar_order: bool,
+        /// Disable similar-board hints in the CNN initial-move search.
+        #[arg(long, conflicts_with = "similar_order")]
+        no_similar_order: bool,
         /// Prefer points where an extra opposing move would reach a board terminal.
         #[arg(long, conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
         threat_order: bool,
@@ -262,6 +265,7 @@ fn main() {
             cnn_raw_order,
             eye_order,
             similar_order,
+            no_similar_order,
             threat_order,
             no_cnn,
             cnn_min_candidates,
@@ -305,8 +309,8 @@ fn main() {
                     std::process::exit(1);
                 }
                 let model_path = model.as_deref().or_else(|| {
-                    if bundled_cnn || no_cnn || finite_proof || shared_proof || collect_cnn.is_some()
-                        || collect_board_order.is_some() || collect_move_targets.is_some()
+                    if bundled_cnn || no_cnn || show_initial_values || finite_proof || shared_proof
+                        || collect_cnn.is_some() || collect_board_order.is_some() || collect_move_targets.is_some()
                         || collect_move_values.is_some()
                     {
                         return None;
@@ -332,7 +336,13 @@ fn main() {
                         std::process::exit(1);
                     });
                 let game = if eye_order { game.with_eye_order() } else { game };
-                let game = if similar_order { game.with_similar_order() } else { game };
+                let game = if similar_order {
+                    game.with_similar_order()
+                } else if cnn_raw_order || no_similar_order {
+                    game.without_similar_order()
+                } else {
+                    game
+                };
                 let game = if threat_order { game.with_threat_order() } else { game };
                 let start = Instant::now();
                 let work = move_budget.unwrap_or(10_000_000) as u64;
@@ -376,8 +386,9 @@ fn main() {
                         || "Unknown".to_owned(),
                         |solution| solution.value.to_string(),
                     );
-                    eprintln!("rule_states={} attack_states={} board_states={}",
-                        report.rule_states, report.attack_states, report.board_states);
+                    eprintln!("rule_states={} attack_states={} board_states={} generated_moves={} board_layouts={}",
+                        report.rule_states, report.attack_states, report.board_states,
+                        report.generated_moves, report.board_layouts);
                     if let Some(rss) = peak_rss_kib() {
                         eprintln!("value={value} solve_ns={solve_ns} peak_rss_kib={rss}");
                     } else {
@@ -405,7 +416,7 @@ fn main() {
                 return;
             }
             if model.is_some() || bundled_cnn || no_cnn || cnn_min_candidates.is_some()
-                || eye_order || similar_order || threat_order
+                || eye_order || similar_order || no_similar_order || threat_order
                 || move_budget.is_some() || collect_cnn.is_some() || collect_board_order.is_some()
                 || collect_move_targets.is_some() || collect_move_values.is_some() || stats
                 || finite_proof || shared_proof || on_demand || breadth_first

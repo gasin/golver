@@ -495,6 +495,7 @@ mod tests {
             node: None,
             config,
             irreversible: false,
+            irreversible_if_fresh: false,
             priority: 3,
             large_atari: false,
         });

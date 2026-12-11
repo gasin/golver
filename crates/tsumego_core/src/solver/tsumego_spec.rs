@@ -49,9 +49,15 @@ pub struct Solution {
 pub struct Report {
     /// None means the selected search did not determine the value.
     pub solution: Option<Solution>,
+    /// Exact first-move values recovered before the complete search reached a limit.
+    pub initial_progress: Vec<(Option<Point>, Value)>,
     pub rule_states: u64,
     pub attack_states: u64,
     pub board_states: u64,
+    /// Legal candidates emitted by the move generator, including passes.
+    pub generated_moves: u64,
+    /// Interned stone layouts and surviving targets, independent of turn and ko ban.
+    pub board_layouts: u64,
 }
 
 pub struct Continuation {
@@ -70,7 +76,7 @@ pub struct Game {
     width: u8,
     defender: Color,
     eye_order: bool,
-    similar_order: bool,
+    similar_order: Option<bool>,
     threat_order: bool,
 }
 
@@ -175,7 +181,7 @@ impl Game {
             width,
             defender,
             eye_order: false,
-            similar_order: false,
+            similar_order: None,
             threat_order: false,
         })
     }
@@ -193,7 +199,13 @@ impl Game {
 
     /// Use nearby evaluated positions as ordering hints for ordinary moves.
     pub fn with_similar_order(mut self) -> Self {
-        self.similar_order = true;
+        self.similar_order = Some(true);
+        self
+    }
+
+    /// Disable similar-board ordering, including the default in initial-value searches.
+    pub fn without_similar_order(mut self) -> Self {
+        self.similar_order = Some(false);
         self
     }
 
@@ -226,6 +238,9 @@ impl Game {
             search.configure_on_demand();
             search.configure_order(Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES, 0);
             search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), DEFAULT_CNN_MIN_CANDIDATES);
+            if self.similar_order.unwrap_or(output == Some(OutputMode::InitialValues)) {
+                search.enable_similar_order();
+            }
             let (position, legal, result) = search.continuation(self.root, &moves, output)?;
             Ok(Continuation {
                 board: self.restore(position.board),
@@ -363,9 +378,12 @@ impl Game {
         };
         Ok(Report {
             solution,
+            initial_progress: Vec::new(),
             rule_states: search.rule_states,
             attack_states: search.attack_states,
             board_states: search.board_states,
+            generated_moves: search.generated_moves.get(),
+            board_layouts: search.board_layouts,
         })
     }
 
@@ -446,7 +464,9 @@ impl Game {
                 usize::from(self.size),
             );
         }
-        if self.similar_order {
+        let default_similar_order = matches!(mode, SearchMode::OnDemand)
+            && output_mode == OutputMode::InitialValues && order_model.is_some();
+        if self.similar_order.unwrap_or(default_similar_order) {
             search.enable_similar_order();
         }
         search.threat_order = self.threat_order;
@@ -501,11 +521,19 @@ impl Game {
             Err("work limit reached") => None,
             Err(error) => return Err(error),
         };
+        let initial_progress = if solution.as_ref().is_none_or(|solution| !solution.initial_complete) {
+            search.initial_progress.iter().map(|&(m, v)| (self.movement(m), v)).collect()
+        } else {
+            Vec::new()
+        };
         Ok(Report {
             solution,
+            initial_progress,
             rule_states: search.rule_states,
             attack_states: search.attack_states,
             board_states: search.board_states,
+            generated_moves: search.generated_moves.get(),
+            board_layouts: search.board_layouts,
         })
     }
 }

@@ -23,7 +23,7 @@ async function initialize(requestedLimit) {
 function preview(data) {
   if (data.setup === undefined) return preview_sgf(data.sgf, undefined, false);
   if (data.moves !== undefined) {
-    return preview_continuation(data.setup, JSON.stringify(data.moves), data.calculate ? 'initial-values' : undefined);
+    return preview_continuation(data.setup, JSON.stringify(data.moves), data.calculate ? (data.solveMode ?? 'initial-values') : undefined);
   }
   return data.calculate ? preview_initial_values(data.setup) : preview_setup(data.setup, false);
 }

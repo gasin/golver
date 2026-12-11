@@ -25,6 +25,35 @@ mod tests {
     use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position};
 
     #[test]
+    fn a_winning_child_needs_no_sibling_layouts_without_trace_ties() {
+        let grid = Grid::new(3, 3, 0x1ff).unwrap();
+        let attack = Config {
+            board: Board([1 << 5, 1 << 8]),
+            goals: 1 << 8,
+            turn: Side::Attack,
+            ban: None,
+        };
+        let root = Config { turn: Side::Defense, ..attack };
+        for full_trace in [false, true] {
+            let mut search = Search::new(grid.clone(), 1000, true, true);
+            search.full_trace = full_trace;
+            let mut graph = BoardBuilder::new(&mut search, root, false).unwrap();
+            let id = graph.register_position(attack).unwrap() as usize;
+            graph.index.terminals[0] = Some(None);
+            let first = search.generate_children(attack, true).next().unwrap();
+            assert_ne!(first.movement, Move::Play(7));
+            graph.expand(&mut search, id).unwrap();
+
+            let edges = &graph.edges[graph.nodes[id].edges()];
+            assert_eq!(edges.last().unwrap().movement(), Move::Play(7));
+            assert_eq!(edges.len() == 1, !full_trace);
+            if !full_trace {
+                assert_eq!(graph.layout_count(), 2);
+            }
+        }
+    }
+
+    #[test]
     fn pass_reuses_the_layout_key_through_index_growth() {
         let config = Config {
             board: Board([1, 6]),
@@ -35,12 +64,12 @@ mod tests {
         let mut index = BoardIndex::default();
         let mut nodes = Vec::new();
         let root = index.node(config, &mut nodes).unwrap();
-        let board = nodes[root as usize].state.board_id;
+        let board = nodes[root as usize].board_id;
         let passed = Config { turn: Side::Defense, ban: None, ..config };
         let after_pass = index.node_on_board(board, passed, &mut nodes).unwrap();
         assert_ne!(after_pass, root);
         assert_eq!(index.layouts.len(), 1);
-        assert_eq!(nodes[after_pass as usize].state.config(&index.layouts), passed);
+        assert_eq!(nodes[after_pass as usize].config(&index.layouts), passed);
 
         for point in 3..80 {
             let other = Config { board: Board([1 << point, 6]), ..config };
@@ -49,7 +78,7 @@ mod tests {
         assert_eq!(index.node(config, &mut nodes).unwrap(), root);
         assert_eq!(index.node(passed, &mut nodes).unwrap(), after_pass);
         let other_goal = index.node(Config { goals: 4, ..config }, &mut nodes).unwrap();
-        assert_ne!(nodes[other_goal as usize].state.board_id, board);
+        assert_ne!(nodes[other_goal as usize].board_id, board);
     }
 
     #[test]
@@ -62,7 +91,7 @@ mod tests {
         };
         let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
         let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
-        graph.enable_phase_proofs();
+        graph.enable_phase_proofs(true);
         let defender = Config { turn: Side::Defense, ..config };
         graph.nodes.push(BoardNode::new(defender, 0));
         graph.nodes.push(BoardNode::new(config, 0));
@@ -91,6 +120,7 @@ mod tests {
             node: Some(1),
             config: defender,
             irreversible: false,
+            irreversible_if_fresh: false,
             priority: 3,
             large_atari: false,
         }];
@@ -108,6 +138,7 @@ mod tests {
             node: Some(0),
             config,
             irreversible: false,
+            irreversible_if_fresh: false,
             priority: 3,
             large_atari: false,
         }];
@@ -125,6 +156,30 @@ mod tests {
         );
         assert!(losses[0]);
     }
+
+    #[test]
+    fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
+        let grid = Grid::new(2, 2, 0).unwrap();
+        let config = Config {
+            board: Board([0, 1]),
+            turn: Side::Defense,
+            goals: 1,
+            ban: None,
+        };
+        let mut search = Search::new(grid, 100, true, true);
+        let mut graph = BoardBuilder::new(&mut search, config, false).unwrap();
+        graph.index.terminals[0] = Some(None);
+        graph.expand(&mut search, 0).unwrap();
+        graph.expand(&mut search, 1).unwrap();
+        assert_eq!(search.generated_moves.get(), 2);
+        assert_eq!(search.board_layouts, 1);
+        assert_eq!(search.board_states, 2);
+
+        search.pending_graph = Some(graph);
+        let root = Position { node: Some(0), ..Position::root(config) };
+        assert_eq!(search.children(root).unwrap().len(), 1);
+        assert_eq!(search.generated_moves.get(), 2);
+    }
 }
 
 impl BoardBuilder {
@@ -132,8 +187,9 @@ impl BoardBuilder {
         let mut index = BoardIndex::new(&search.grid, root);
         let mut nodes = Vec::new();
         index.node(root, &mut nodes)?;
+        search.board_layouts += index.layouts.len() as u64;
         let key = search.grid.terminal_key(root);
-        index.facts[0].terminal = if search.grid.terminal_area.is_some() {
+        index.terminals[0] = if search.grid.terminal_area.is_some() {
             search.end.get(&key).copied()
         } else {
             search.end.remove(&key)
@@ -152,9 +208,9 @@ impl BoardBuilder {
         })
     }
 
-    pub(super) fn enable_phase_proofs(&mut self) {
+    pub(super) fn enable_phase_proofs(&mut self, include_ko_disabled: bool) {
         self.root_proofs.get_or_insert_with(RootProofs::default);
-        self.no_ko_proofs = Some(RootProofs::default());
+        self.no_ko_proofs = include_ko_disabled.then(RootProofs::default);
     }
 
     pub(super) fn stop_phase_proofs(&mut self) {
@@ -174,8 +230,16 @@ impl BoardBuilder {
         None
     }
 
+    pub(super) fn layout_count(&self) -> usize {
+        self.index.layouts.len()
+    }
+
+    pub(super) fn register_position(&mut self, config: Config) -> Result<u32> {
+        self.index.node(config, &mut self.nodes)
+    }
+
     pub(super) fn config(&self, id: usize) -> Config {
-        self.nodes[id].state.config(&self.index.layouts)
+        self.nodes[id].config(&self.index.layouts)
     }
 
     pub(super) fn expanded_nonterminal(&self, id: usize) -> bool {
@@ -184,7 +248,7 @@ impl BoardBuilder {
     }
 
     pub(super) fn known_terminal(&self, id: usize) -> Option<Option<Side>> {
-        self.index.facts[self.nodes[id].state.board_id as usize].terminal
+        self.index.terminals[self.nodes[id].board_id as usize]
     }
 
     pub(super) fn inspect_child_terminal(
@@ -209,13 +273,13 @@ impl BoardBuilder {
 
     pub(super) fn terminal(&mut self, search: &mut Search<'_>, id: usize) -> Result<Option<Side>> {
         let node = &mut self.nodes[id];
-        let fact = &mut self.index.facts[node.state.board_id as usize];
-        let terminal = if let Some(winner) = fact.terminal {
+        let saved = &mut self.index.terminals[node.board_id as usize];
+        let terminal = if let Some(winner) = *saved {
             winner
         } else {
-            let config = node.state.config(&self.index.layouts);
+            let config = node.config(&self.index.layouts);
             let winner = search.board_end(config, search.grid.terminal_area.is_some())?;
-            fact.terminal = Some(winner);
+            *saved = Some(winner);
             winner
         };
         node.set_terminal(terminal);
@@ -236,18 +300,20 @@ impl BoardBuilder {
         search.board_states += 1;
         let terminal = self.terminal(search, id)?;
         let config = self.config(id);
-        let board_id = self.nodes[id].state.board_id;
+        let board_id = self.nodes[id].board_id;
+        let before_layouts = self.layout_count();
         self.nodes[id].start_edges(self.edges.len());
         if terminal.is_none() {
-            // A winning board terminal cuts the remaining moves if the move
-            // is legal in either ko phase. Keep trace ties and root choices.
+            // A free winning terminal suffices in either ko phase. Keep
+            // all first moves at the root and earlier ties for full traces.
             let cut_on_win = self.value_only || id != 0;
+            let discard_siblings = self.value_only || !search.full_trace;
             for child in search.generate_children(config, true) {
                 if cut_on_win
                     && child.terminal == Some(config.turn)
                     && !matches!(child.movement, Move::Play(q) if config.ban == Some(q as u8))
                 {
-                    if self.value_only {
+                    if discard_siblings {
                         self.moves.clear();
                     }
                     self.moves.push(child);
@@ -269,16 +335,18 @@ impl BoardBuilder {
                 if let Some(winner) = child.terminal {
                     let node = &mut self.nodes[child_id as usize];
                     node.set_terminal(Some(winner));
-                    let fact = &mut self.index.facts[node.state.board_id as usize];
-                    debug_assert!(fact.terminal.is_none_or(|value| value == Some(winner)));
-                    fact.terminal = Some(Some(winner));
+                    let saved = &mut self.index.terminals[node.board_id as usize];
+                    debug_assert!(saved.is_none_or(|value| value == Some(winner)));
+                    *saved = Some(Some(winner));
                 }
                 let mut edge = BoardEdge::new(child_id, point, child.irreversible);
                 edge.mark_large_atari_if(child.large_atari);
+                edge.mark_irreversible_if_fresh(child.irreversible_if_fresh);
                 self.edges.push(edge);
                 self.nodes[id].add_edge(paid);
             }
         }
+        search.board_layouts += (self.layout_count() - before_layouts) as u64;
         if let Some(proofs) = &mut self.root_proofs {
             proofs.expanded(id, &self.nodes, &self.edges, true)?;
         }

@@ -1,8 +1,5 @@
 //! Reuse promising moves from nearby boards as ordering hints.
-use std::{
-    cmp::Reverse,
-    hash::{DefaultHasher, Hash, Hasher},
-};
+use std::cmp::Reverse;
 
 use super::{points, Bits, Board, Child, Grid, Move, Position, Side};
 
@@ -32,15 +29,16 @@ impl Record {
     }
 
     fn slot(self, mask: Bits) -> usize {
-        let mut hash = DefaultHasher::new();
-        (
-            self.board.0.map(|stones| stones & mask),
-            self.goals,
-            self.ban,
-            self.phase,
-        )
-            .hash(&mut hash);
-        hash.finish() as usize & (SLOTS - 1)
+        let fold = |bits: Bits| (bits as u64) ^ ((bits >> 64) as u64).rotate_left(23);
+        let attack = fold(self.board.0[0] & mask).wrapping_mul(0x9e3779b97f4a7c15);
+        let defense = fold(self.board.0[1] & mask).wrapping_mul(0xbf58476d1ce4e5b9);
+        let goals = fold(self.goals).wrapping_mul(0x94d049bb133111eb);
+        let state = u64::from(self.ban.map_or(0, |point| point + 1)) | (u64::from(self.phase) << 8);
+        let mut hash = attack ^ defense ^ goals ^ state;
+        // This index is only an ordering hint. Lookup rechecks the whole context.
+        hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        hash = (hash ^ (hash >> 27)).wrapping_mul(0x94d049bb133111eb);
+        (hash ^ (hash >> 31)) as usize & (SLOTS - 1)
     }
 
     fn distance(self, other: Self) -> u32 {
@@ -145,6 +143,7 @@ mod tests {
             node: None,
             config: query.config,
             irreversible: false,
+            irreversible_if_fresh: false,
             priority: 3,
             large_atari: false,
         };

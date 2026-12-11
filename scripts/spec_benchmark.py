@@ -23,6 +23,7 @@ MANIFEST = ROOT / "fixtures/benchmarks/spec-v1.json"
 BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
 BUNDLED_PROOF_MODEL = ROOT / "crates/tsumego_core/src/solver/spec_engine/bundled-proof-cost.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
+COUNTS = ("generated_moves", "board_layouts")
 DETAIL_FLAGS = {
     "trace": "--show-trace",
     "value-line": "--show-value-line",
@@ -40,6 +41,25 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def speed_suite_cases(root, entries):
+    if not isinstance(entries, list) or len(entries) != 20:
+        raise ValueError("GoTools speed-v1 requires exactly 20 cases")
+    cases = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("invalid GoTools speed-v1 case")
+        case, path, expected = (entry.get(key) for key in ("case", "path", "sha256"))
+        if not all(isinstance(value, str) and value for value in (case, path, expected)):
+            raise ValueError("GoTools speed-v1 cases require an ID, path and SGF hash")
+        if case in cases:
+            raise ValueError("duplicate GoTools speed-v1 case")
+        data = private_path(root, path).read_bytes()
+        if digest(data) != expected:
+            raise ValueError("a GoTools speed-v1 SGF differs from its manifest")
+        cases[case] = data
+    return cases
+
+
 def manifest_cases(args):
     manifest = read_json(MANIFEST)
     if args.gotools is None:
@@ -54,14 +74,9 @@ def manifest_cases(args):
     if not destination.is_relative_to(root):
         raise ValueError("GoTools output must be inside the owner-only data directory")
     args.output = private_path(root, destination.relative_to(root))
-    prepared = private_path(root, "prepared")
-    input_metadata = read_json(private_path(prepared, "source.json"))
-    if input_metadata["min_target_stones"] != 5 or input_metadata["selection"] != "largest-enclosed-chain-v3":
-        raise ValueError("the GoTools suite requires gotools_prepare.py --min-target-stones 5")
     suite = "golver-private-gotools/spec-v1"
-    if args.gotools_suite is None:
-        rows = read_cases(prepared, None, 512)
-    else:
+    selected = None
+    if args.gotools_suite is not None:
         selection = args.gotools_suite.resolve()
         if not selection.is_relative_to(root):
             raise ValueError("GoTools suite must be inside the owner-only data directory")
@@ -72,8 +87,17 @@ def manifest_cases(args):
         if not isinstance(suite, str) or not re.fullmatch(r"golver-private-gotools/[a-z0-9-]+", suite):
             raise ValueError("invalid GoTools suite format or name")
         selected = selection.get("cases")
+        if suite == "golver-private-gotools/speed-v1":
+            return manifest, suite, speed_suite_cases(root, selected)
         if not isinstance(selected, dict) or not selected:
             raise ValueError("GoTools suite must list case IDs and SGF hashes")
+    prepared = private_path(root, "prepared")
+    input_metadata = read_json(private_path(prepared, "source.json"))
+    if input_metadata["min_target_stones"] != 5 or input_metadata["selection"] != "largest-enclosed-chain-v3":
+        raise ValueError("the GoTools suite requires gotools_prepare.py --min-target-stones 5")
+    if selected is None:
+        rows = read_cases(prepared, None, 512)
+    else:
         by_case = {r["case"]: r for r in read_cases(prepared, None)}
         rows = []
         for case, expected in selected.items():
@@ -106,6 +130,7 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
     if not VALUE.fullmatch(value):
         raise ValueError(f"unexpected solver value: {value}")
     row = {"value": value, **{key: int(work[key]) for key in WORK}}
+    row.update({key: int(work[key]) for key in COUNTS if key in work})
     if collect_rss and "peak_rss_kib" in result:
         row["peak_rss_kib"] = int(result["peak_rss_kib"])
     if mode in DETAIL_FLAGS:
@@ -249,9 +274,12 @@ def summarize(results):
         counts["complete_lines"] = sum("line" in row for row in rows)
         counts["complete_initial"] = sum("initial" in row for row in rows)
         work = {key: sum(row[key] for row in rows) for key in WORK}
+        supported = [row for row in rows if row["value"] != "Unsupported"]
+        counters = {key: sum(row[key] for row in supported) for key in COUNTS
+                    if supported and all(key in row for row in supported)}
         summary[mode] = {**{key: counts[key] for key in ("Alive", "Dead", "Ko", "Unknown", "Unsupported",
                                                         "complete_lines", "complete_initial")},
-                         **work, "evaluations": sum(work.values()),
+                         **work, "evaluations": sum(work.values()), **counters,
                          "sum_median_ms": round(sum(row["median_ms"] or 0 for row in rows), 3)}
     return summary
 
@@ -302,10 +330,15 @@ def compare(base, candidate, details):
     candidate_summary = summarize(candidate["results"])
     for mode in baseline_summary:
         print(mode)
-        for field, before in baseline_summary[mode].items():
-            after = candidate_summary[mode][field]
-            change = "" if before == 0 else f" ({after / before - 1:+.1%})"
-            print(f"  {field}: {before} -> {after}{change}")
+        base_metrics = baseline_summary[mode]
+        candidate_metrics = candidate_summary[mode]
+        for field in dict.fromkeys([*base_metrics, *candidate_metrics]):
+            before = base_metrics.get(field)
+            after = candidate_metrics.get(field)
+            change = f" ({after / before - 1:+.1%})" if before and after is not None else ""
+            old = "unavailable" if before is None else before
+            new = "unavailable" if after is None else after
+            print(f"  {field}: {old} -> {new}{change}")
         print_outcome_comparison([(row, right[key]) for key, row in left.items() if key[1] == mode])
     print(f"peak_rss_kib: {base['peak_rss_kib']} -> {candidate['peak_rss_kib']}")
     failures = 0
@@ -334,7 +367,9 @@ def compare(base, candidate, details):
                 before[field] != after[field] for field in ("line", "end", "deactivations")):
             print(f"{label}: representative trace changed")
         if details:
-            changes = (f"{key} {before[key]} -> {after[key]}" for key in (*WORK, "median_ms"))
+            fields = (*WORK, *(key for key in COUNTS if key in before or key in after), "median_ms")
+            changes = (f"{key} {before.get(key, 'unavailable')} -> {after.get(key, 'unavailable')}"
+                       for key in fields)
             print(f"{label}: {', '.join(changes)}")
     return int(bool(failures))
 
@@ -359,7 +394,7 @@ def main():
     ordering.add_argument("--no-cnn", action="store_true", help="measure without CNN move ordering")
     run.add_argument("--cnn-min-candidates", type=int, help="minimum candidates for CNN (default: 4)")
     run.add_argument("--gotools", type=Path, help="owner-only GoTools data directory")
-    run.add_argument("--gotools-suite", type=Path, help="fixed case IDs and SGF hashes under --gotools")
+    run.add_argument("--gotools-suite", type=Path, help="private manifest for a fixed GoTools suite, including speed-v1")
     diff = sub.add_parser("compare", help="compare two snapshots of the same input suite")
     diff.add_argument("baseline", type=Path)
     diff.add_argument("candidate", type=Path)

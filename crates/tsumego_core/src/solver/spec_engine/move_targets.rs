@@ -180,9 +180,9 @@ pub(super) fn minimum_winning_proof(
         }
         Inspection::Choose => {}
     }
-    let ranks = past.push(p, None);
+    let previous_prefix = past.push(p, None);
     let result = continue_proof(search, p, past, winner);
-    past.pop(p, ranks);
+    past.pop(p, previous_prefix);
     result
 }
 
@@ -223,7 +223,7 @@ fn child_proof(
     winner: Side,
 ) -> Result<Option<u64>> {
     let next = p.child(child);
-    if child.irreversible {
+    if child.resets_history(past) {
         minimum_winning_proof(search, next, &mut Epoch::default(), winner)
     } else {
         minimum_winning_proof(search, next, past, winner)

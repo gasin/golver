@@ -73,7 +73,7 @@ impl FinishSearch {
         moves: usize,
     ) -> Result<bool> {
         let p = parent.child(child);
-        if child.irreversible {
+        if child.resets_history(epoch) {
             self.entry(search, p, moves)
         } else {
             self.can_finish(search, p, epoch, moves)
@@ -140,7 +140,7 @@ impl FinishSearch {
         }
 
         let winner_to_move = p.config.turn == self.winner;
-        let previous_min_rank = epoch.push(p, proof);
+        let previous_prefix = epoch.push(p, proof);
         let result = (|| {
             let hint = search.hint(p);
             let mut children = search.children(p)?;
@@ -158,7 +158,7 @@ impl FinishSearch {
             }
             Ok(!winner_to_move)
         })();
-        epoch.pop(p, previous_min_rank);
+        epoch.pop(p, previous_prefix);
         result
     }
 }
@@ -210,7 +210,7 @@ mod tests {
         }
         graph.proofs = [vec![None; graph.nodes.len()], vec![None; graph.nodes.len()]];
         let root = Position {
-            config: graph.nodes[0].state.config(&graph.layouts),
+            config: graph.nodes[0].config(&graph.layouts),
             node: Some(0),
             resources: Resources {
                 pass: true,

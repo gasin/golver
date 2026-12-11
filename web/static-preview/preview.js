@@ -1,3 +1,4 @@
+import { calculateInitialValues as readInitialValues } from './initial-values.js';
 import { boardCoordinate, columnNames, connectedPoints, editorSetup, sgfPoint } from './setup.js';
 
 let defaults = [
@@ -229,7 +230,7 @@ function warmBoardWorker(memoryLimit) {
   }
 }
 
-function requestPreview(input, signal) {
+function requestPreview(input, signal, timeLimit = Infinity) {
   if (signal?.aborted) return Promise.reject(signal.reason);
   const id = ++requestId;
   const limit = Number(memoryLimit.value);
@@ -243,7 +244,7 @@ function requestPreview(input, signal) {
       return;
     }
 
-    const timeoutMs = input.calculate ? 120_000 : 30_000;
+    const timeoutMs = Math.min(timeLimit, input.calculate ? 120_000 : 30_000);
     const timeout = setTimeout(() => restart('処理が時間切れになりました。もう一度お試しください。'), timeoutMs);
 
     function finish(error, preview) {
@@ -263,7 +264,8 @@ function requestPreview(input, signal) {
       if (input.calculate || data.memoryLimit !== undefined) releaseWorker(activeWorker);
       if (data.memoryLimit !== undefined && input.calculate) {
         finish(null, {
-          ...current, move_points: [...points], result: current.result ?? 'Unknown', initial: null,
+          ...current, move_points: [...points], initial: null,
+          result: input.solveMode === 'value' ? 'Unknown' : (current.result ?? 'Unknown'),
           search_work: { memory_limited: true, memory_limit_mib: data.memoryLimit },
         });
         return;
@@ -379,7 +381,9 @@ function renderBoard() {
   const stonesByColor = { B: [], W: [] };
   const targets = new Set(current.targets);
   const playable = canPlay();
-  const legal = current.legal_moves && new Set(current.legal_moves);
+  const legal = current.legal_moves
+    ? new Set(current.legal_moves)
+    : current.initial && new Set(current.initial.map(([move]) => move));
   const evaluations = editing ? new Map() : moveEvaluations(current);
   for (const [i, stone] of current.board.entries()) {
     const x = i % current.size;
@@ -520,14 +524,20 @@ function addMark(point, style) {
   return mark;
 }
 
+function requestAnalysis(input, signal) {
+  return input.calculate
+    ? readInitialValues(input, (request, time) => requestPreview(request, signal, time), 120_000)
+    : requestPreview(input, signal);
+}
+
 function requestBoard(calculate = false, signal) {
-  return requestPreview({
+  return requestAnalysis({
     setup: JSON.stringify(editorSetup(current, points)), calculate,
   }, signal);
 }
 
 function requestBranch(base, moves, calculate = false, signal) {
-  return requestPreview({
+  return requestAnalysis({
     setup: JSON.stringify(editorSetup(base)), moves, calculate,
   }, signal);
 }

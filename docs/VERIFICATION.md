@@ -33,6 +33,8 @@ python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-spatial-cnn.js
 | `attack_states` | 盤面終端の判定で、攻めだけの仮想手順を検査した回数。 |
 | `board_states` | 共用グラフで展開した局面数。盤面・手番・コウ禁・残存対象の組を数える。 |
 | `evaluations` | 上記3項目の合計。 |
+| `generated_moves` | 着手生成器が実際に生成した合法候補の累計。パスや、探索の打ち切り前に作ってから捨てた候補、同じ局面での再生成を含む。保存済みの遷移を読むだけなら増えない。 |
+| `board_layouts` | 総盤面数。グラフに新規登録した石配置と残存対象の組を1盤面と数える。手番・コウ禁・履歴・資源状態の違いでは増えない。展開前に登録した盤面も含む。グラフを使わない経路では登録数は0。 |
 | `median_ms` | 1局面・1モードのソルバ呼出時間の中央値。SGF とモデルの読込、盤面の組み立て、結果の文字列化は計時外。 |
 | `peak_rss_kib` | Linux で、各題の計時に使ったソルバプロセスの最大常駐メモリ（`VmHWM`）。セット全体の最大値も保存する。 |
 
@@ -46,7 +48,7 @@ python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-spatial-cnn.js
 
 CI は公開セットを1回計時し、比較結果とコミット別の JSON を残す。 [基準値](benchmarks/README.md) · [CI の設定](../.github/workflows/checks.yml)
 
-探索の改善では、`board_states` の差から展開範囲を、展開数が近いときの `rule_states` の差から再評価や有限証明の負荷を確認する。カウンタが一致して時間に差がある場合は、照合・割り当てなど1回あたりの処理を計測する。
+探索の改善では、`board_states` の差から展開範囲を、展開数が近いときの `rule_states` の差から再評価や有限証明の負荷を確認する。候補生成は `generated_moves`、盤面テーブルの規模は `board_layouts` で確認する。集計では問題ごとの件数を足す。旧記録で未収録の指標は比較時に未計測として表示する。カウンタが一致して時間に差がある場合は、照合・割り当てなど1回あたりの処理を計測する。
 
 ### 現行仕様のCNN
 
@@ -150,10 +152,14 @@ python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
 
 従来の固定512局面を10万評価の基準と比べる場合は `--gotools-suite` を省略し、`--budget 100000` を使う。 [上限ごとの集計](benchmarks/history.md#gotools-固定512局面)
 
-速度の前後比較では、難問を含む固定20問を `$GOTOOLS_DATA_DIR/benchmarks/speed-v1` に置く。入力とCNNのハッシュを検査し、1億評価を上限に、値のみを同じ論理CPUで1問ずつ測る。各問題の変更前後を逆順でもう一度測り、2回の中央値と評価数を保存する。上限に達した問題の時間は、両版で確定した問題の時間と分けて集計する。
+探索改善では、難問を含む固定20題を全初手モードで測る。リリース版と同梱CNNを使い、1億評価を上限とする。計測は同じ論理CPUで行い、保存した基準と各初手の値を照合する。初回の基準は論理CPU 4で計測した。全初手の値が揃った題数を先に比較し、評価回数、時間、最大RSSを確認する。完了した問題と打ち切られた問題の時間・RSSは分けて見る。
 
 ```sh
-python3 "$GOTOOLS_DATA_DIR/benchmarks/speed-v1/bench.py" \
-  --baseline "$BASELINE_SOLVER" --candidate target/release/tsumego_cli \
-  --output "$GOTOOLS_DATA_DIR/benchmarks/speed-v1/gotools-candidate.json"
+taskset -c "${BENCH_CPU:-4}" python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
+  --gotools-suite "$GOTOOLS_DATA_DIR/benchmarks/speed-v1/gotools-speed-v1.json" \
+  --mode initial-values --budget 100000000 --runs 1 \
+  --output "$GOTOOLS_DATA_DIR/runs/gotools-speed20-candidate.json"
+python3 scripts/spec_benchmark.py compare \
+  "$GOTOOLS_DATA_DIR/runs/gotools-speed20-baseline-4cb09c0.json" \
+  "$GOTOOLS_DATA_DIR/runs/gotools-speed20-candidate.json"
 ```

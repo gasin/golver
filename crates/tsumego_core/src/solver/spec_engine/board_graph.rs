@@ -1,6 +1,6 @@
 //! Interned board layouts, graph edges, and finite board-terminal proofs.
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     hash::{BuildHasher, RandomState},
     num::NonZeroU32,
 };
@@ -67,33 +67,6 @@ impl BoardLayouts {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct BoardState {
-    pub(super) board_id: u32,
-    turn: Side,
-    ban: Option<u8>,
-}
-
-impl BoardState {
-    pub(super) fn new(board_id: u32, config: Config) -> Self {
-        Self {
-            board_id,
-            turn: config.turn,
-            ban: config.ban,
-        }
-    }
-
-    pub(super) fn config(self, layouts: &BoardLayouts) -> Config {
-        let layout = layouts.get(self.board_id as usize);
-        Config {
-            board: layout.board,
-            goals: layout.goals,
-            turn: self.turn,
-            ban: self.ban,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
 pub(super) struct BoardProof {
     pub(super) winner: Side,
     pub(super) distance: u32,
@@ -114,17 +87,45 @@ impl BoardProof {
 // plus a pass. The all-ones offset marks an unexpanded node.
 const _: () = assert!(MAX_WORK * (Bits::BITS as u64 + 1) < BoardNode::OFFSET_MASK);
 
+// Four-byte alignment keeps one layout ID and one metadata word in 12 bytes.
+#[repr(C, packed(4))]
 pub(super) struct BoardNode {
-    pub(super) state: BoardState,
-    // Edge offset, two legal-move counts (with/without paid ko), and terminal.
+    pub(super) board_id: u32,
     meta: u64,
 }
 
 impl BoardNode {
-    const OFFSET_MASK: u64 = (1 << 40) - 1;
-    const NO_KO_SHIFT: u32 = 40;
-    const WITH_KO_SHIFT: u32 = 48;
-    const TERMINAL_SHIFT: u32 = 56;
+    const COUNT_SHIFT: u32 = 40;
+    const PAID_SHIFT: u32 = 48;
+    const TERMINAL_SHIFT: u32 = 49;
+    const BAN_SHIFT: u32 = 51;
+    const TURN_SHIFT: u32 = 59;
+    const OFFSET_MASK: u64 = (1 << Self::COUNT_SHIFT) - 1;
+    const PAID_MASK: u64 = 1 << Self::PAID_SHIFT;
+    const TERMINAL_MASK: u64 = 0b11 << Self::TERMINAL_SHIFT;
+
+    pub(super) fn config(&self, layouts: &BoardLayouts) -> Config {
+        let layout = layouts.get(self.board_id as usize);
+        Config {
+            board: layout.board,
+            goals: layout.goals,
+            turn: self.turn(),
+            ban: self.ban(),
+        }
+    }
+
+    fn turn(&self) -> Side {
+        if self.meta >> Self::TURN_SHIFT == 0 {
+            Side::Attack
+        } else {
+            Side::Defense
+        }
+    }
+
+    fn ban(&self) -> Option<u8> {
+        let point = (self.meta >> Self::BAN_SHIFT) as u8;
+        (point != u8::MAX).then_some(point)
+    }
 
     pub(super) fn expanded(&self) -> bool {
         self.meta & Self::OFFSET_MASK != Self::OFFSET_MASK
@@ -141,23 +142,27 @@ impl BoardNode {
     }
 
     pub(super) fn legal_count(&self, ko: bool) -> u8 {
-        let shift = if ko { Self::WITH_KO_SHIFT } else { Self::NO_KO_SHIFT };
-        (self.meta >> shift) as u8
+        let count = (self.meta >> Self::COUNT_SHIFT) as u8;
+        // Only a play at the single ko-ban point can require a threat.
+        count - u8::from(!ko && self.meta & Self::PAID_MASK != 0)
     }
 
     pub(super) fn add_edge(&mut self, paid: bool) {
-        self.meta += (1 << Self::WITH_KO_SHIFT) | (u64::from(!paid) << Self::NO_KO_SHIFT);
+        debug_assert!(!paid || self.meta & Self::PAID_MASK == 0);
+        self.meta += 1 << Self::COUNT_SHIFT;
+        self.meta |= u64::from(paid) << Self::PAID_SHIFT;
     }
 
     #[cfg(test)]
     pub(super) fn set_counts(&mut self, [off, on]: [u8; 2]) {
         debug_assert_eq!(self.legal_count(true), 0);
-        self.meta |= (u64::from(off) << Self::NO_KO_SHIFT)
-            | (u64::from(on) << Self::WITH_KO_SHIFT);
+        assert!(off <= on && on - off <= 1);
+        self.meta |= (u64::from(on) << Self::COUNT_SHIFT)
+            | (u64::from(on != off) << Self::PAID_SHIFT);
     }
 
     pub(super) fn terminal(&self) -> Option<Side> {
-        match self.meta >> Self::TERMINAL_SHIFT {
+        match (self.meta & Self::TERMINAL_MASK) >> Self::TERMINAL_SHIFT {
             1 => Some(Side::Attack),
             2 => Some(Side::Defense),
             _ => None,
@@ -166,8 +171,7 @@ impl BoardNode {
 
     pub(super) fn set_terminal(&mut self, side: Option<Side>) {
         let terminal = side.map_or(0, |side| side as u64 + 1);
-        self.meta =
-            (self.meta & ((1 << Self::TERMINAL_SHIFT) - 1)) | (terminal << Self::TERMINAL_SHIFT);
+        self.meta = (self.meta & !Self::TERMINAL_MASK) | (terminal << Self::TERMINAL_SHIFT);
     }
 
     pub(super) fn edges(&self) -> std::ops::Range<usize> {
@@ -180,16 +184,12 @@ impl BoardNode {
 
     pub(super) fn new(config: Config, board_id: u32) -> Self {
         Self {
-            state: BoardState::new(board_id, config),
-            meta: Self::OFFSET_MASK,
+            board_id,
+            meta: Self::OFFSET_MASK
+                | (u64::from(config.ban.unwrap_or(u8::MAX)) << Self::BAN_SHIFT)
+                | ((config.turn as u64) << Self::TURN_SHIFT),
         }
     }
-}
-
-#[derive(Default)]
-pub(super) struct BoardFacts {
-    ordinary: [Option<NonZeroU32>; 2],
-    pub(super) terminal: Option<Option<Side>>,
 }
 
 /// Intern stone layouts and surviving targets once. A layout may be reached
@@ -201,8 +201,11 @@ pub(super) struct BoardIndex {
     board_hash: RandomState,
     pub(super) layouts: BoardLayouts,
     packed_seed: u64,
-    pub(super) facts: Vec<BoardFacts>,
-    banned: HashMap<(u32, Side, u8), Option<NonZeroU32>>,
+    // Keep terminal bytes separate to avoid padding each pair of node IDs.
+    ordinary: Vec<[Option<NonZeroU32>; 2]>,
+    pub(super) terminals: Vec<Option<Option<Side>>>,
+    // Ko-banned positions also own their keys in the node array.
+    banned: HashTable<u32>,
 }
 
 impl BoardIndex {
@@ -241,7 +244,8 @@ impl BoardIndex {
             }
         }?;
         if board as usize == before {
-            self.facts.push(BoardFacts::default());
+            self.ordinary.push([None; 2]);
+            self.terminals.push(None);
         }
         self.node_on_board(board, config, nodes)
     }
@@ -270,10 +274,28 @@ impl BoardIndex {
         config: Config,
         nodes: &mut Vec<BoardNode>,
     ) -> Result<u32> {
-        let slot = match config.ban {
-            Some(ban) => self.banned.entry((board, config.turn, ban)).or_default(),
-            None => &mut self.facts[board as usize].ordinary[config.turn as usize],
-        };
+        if let Some(ban) = config.ban {
+            let key = (board, config.turn, ban);
+            let node_key = |id: &u32| {
+                let node = &nodes[*id as usize];
+                (node.board_id, node.turn(), node.ban().expect("indexed ko ban"))
+            };
+            let hash = &self.board_hash;
+            return match self.banned.entry(hash.hash_one(key), |id| node_key(id) == key,
+                |id| hash.hash_one(node_key(id)))
+            {
+                Entry::Occupied(entry) => Ok(*entry.get()),
+                Entry::Vacant(entry) => {
+                    let id = u32::try_from(nodes.len() + 1)
+                        .map_err(|_| "too many board configurations")? - 1;
+                    entry.insert(id);
+                    nodes.push(BoardNode::new(config, board));
+                    Ok(id)
+                }
+            };
+        }
+
+        let slot = &mut self.ordinary[board as usize][config.turn as usize];
         if let Some(id) = slot {
             return Ok(id.get() - 1);
         }
@@ -305,7 +327,7 @@ impl Parents {
             for edge in &edges[node.edges()] {
                 let offset = &mut offsets[edge.child() as usize];
                 *offset -= 1;
-                let paid = edge.requires_ko(node.state.ban);
+                let paid = edge.requires_ko(node.ban());
                 // A completed graph has at most MAX_WORK nodes. The low bit
                 // records whether the parent move required a ko resource.
                 links[*offset] = (id as u32) << 1 | u32::from(paid);
@@ -461,7 +483,7 @@ impl RootProofs {
         } else {
             self.facts[id].remaining = node.legal_count(ko);
             for edge in &edges[node.edges()] {
-                if !ko && edge.requires_ko(node.state.ban) {
+                if !ko && edge.requires_ko(node.ban()) {
                     continue;
                 }
                 let child = edge.child() as usize;
@@ -469,7 +491,7 @@ impl RootProofs {
                     self.prove_terminal(edge.child(), winner);
                 }
                 if let Some(proof) = self.proof(child) {
-                    self.observe(id as u32, node.state.turn, proof);
+                    self.observe(id as u32, node.turn(), proof);
                     if self.facts[id].winner.is_some() {
                         break;
                     }
@@ -530,11 +552,11 @@ impl RootProofs {
                 let second = fact.second_parent_or_link.take();
                 let overflow = std::mem::take(&mut fact.has_overflow);
                 let parent = first.get() - 1;
-                self.observe(parent, nodes[parent as usize].state.turn, proof);
+                self.observe(parent, nodes[parent as usize].turn(), proof);
                 if !overflow {
                     if let Some(second) = second {
                         let parent = second.get() - 1;
-                        self.observe(parent, nodes[parent as usize].state.turn, proof);
+                        self.observe(parent, nodes[parent as usize].turn(), proof);
                     }
                     continue;
                 }
@@ -548,7 +570,7 @@ impl RootProofs {
                 // Visit parents in their original insertion order to keep
                 // the propagation order and the proof ranks the same.
                 while let Some(parent) = self.reverse_parents.pop() {
-                    self.observe(parent, nodes[parent as usize].state.turn, proof);
+                    self.observe(parent, nodes[parent as usize].turn(), proof);
                 }
             }
         }
@@ -587,7 +609,7 @@ pub(super) fn board_proofs(
             // The winning player needs one response. For the other player,
             // every response must attain the same outcome. FIFO visits proofs
             // in nondecreasing distance, so each required successor is closer.
-            if proof.winner == nodes[parent].state.turn || remaining[parent] == 0 {
+            if proof.winner == nodes[parent].turn() || remaining[parent] == 0 {
                 result[parent] = Some(BoardProof {
                     distance: proof.distance + 1,
                     ..proof
@@ -611,6 +633,7 @@ impl BoardEdge {
     const PASS: u16 = Bits::BITS as u16;
     const IRREVERSIBLE: u16 = 1 << 8;
     const LARGE_ATARI: u16 = 1 << 9;
+    const IRREVERSIBLE_IF_FRESH: u16 = 1 << 10;
 
     pub(super) fn new(child: u32, point: Option<u8>, irreversible: bool) -> Self {
         debug_assert!(point.is_none_or(|point| u16::from(point) < Self::PASS));
@@ -644,6 +667,14 @@ impl BoardEdge {
         self.move_and_flags |= u16::from(irreversible) * Self::IRREVERSIBLE;
     }
 
+    pub(super) fn irreversible_if_fresh(&self) -> bool {
+        self.move_and_flags & Self::IRREVERSIBLE_IF_FRESH != 0
+    }
+
+    pub(super) fn mark_irreversible_if_fresh(&mut self, enabled: bool) {
+        self.move_and_flags |= u16::from(enabled) * Self::IRREVERSIBLE_IF_FRESH;
+    }
+
     pub(super) fn large_atari(&self) -> bool {
         self.move_and_flags & Self::LARGE_ATARI != 0
     }
@@ -671,6 +702,34 @@ impl BoardGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_node_keeps_configuration_and_edge_metadata_independent() {
+        let config = Config {
+            board: Board([1, 2]),
+            turn: Side::Defense,
+            ban: Some(127),
+            goals: 2,
+        };
+        let mut layouts = BoardLayouts::default();
+        layouts.push(config.layout());
+        let mut node = BoardNode::new(config, 0);
+        assert_eq!(std::mem::size_of::<BoardNode>(), 12);
+        assert!(!node.expanded());
+        let offset = 1 << (usize::BITS.min(BoardNode::COUNT_SHIFT) - 1);
+        node.set_terminal(Some(Side::Attack));
+        node.start_edges(offset);
+        for _ in 0..128 {
+            node.add_edge(false);
+        }
+        node.add_edge(true);
+        assert_eq!(node.edges(), offset..offset + 129);
+        assert_eq!(node.legal_count(false), 128);
+        assert_eq!(node.terminal(), Some(Side::Attack));
+        node.set_terminal(None);
+        assert_eq!(node.terminal(), None);
+        assert_eq!(node.config(&layouts), config);
+    }
 
     #[test]
     fn packed_graph_keeps_large_offsets_and_distinguishes_pass_from_play() {
@@ -723,7 +782,7 @@ mod tests {
         let mut nodes: Vec<_> = (0..4).map(|_| BoardNode::new(config, 0)).collect();
         nodes[0].start_edges(0);
         nodes[0].set_counts([1; 2]);
-        nodes[1].state.turn = Side::Defense;
+        nodes[1] = BoardNode::new(Config { turn: Side::Defense, ..config }, 0);
         nodes[1].start_edges(1);
         nodes[1].set_counts([2; 2]);
         nodes[2].start_edges(3);
@@ -757,13 +816,14 @@ mod tests {
             ban: None,
             goals: 2,
         };
-        let mut nodes: Vec<_> = (0..5).map(|_| BoardNode::new(config, 0)).collect();
+        let defender = Config { turn: Side::Defense, ..config };
+        let mut nodes: Vec<_> = [defender, defender, defender, config, config]
+            .map(|position| BoardNode::new(position, 0)).into();
         let edges: Vec<_> = [3, 4, 3, 4, 3, 4]
             .map(|child| BoardEdge::new(child, None, false))
             .into();
         let mut proofs = RootProofs::default();
         for (parent, node) in nodes.iter_mut().take(3).enumerate() {
-            node.state.turn = Side::Defense;
             node.start_edges(2 * parent);
             node.set_counts([2; 2]);
         }
