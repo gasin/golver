@@ -101,7 +101,6 @@ impl ResidualWeights {
 
 pub(super) struct SpatialBoard {
     width: usize,
-    len: usize,
     patches: Vec<[u8; PATCH]>,
     // Four scan orders for the separable convolutions, one per quadrant.
     scan: [Vec<usize>; DIRECTIONS],
@@ -132,7 +131,6 @@ impl SpatialBoard {
         });
         Self {
             width,
-            len,
             patches,
             scan,
         }
@@ -141,6 +139,7 @@ impl SpatialBoard {
     pub(super) fn evaluate(
         &self,
         channels: [Bits; CHANNELS],
+        playable: Bits,
         weights: &SpatialWeights,
         local: &[[Hidden; 1 << CHANNELS]],
         bias: Hidden,
@@ -171,7 +170,13 @@ impl SpatialBoard {
                 }
             }
         }
-        for (features, patch) in fields.iter_mut().zip(&self.patches) {
+        // All cells contribute to the four directional scans. Only empty
+        // playable points consume final scores. Residual layers still need
+        // the activations at every neighbor.
+        let needed = if residual.is_some() { Bits::MAX >> (128 - self.patches.len()) } else { playable };
+        for q in points(needed) {
+            let features = &mut fields[q];
+            let patch = &self.patches[q];
             for (&neighbor, products) in patch.iter().zip(local) {
                 let product = &products[usize::from(board[usize::from(neighbor)])];
                 for (sum, value) in features.iter_mut().zip(product) {
@@ -186,8 +191,8 @@ impl SpatialBoard {
             residual.apply(&mut fields, &self.patches);
         }
         let mut scores = [0.0; CELLS];
-        for (score, features) in scores[..self.len].iter_mut().zip(&fields) {
-            *score = features
+        for q in points(playable) {
+            scores[q] = fields[q]
                 .iter()
                 .zip(head)
                 .map(|(value, weight)| value * weight)
@@ -214,6 +219,7 @@ mod tests {
         let local = [[[0.0; HIDDEN]; 1 << CHANNELS]; PATCH];
         let first = board.evaluate(
             [1, 0, 0, 0, 0, (1 << 20) - 1],
+            (1 << 20) - 1,
             &weights,
             &local,
             [0.0; HIDDEN],
@@ -222,6 +228,7 @@ mod tests {
         );
         let second = board.evaluate(
             [1 << 1, 0, 0, 0, 0, (1 << 20) - 1],
+            (1 << 20) - 1,
             &weights,
             &local,
             [0.0; HIDDEN],
@@ -242,6 +249,27 @@ mod tests {
     }
 
     #[test]
+    fn restricting_output_points_keeps_the_whole_board_as_input() {
+        let grid = Grid::new(4, 3, 0xfff).unwrap();
+        let mut patches = [[0; PATCH]; 12];
+        for (point, patch) in patches.iter_mut().enumerate() {
+            patch[12] = 1 << point;
+        }
+        let board = SpatialBoard::new(&grid, &patches);
+        let weights = SpatialWeights::new(&[0.2; DIRECTIONS * CHANNELS * HIDDEN]);
+        let local = [[[0.1; HIDDEN]; 1 << CHANNELS]; PATCH];
+        let evaluate = |mask| board.evaluate(
+            [1, 2, 0xfff, 2, 0, 0xfff], mask, &weights, &local,
+            [0.0; HIDDEN], [1.0; HIDDEN], None,
+        );
+        let full = evaluate(0xfff);
+        let selected = evaluate(0x804);
+        for q in 0..12 {
+            assert_eq!(selected[q], if q == 2 || q == 11 { full[q] } else { 0.0 });
+        }
+    }
+
+    #[test]
     fn residual_uses_neighbor_features_and_zero_pads_both_layers() {
         let grid = Grid::new(2, 1, 3).unwrap();
         let mut patches = [[0; PATCH]; 2];
@@ -258,11 +286,11 @@ mod tests {
         let mut head = [0.0; HIDDEN];
         head[0] = 1.0;
         let channels = [0; CHANNELS];
-        let base = board.evaluate(channels, &spatial, &local, bias, head, None);
+        let base = board.evaluate(channels, 3, &spatial, &local, bias, head, None);
         let mut weights = [0.0; ResidualWeights::COUNT];
         let zero = ResidualWeights::new(&weights);
         assert_eq!(
-            board.evaluate(channels, &spatial, &local, bias, head, Some(&zero)),
+            board.evaluate(channels, 3, &spatial, &local, bias, head, Some(&zero)),
             base
         );
         // At x=1 the first layer reads x=0, and at x=0 the second reads x=1.
@@ -270,7 +298,7 @@ mod tests {
         weights[9 * HIDDEN * BOTTLENECK] = 3.0;
         weights[Convolution::<HIDDEN, BOTTLENECK>::COUNT + 5 * BOTTLENECK * HIDDEN] = 1.0;
         let block = ResidualWeights::new(&weights);
-        let scores = board.evaluate(channels, &spatial, &local, bias, head, Some(&block));
+        let scores = board.evaluate(channels, 3, &spatial, &local, bias, head, Some(&block));
         assert_eq!(&scores[..3], &[6.0, 1.0, 0.0]);
     }
 }

@@ -279,7 +279,12 @@ impl BoardBuilder {
             winner
         } else {
             let config = node.config(&self.index.layouts);
-            let winner = search.board_end(config, search.grid.terminal_area.is_some())?;
+            let local = search.grid.terminal_area.is_some();
+            let winner = if node.checked_death() {
+                search.board_life(config, local)?
+            } else {
+                search.board_end(config, local)?
+            };
             *saved = Some(winner);
             winner
         };
@@ -304,12 +309,23 @@ impl BoardBuilder {
         let config = self.config(id);
         let board_id = self.nodes[id].board_id;
         let before_layouts = self.layout_count();
+        // Check enclosure before interning siblings. Only an unpaid win
+        // can replace all edges, since this list also serves ko-off searches.
+        // The root and full traces retain all their original choices.
+        let check_death = id != 0 && !search.full_trace && config.turn == Side::Attack;
         if terminal.is_none() {
             // A free winning terminal suffices in either ko phase. Keep
             // all first moves at the root and earlier ties for full traces.
             let cut_on_win = self.value_only || id != 0;
             let discard_siblings = self.value_only || !search.full_trace;
-            for child in search.generate_children(config, true) {
+            for mut child in search.generate_children(config, true) {
+                if check_death
+                    && child.terminal.is_none()
+                    && child.movement != Move::Pass
+                    && search.grid.enclosed_target_is_dead(child.config.board, child.config.goals)
+                {
+                    child.terminal = Some(Side::Attack);
+                }
                 if cut_on_win
                     && child.terminal == Some(config.turn)
                     && !matches!(child.movement, Move::Play(q) if config.ban == Some(q as u8))
@@ -339,6 +355,9 @@ impl BoardBuilder {
             } else {
                 self.index.node(child.config, &mut self.nodes)?
             };
+            if check_death && point.is_some() && child.terminal.is_none() {
+                self.nodes[child_id as usize].mark_death_checked();
+            }
             if let Some(winner) = child.terminal {
                 let node = &mut self.nodes[child_id as usize];
                 node.set_terminal(Some(winner));

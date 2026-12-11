@@ -547,6 +547,42 @@ mod tests {
     }
 
     #[test]
+    fn a_free_enclosing_move_can_replace_only_internal_siblings() {
+        use crate::solver::spec_engine::Move;
+
+        // A three-point eye with one outside liberty. Occupying its
+        // center kills by enclosure, without capturing the target yet.
+        let (grid, defense) = target_with_eye(10, 0b111 << 33, 0);
+        for (root, trace, ban) in [
+            (false, false, None),
+            (true, false, None),
+            (false, true, None),
+            (false, false, Some(34)),
+        ] {
+            let attack = Config { turn: Side::Attack, ban, ..defense };
+            let mut search = Search::new(grid.clone(), 10_000, true, true);
+            search.full_trace = trace;
+            let mut graph = BoardBuilder::new(
+                &mut search, if root { attack } else { defense }, false,
+            ).unwrap();
+            let id = graph.register_position(attack).unwrap() as usize;
+            let before = graph.layout_count();
+            graph.expand(&mut search, id).unwrap();
+            let edges = &graph.edges[graph.nodes[id].edges()];
+            assert!(edges.iter().any(|edge| edge.movement() == Move::Play(34)));
+            if !root && !trace && ban.is_none() {
+                assert_eq!(edges.len(), 1);
+                assert_eq!(graph.layout_count(), before + 1);
+                let child = edges[0].child() as usize;
+                assert_eq!(graph.config(child).goals, attack.goals);
+                assert_eq!(graph.known_terminal(child), Some(Some(Side::Attack)));
+            } else {
+                assert!(edges.iter().any(|edge| edge.movement() == Move::Pass));
+            }
+        }
+    }
+
+    #[test]
     fn a_four_point_t_with_an_attacking_center_and_two_empty_arms_is_dead() {
         let center = 1 << 34;
         let eye = (1 << 33) | center | (1 << 35) | (1 << 44);

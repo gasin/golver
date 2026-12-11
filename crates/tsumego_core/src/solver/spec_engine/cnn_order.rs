@@ -278,6 +278,7 @@ impl<'a> MoveOrder<'a> {
         let compute = || {
             board.evaluate(
                 channels,
+                region & !(attack | defense),
                 model.spatial.as_ref().unwrap(),
                 &model.products,
                 model.phase_bias[phase],

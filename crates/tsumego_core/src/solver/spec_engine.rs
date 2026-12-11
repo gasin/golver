@@ -284,6 +284,22 @@ impl Grid {
     }
 
     fn connected(&self, mut block: Bits, side: Bits) -> Bits {
+        // Most cropped problems fit in one word. Avoid multiword shifts
+        // in each flood-fill step, particularly on wasm32.
+        if self.on_board <= u64::MAX as Bits {
+            let mut reached = block as u64;
+            let mut border = reached;
+            let allowed = (side & self.on_board) as u64;
+            while border != 0 {
+                let neighbors = ((border & self.has_west as u64) >> 1)
+                    | ((border & self.has_east as u64) << 1)
+                    | (border >> self.width)
+                    | (border << self.width);
+                border = neighbors & allowed & !reached;
+                reached |= border;
+            }
+            return Bits::from(reached);
+        }
         let mut border = block;
         while border != 0 {
             border = self.adjacent(border) & side & !block;
@@ -912,6 +928,10 @@ impl<'a> Search<'a> {
         if c.goals == 0 || self.grid.enclosed_target_is_dead(c.board, c.goals) {
             return Ok(Some(Side::Attack));
         }
+        self.board_life(c, cache_life)
+    }
+
+    fn board_life(&mut self, c: Config, cache_life: bool) -> Result<Option<Side>> {
         let key = self.grid.terminal_key(c);
         if cache_life {
             if let Some(&value) = self.end.get(&key) {
@@ -3046,6 +3066,26 @@ mod tests {
         assert_eq!(captured.stones(Side::Defense) & 1, 0);
         let connected = grid.place(played, Side::Defense, 5).unwrap();
         assert!(!search.capturable(connected, 0).unwrap());
+    }
+
+    #[test]
+    fn flood_fill_matches_the_neighbor_table_across_word_boundaries() {
+        for (width, height) in [(1, 7), (5, 6), (8, 8), (13, 5), (8, 16)] {
+            let grid = Grid::new(width, height, 0).unwrap();
+            for seed in 0..width * height {
+                for side in [grid.on_board, grid.on_board & 0xffb7_efe7_577f_dd77] {
+                    let mut reached = 1 << seed;
+                    loop {
+                        let next = points(reached).fold(reached, |mask, q| mask | grid.edges[q] & side);
+                        if next == reached {
+                            break;
+                        }
+                        reached = next;
+                    }
+                    assert_eq!(grid.connected(1 << seed, side), reached);
+                }
+            }
+        }
     }
 
     #[test]

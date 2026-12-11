@@ -101,6 +101,7 @@ impl BoardNode {
     const TERMINAL_SHIFT: u32 = 49;
     const BAN_SHIFT: u32 = 51;
     const TURN_SHIFT: u32 = 59;
+    const DEATH_CHECKED: u64 = 1 << 60;
     const OFFSET_MASK: u64 = (1 << Self::COUNT_SHIFT) - 1;
     const PAID_MASK: u64 = 1 << Self::PAID_SHIFT;
     const TERMINAL_MASK: u64 = 0b11 << Self::TERMINAL_SHIFT;
@@ -116,11 +117,19 @@ impl BoardNode {
     }
 
     fn turn(&self) -> Side {
-        if self.meta >> Self::TURN_SHIFT == 0 {
+        if (self.meta >> Self::TURN_SHIFT) & 1 == 0 {
             Side::Attack
         } else {
             Side::Defense
         }
+    }
+
+    pub(super) fn checked_death(&self) -> bool {
+        self.meta & Self::DEATH_CHECKED != 0
+    }
+
+    pub(super) fn mark_death_checked(&mut self) {
+        self.meta |= Self::DEATH_CHECKED;
     }
 
     fn ban(&self) -> Option<u8> {
