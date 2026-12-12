@@ -2178,7 +2178,10 @@ impl<'a> Search<'a> {
         // either extreme then determines the exact value.
         let alive = (Some(Value::Alive), None);
         let dead = (None, Some(Value::Dead));
-        let windows = if turn == Side::Defense { [alive, dead] } else { [dead, alive] };
+        // At a child of the displayed position, first test the win for
+        // the side that just played. A single refutation can close this
+        // window and guide the next search through the shared graph.
+        let windows = if turn == Side::Defense { [dead, alive] } else { [alive, dead] };
         for (alpha, beta) in windows {
             let value = evaluate(alpha, beta)?;
             if matches!(value, Value::Alive | Value::Dead) {
