@@ -301,9 +301,11 @@ pub(super) struct BoardIndex {
     board_hash: RandomState,
     pub(super) layouts: BoardLayouts,
     packed_seed: u64,
+    // Both tables grow with the number of distinct boards. Grow in blocks
+    // to avoid temporarily retaining two large buffers on Wasm reallocation.
     // Keep terminal bytes separate to avoid padding each pair of node IDs.
-    ordinary: Vec<[Option<NonZeroU32>; 2]>,
-    pub(super) terminals: Vec<Option<Option<Side>>>,
+    ordinary: BlockArray<[Option<NonZeroU32>; 2]>,
+    pub(super) terminals: BlockArray<Option<Option<Side>>>,
     // Ko-banned positions also own their keys in the node array.
     banned: HashTable<u32>,
 }
@@ -344,8 +346,8 @@ impl BoardIndex {
             }
         }?;
         if board as usize == before {
-            self.ordinary.push([None; 2]);
-            self.terminals.push(None);
+            self.ordinary.push([None; 2])?;
+            self.terminals.push(None)?;
         }
         self.node_on_board(board, config, nodes)
     }
@@ -820,6 +822,35 @@ mod tests {
         assert_eq!(array[boundary], boundary + 1);
         assert_eq!(array[boundary + 2], boundary + 3);
         assert_eq!(array.get(boundary + 3), None);
+    }
+
+    #[test]
+    fn board_ids_and_terminals_survive_growth_across_blocks() {
+        let mut index = BoardIndex::default();
+        let mut nodes = BoardNodes::default();
+        let config = |bits: usize, turn| Config {
+            board: Board([bits as Bits, 1 << 16]),
+            goals: 1 << 16,
+            turn,
+            ban: None,
+        };
+        let count = BlockArray::<BoardNode>::BLOCK_LEN + 2;
+        for i in 0..count {
+            let id = index.node(config(i, Side::Attack), &mut nodes).unwrap();
+            assert_eq!(id as usize, i);
+            assert_eq!(index.terminals[i], None);
+            index.terminals[i] = Some((i % 2 == 0).then_some(Side::Attack));
+        }
+        for i in (0..count).rev() {
+            let first = index.node(config(i, Side::Attack), &mut nodes).unwrap();
+            let other = index.node(config(i, Side::Defense), &mut nodes).unwrap();
+            assert_eq!(first as usize, i);
+            assert_ne!(other, first);
+            assert_eq!(nodes[other as usize].board_id, first);
+            assert_eq!(index.terminals[i], Some((i % 2 == 0).then_some(Side::Attack)));
+        }
+        assert_eq!(index.layouts.len(), count);
+        assert_eq!(nodes.len(), 2 * count);
     }
 
     #[test]
