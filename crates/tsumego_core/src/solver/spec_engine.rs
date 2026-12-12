@@ -2053,22 +2053,37 @@ impl<'a> Search<'a> {
         // If the side to move has the worst possible result, every legal move
         // has that same result.
         let forced = value.filter(|&value| value == board_result(p.config.turn.other()));
-        self.children(p)?.into_iter().map(|successor| {
+        let moves = self.children(p)?;
+        // In all-moves mode, try interior points before edge points. Earlier
+        // searches populate the graph and proofs shared by the other moves.
+        // Stream values as found, but keep the original order in the result.
+        let mut order: Vec<_> = (0..moves.len()).collect();
+        if value.is_none() {
+            order.sort_by_key(|&i| match moves[i].movement {
+                Move::Play(q) => std::cmp::Reverse(self.grid.edges[q].count_ones()),
+                Move::Pass => std::cmp::Reverse(0),
+            });
+        }
+        let mut results = Vec::with_capacity(order.len());
+        for i in order {
+            let successor = &moves[i];
             let value = if let Some(value) = forced {
                 value
             } else if value.is_none() {
                 Self::value_with_endpoint_checks(p.config.turn.other(), |alpha, beta| {
-                    self.child_value(p, &successor, &mut epoch, &mut ReplyOrder::default(), alpha, beta)
+                    self.child_value(p, successor, &mut epoch, &mut ReplyOrder::default(), alpha, beta)
                 })?
             } else {
                 self.child_value(
-                    p, &successor, &mut epoch,
+                    p, successor, &mut epoch,
                     &mut ReplyOrder::default(), None, None,
                 )?
             };
             self.record_initial_value(successor.movement, value);
-            Ok((successor.movement, value))
-        }).collect()
+            results.push((i, (successor.movement, value)));
+        }
+        results.sort_unstable_by_key(|&(i, _)| i);
+        Ok(results.into_iter().map(|(_, pair)| pair).collect())
     }
 
     fn extra_initial_values(&mut self, p: Position, epoch: &mut Epoch) -> Result<Vec<(Move, Value)>> {
