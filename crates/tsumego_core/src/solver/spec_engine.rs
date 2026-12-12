@@ -16,6 +16,7 @@ mod finite_proof;
 mod finish;
 mod history;
 mod move_targets;
+mod reply_history;
 mod similar_order;
 mod spatial_order;
 use board_builder::BoardBuilder;
@@ -558,6 +559,7 @@ fn move_slot(movement: Move) -> usize {
 
 #[derive(Default)]
 struct ReplyOrder {
+    previous: Option<Move>,
     // A prior sibling can suggest a legal placement to read first.
     suggested: Option<Move>,
     // Set when this search establishes the side to move's best possible value.
@@ -639,6 +641,7 @@ pub(super) struct Search<'a> {
     /* Only history-independent facts are cached. */
     end: HashMap<(Board, Bits), Option<Side>>,
     alpha_beta: bool,
+    reply_history: reply_history::ReplyHistory,
     move_hints: HashMap<(Config, Resources), Move>,
     // Board points are 0–127. Store point + 1, with u8::MAX reserved for pass.
     graph_hints: Vec<[Option<NonZeroU8>; 4]>,
@@ -761,6 +764,7 @@ impl<'a> Search<'a> {
             attack_states: 0,
             end: HashMap::new(),
             alpha_beta,
+            reply_history: reply_history::ReplyHistory::default(),
             move_hints: HashMap::new(),
             graph_hints: Vec::new(),
             entries: EntryCache::default(),
@@ -1489,6 +1493,7 @@ impl<'a> Search<'a> {
         alpha: Option<Value>,
         beta: Option<Value>,
     ) -> Result<Value> {
+        replies.previous = Some(child.movement);
         let next = parent.child(child);
         if child.resets_history(epoch) {
             // Past configurations cannot recur after a component exit or a
@@ -1822,6 +1827,7 @@ impl<'a> Search<'a> {
                 let end = children.partition_point(|child| tier(child) <= CandidateOrder::Ordinary);
                 self.probe_order(p, epoch, &children[start..end], alpha, beta);
             }
+            let mut reply_costs = [0u8; 129];
             for index in 0..children.len() {
                 // A terminal move, cached hint or capture may already cut off.
                 if order_at == Some(index) {
@@ -1851,6 +1857,9 @@ impl<'a> Search<'a> {
                                 }
                             }
                         }
+                        if rank_moves {
+                            self.reply_history.order(p.config.turn, replies.previous, candidates);
+                        }
                         if let Some(order) = &self.eye_order {
                             order.prefer(&self.grid, p.config, candidates);
                         }
@@ -1858,7 +1867,8 @@ impl<'a> Search<'a> {
                 }
                 let child = &children[index];
                 let m = child.movement;
-                let mut child_replies = ReplyOrder { suggested: sibling_reply, winning: None };
+                let before = self.rule_states;
+                let mut child_replies = ReplyOrder { suggested: sibling_reply, ..ReplyOrder::default() };
                 let val = if losses[move_slot(m)] {
                     board_result(p.config.turn.other())
                 } else {
@@ -1866,6 +1876,9 @@ impl<'a> Search<'a> {
                         p, child, epoch, &mut child_replies, alpha, beta,
                     )?
                 };
+                if rank_moves {
+                    reply_costs[index] = (self.rule_states - before + 1).ilog2() as u8;
+                }
                 if let Some(observations) = &mut observations {
                     if tier(child) == CandidateOrder::Ordinary {
                         observations.extend(board_order::Observation::new(m, val, alpha, beta, 0));
@@ -1888,6 +1901,11 @@ impl<'a> Search<'a> {
                         || (maximize && best == Value::Alive)
                         || (!maximize && best == Value::Dead))
                 {
+                    if rank_moves {
+                        self.reply_history.record(
+                            p.config.turn, replies.previous, &children[..=index], &reply_costs[..=index],
+                        );
+                    }
                     if let Some(order) = &mut self.move_order {
                         order.record(p, &children[..=index], self.grid.region, hint, suggested_reply);
                     }
