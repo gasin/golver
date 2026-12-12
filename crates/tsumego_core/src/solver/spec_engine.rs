@@ -2169,6 +2169,8 @@ impl<'a> Search<'a> {
                         let result = mode.map(|mode| {
                             if mode == OutputMode::Value {
                                 self.bounded_continuation_value(root, p, epoch)
+                            } else if mode == OutputMode::InitialValues && self.on_demand {
+                                self.initial_in_history(p, epoch)
                             } else if epoch.seen.is_empty() && p.resources.ko {
                                 self.solve_position(p, mode)
                             } else {
@@ -2183,6 +2185,53 @@ impl<'a> Search<'a> {
         }
     }
 
+    // Translate the replay prefix once. Keep its original resource checkpoints
+    // and occupancy union, even when the displayed position is graph node 0.
+    fn register_prefix(&mut self, graph: &mut BoardBuilder, epoch: &mut Epoch) -> Result<()> {
+        let before = graph.layout_count();
+        let mut visits: Vec<_> = epoch.seen.drain().collect();
+        visits.sort_unstable_by_key(|(_, visit)| visit.ply);
+        for (config, visit) in visits {
+            let id = graph.register_position(config)?;
+            epoch.graph_seen.insert(id, visit);
+        }
+        self.board_layouts += (graph.layout_count() - before) as u64;
+        Ok(())
+    }
+
+    fn initial_in_history(&mut self, mut p: Position, mut epoch: Epoch) -> Result<Output> {
+        // Only node 0 retains all siblings after a free winning terminal.
+        // Its ancestors are still eligible for first-revisit adjudication.
+        let mut graph = BoardBuilder::new(self, p.config, false)?;
+        graph.enable_phase_proofs(!p.resources.ko);
+        self.register_prefix(&mut graph, &mut epoch)?;
+        p.node = Some(0);
+        self.pending_graph = Some(graph);
+        let initial = self.initial_values(p, None, epoch.clone())
+            .and_then(|mut initial| {
+                initial.extend(self.extra_initial_values(p, &mut epoch)?);
+                Ok(initial)
+            });
+        let Some(initial) = optional_work(initial)? else {
+            // One exact winning move settles the root even when other
+            // legal moves still have to be read.
+            let win = board_result(p.config.turn);
+            let has_win = self.initial_progress.iter().any(|&(_, value)| value == win);
+            let proved = self.accepted_proof(p, &epoch).map(|proof| proof.winner);
+            return if has_win || proved == Some(p.config.turn) {
+                Ok(Output::value_only(win))
+            } else {
+                Err("work limit reached")
+            };
+        };
+        let values = initial.iter().map(|&(_, value)| value);
+        let value = match p.config.turn {
+            Side::Attack => values.min(),
+            Side::Defense => values.max(),
+        }.expect("pass is a legal first move");
+        Ok(Output { value, initial: Some(initial), line: None })
+    }
+
     fn bounded_continuation_value(
         &mut self, root: Config, mut p: Position, mut epoch: Epoch,
     ) -> Result<Output> {
@@ -2190,13 +2239,10 @@ impl<'a> Search<'a> {
         // detection and for checking whether a board proof crosses the prefix.
         let mut graph = BoardBuilder::new(self, root, false)?;
         graph.enable_phase_proofs(false);
-        let mut visits: Vec<_> = epoch.seen.drain().collect();
-        visits.sort_unstable_by_key(|(_, visit)| visit.ply);
-        for (config, visit) in visits {
-            let id = graph.register_position(config)?;
-            epoch.graph_seen.insert(id, visit);
-        }
+        self.register_prefix(&mut graph, &mut epoch)?;
+        let before = graph.layout_count();
         p.node = Some(graph.register_position(p.config)?);
+        self.board_layouts += (graph.layout_count() - before) as u64;
         self.pending_graph = Some(graph);
 
         Self::value_with_endpoint_checks(p.config.turn, |alpha, beta| {
@@ -2238,37 +2284,13 @@ impl<'a> Search<'a> {
 
         if self.on_demand {
             // Initial-move output needs every root edge, even after a winning move is found.
+            if mode == OutputMode::InitialValues {
+                return self.initial_in_history(p, Epoch::default());
+            }
             let mut graph = BoardBuilder::new(self, root, !mode.includes_initial())?;
-            graph.enable_phase_proofs(mode != OutputMode::InitialValues);
+            graph.enable_phase_proofs(true);
             self.pending_graph = Some(graph);
             p.node = Some(0);
-            if mode == OutputMode::InitialValues {
-                // The caller needs every initial value. A separate search
-                // for the best value would also grow this graph.
-                let initial = self.initial_values(p, None, Epoch::default())
-                    .and_then(|mut initial| {
-                        initial.extend(self.extra_initial_values(p, &mut Epoch::default())?);
-                        Ok(initial)
-                    });
-                let Some(initial) = optional_work(initial)? else {
-                    // One exact winning move settles the root even when other
-                    // legal moves still have to be read.
-                    let win = board_result(root.turn);
-                    let has_win = self.initial_progress.iter().any(|&(_, value)| value == win);
-                    let proved = self.pending_graph.as_ref().and_then(BoardBuilder::root_winner);
-                    return if has_win || proved == Some(root.turn) {
-                        Ok(Output::value_only(win))
-                    } else {
-                        Err("work limit reached")
-                    };
-                };
-                let values = initial.iter().map(|&(_, value)| value);
-                let value = match root.turn {
-                    Side::Attack => values.min(),
-                    Side::Defense => values.max(),
-                }.expect("pass is a legal first move");
-                return Ok(Output { value, initial: Some(initial), line: None });
-            }
             self.demand_traversal = Some(DemandTraversal { rechecks: 0, work_at_closure: 0, trace });
             self.demand_guide = self.proof_order.as_ref().map(|_| DemandGuide {
                 probe: finite_proof::Probe::new(root.turn), work: 0, winner: None,

@@ -569,8 +569,7 @@ impl Game {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_ko_continuation_preserves_the_value_of_its_full_move_history() {
+    fn small_ko() -> Game {
         let point = |s: &str| Point::new(s.as_bytes()[0] - b'a', s.as_bytes()[1] - b'a');
         let mut board = Board::new(4);
         for (color, names) in [
@@ -582,7 +581,52 @@ mod tests {
             }
         }
         let region = "aa ab ac ad ba bb bc bd ca".split_whitespace().map(point).collect::<Vec<_>>();
-        let game = Game::new(&board, Color::White, &[point("bb")], &region).unwrap();
+        Game::new(&board, Color::White, &[point("bb")], &region).unwrap()
+    }
+
+    #[test]
+    fn replayed_ko_keeps_bans_resources_and_revisits_for_all_replies() {
+        let game = small_ko();
+        let ba = Some(Point::new(1, 0));
+        let ca = Some(Point::new(2, 0));
+        let analyse = |prefix: &[Option<Point>]| {
+            let branch = game.continue_after(prefix, 100_000, Some(OutputMode::InitialValues)).unwrap();
+            let report = branch.report.unwrap();
+            let result = report.solution.unwrap();
+            assert!(result.initial_complete);
+            assert_eq!(result.initial.iter().map(|&(m, _)| m).collect::<Vec<_>>(), branch.legal_moves);
+            if !branch.legal_moves.is_empty() {
+                assert!(report.board_states > 0);
+            }
+            for &(movement, value) in &result.initial {
+                let mut next = prefix.to_vec();
+                next.push(movement);
+                let reply = game.continue_after(&next, 100_000, Some(OutputMode::Value)).unwrap();
+                assert_eq!(reply.report.unwrap().solution.unwrap().value, value);
+            }
+            result
+        };
+
+        let active = analyse(&[ba, ca]);
+        assert_eq!(active.value.to_string(), "Ko(0,1/2,0,1/4)");
+        assert_eq!(active.initial, vec![(ba, active.value), (None, Value::Alive)]);
+        let paid = analyse(&[ba, ca, ba]);
+        assert_eq!(paid.value, active.value);
+        assert!(paid.initial.contains(&(ca, active.value)));
+        let end = analyse(&[ba, ca, ba, ca]);
+        assert_eq!(end.value, active.value);
+        assert!(end.initial.is_empty());
+
+        // The same stones, turn and ban have different futures in each phase.
+        let frozen = analyse(&[None, None, ba, ca]);
+        assert_eq!(frozen.value.to_string(), "Ko(-1/2,1/2,-1/4,1/4)");
+        let no_ko = analyse(&[None, None, None, None, ba, ca]);
+        assert_eq!(no_ko.initial, vec![(None, Value::Alive)]);
+    }
+
+    #[test]
+    fn a_ko_continuation_preserves_the_value_of_its_full_move_history() {
+        let game = small_ko();
         let root = game.solve_with_order(
             100_000, OutputMode::InitialValues, Some(MoveRanker::bundled()),
             DEFAULT_CNN_MIN_CANDIDATES, 0,
