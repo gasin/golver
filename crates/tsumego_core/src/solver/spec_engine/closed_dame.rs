@@ -1,5 +1,11 @@
 use super::{points, Bits, Board, Config, Grid, Side};
 
+#[cfg(test)]
+mod pocket_oracle;
+
+const MAX_POCKET: u32 = 6;
+static POCKET_TABLE: &[(u32, u64)] = include!(concat!(env!("OUT_DIR"), "/pocket_table.rs"));
+
 impl Grid {
     /// The attacker can kill the enclosed target, even if the defender plays first.
     pub(super) fn enclosed_target_is_dead(&self, board: Board, goals: Bits) -> bool {
@@ -25,12 +31,13 @@ impl Grid {
         if let Some((outside, has_inner_eye)) =
             self.enclosure_shape(board, target, empty, liberties, wall)
         {
-            if !self.has_enough_eyes(target, outside, wall_neighbors, has_inner_eye) {
-                return true;
-            }
+            // The outer room has no removable attacker. Inside a pocket,
+            // no point can bridge to the wall. The fallback can neither
+            // remove an outside eye nor reserve a new wall connection.
+            return !self.has_enough_eyes(target, outside, wall_neighbors, has_inner_eye);
         }
         let reachable = self.connected(target, self.region & !wall);
-        let enclosed = self.target_is_enclosed(board, target, empty, reachable, wall);
+        let enclosed = self.target_is_enclosed(target, reachable, wall);
         if enclosed
             && !self.has_enough_eyes(target, reachable & !target, wall_neighbors, false)
         {
@@ -47,7 +54,7 @@ impl Grid {
         let connected = self.connected(target, self.region & !wider_wall);
         let room = connected & !target;
         let wider_wall_neighbors = self.adjacent(wider_wall);
-        if !self.target_is_enclosed(board, target, empty, connected, wider_wall)
+        if !self.target_is_enclosed(target, connected, wider_wall)
             || self.has_enough_eyes(target, room, wider_wall_neighbors, false)
         {
             return false;
@@ -84,29 +91,26 @@ impl Grid {
             return None;
         }
 
-        // Include removable attackers even away from the target. They are
-        // allowed only inside a pocket bounded by the defender.
         let intruders = board.stones(Side::Attack) & !wall;
         // A separate defender can join the target or be captured. Its points
         // cannot block a route to an outside liberty in this test.
         let detached_defenders = board.stones(Side::Defense) & !target;
         let interior = empty | intruders | detached_defenders;
-        let mut remaining = liberties | intruders;
+        // Only components touching the target can affect this enclosure.
+        // A removable attacker may touch it without sharing a liberty.
+        let mut remaining = liberties | (self.adjacent(target) & intruders);
         let mut outside = 0;
-        let mut has_inner_eye = false;
+        let mut pocket = 0;
         while let Some(point) = points(remaining).next() {
             let area = self.block(point, interior);
             if area & !self.region != 0 {
                 return None;
             }
             if self.adjacent(area) & !(area | target) == 0 {
-                if has_inner_eye
-                    || area & detached_defenders != 0
-                    || !self.enclosed_eye_is_dead(area, area & intruders)
-                {
+                if pocket != 0 || area & detached_defenders != 0 || area.count_ones() > MAX_POCKET {
                     return None;
                 }
-                has_inner_eye = true;
+                pocket = area;
             } else {
                 if area & intruders != 0 {
                     return None;
@@ -116,7 +120,62 @@ impl Grid {
             remaining &= !area;
         }
 
-        Some((outside, has_inner_eye))
+        // Classify the pocket independently of the exterior. The caller
+        // checks the remaining eye candidates in both cases.
+        if pocket != 0 && !self.at_most_one_eye(pocket, pocket & intruders) {
+            return None;
+        }
+        Some((outside, pocket != 0))
+    }
+
+    // X2's ordinary table ignores the board edge. These corner positions
+    // instead require a fresh history, no ko ban and no other playable space.
+    // Use only for a minimax value, never as a board terminal or graph proof.
+    pub(super) fn x2_bent_four_dead(&self, c: Config) -> bool {
+        let free = self.region & !c.board.occupied();
+        let n = free.count_ones();
+        if c.ban.is_some() || !matches!(n, 2 | 3) {
+            return false;
+        }
+        let defenders = c.board.stones(Side::Defense);
+        let area = self.block(free.trailing_zeros() as usize, self.on_board & !defenders);
+        if area.count_ones() != 5 || free & !area != 0 || area & !self.region != 0
+            || self.spans_opposite_edges(area)
+        {
+            return false;
+        }
+
+        // Both arms run along edges from one corner, ending before the
+        // next corner. The arms have lengths 1+3 or 2+2.
+        let mut corner = 0;
+        let mut ends: Bits = 0;
+        for q in points(area) {
+            match self.edges[q].count_ones() {
+                2 if corner == 0 && self.edges[q] & !area == 0 => corner = 1 << q,
+                3 => {}
+                _ => return false,
+            }
+            if (self.edges[q] & area).is_power_of_two() {
+                ends |= 1 << q;
+            }
+        }
+        if corner == 0 || ends.count_ones() != 2 {
+            return false;
+        }
+        // A and B have two open ends. Only B (equal arms) also
+        // qualifies with the corner empty and two separated attackers.
+        let open_corner = free == (ends | corner) && self.adjacent(corner) & ends == 0;
+        if (free != ends && !open_corner) || c.goals == 0 {
+            return false;
+        }
+        let target = self.block(c.goals.trailing_zeros() as usize, defenders);
+        c.goals & !target == 0
+            && self.adjacent(area) & !(area | target) == 0
+            && self.adjacent(target) & !c.board.occupied() & !area == 0
+    }
+
+    fn at_most_one_eye(&self, area: Bits, attackers: Bits) -> bool {
+        self.enclosed_eye_is_dead(area, attackers) || self.pocket_lookup(area, attackers)
     }
 
     fn enclosed_eye_is_dead(&self, area: Bits, attackers: Bits) -> bool {
@@ -128,6 +187,13 @@ impl Grid {
                 if square {
                     // Diagonal attackers may both be captured at once, leaving two eyes.
                     attackers.count_ones() != 2 || self.adjacent(attackers) & attackers != 0
+                } else if attackers.count_ones() == 2
+                    && points(attackers).all(|p| (self.edges[p] & area).count_ones() == 2)
+                {
+                    // A non-square four with two degree-two points is a path.
+                    // Either end joins the target and leaves a bent or
+                    // straight three with an attacker on the center.
+                    true
                 } else {
                     // In a T, a defensive play at an empty arm leaves a three-point
                     // pocket with the attacking center still on the board.
@@ -139,6 +205,37 @@ impl Grid {
             }
             _ => false,
         }
+    }
+
+    fn spans_opposite_edges(&self, area: Bits) -> bool {
+        let top = (1 << self.width) - 1;
+        let bottom = top << (self.edges.len() - self.width);
+        (area & top != 0 && area & bottom != 0)
+            || (area & !self.has_west != 0 && area & !self.has_east != 0)
+    }
+
+    // The same pattern applies in the center, on a side or in a corner.
+    // A room spanning opposite sides has no such representative.
+    fn pocket_lookup(&self, area: Bits, attackers: Bits) -> bool {
+        debug_assert!((1..=MAX_POCKET).contains(&area.count_ones()));
+        if self.spans_opposite_edges(area) {
+            return false;
+        }
+        let mut key = 1u32;
+        let mut stones = 0u32;
+        let mut prior = 0;
+        for (i, p) in points(area).enumerate() {
+            let point = 1u128 << p;
+            key <<= 5;
+            for neighbor in points(self.edges[p] & prior) {
+                let rank = (prior & ((1u128 << neighbor) - 1)).count_ones();
+                key |= 1 << rank;
+            }
+            stones |= u32::from(attackers & point != 0) << i;
+            prior |= point;
+        }
+        POCKET_TABLE.binary_search_by_key(&key, |&(k, _)| k)
+            .is_ok_and(|i| POCKET_TABLE[i].1 & (1u64 << stones) != 0)
     }
 
     fn wall_connection_captures(&self, board: Board, target: Bits, empty: Bits, links: Bits) -> bool {
@@ -162,16 +259,10 @@ impl Grid {
             })
     }
 
-    fn target_is_enclosed(
-        &self,
-        board: Board,
-        target: Bits,
-        empty: Bits,
-        reachable: Bits,
-        attack_wall: Bits,
-    ) -> bool {
-        let outside = self.adjacent(reachable) & !(self.region | target | attack_wall);
-        outside == 0 && reachable & self.external_stones(board, empty, Side::Defense) == 0
+    fn target_is_enclosed(&self, target: Bits, reachable: Bits, attack_wall: Bits) -> bool {
+        // A path to a permanent defending chain would also reach an outside
+        // liberty, or leave the move region before getting there.
+        self.adjacent(reachable) & !(self.region | target | attack_wall) == 0
     }
 
     fn has_enough_eyes(&self, target: Bits, room: Bits, wall_neighbors: Bits, has_inner_eye: bool) -> bool {
@@ -595,6 +686,65 @@ mod tests {
     }
 
     #[test]
+    fn only_the_middle_pair_kills_a_four_point_path_for_either_turn() {
+        // Straight, L and zigzag, listed in path order.
+        for path in [[33, 34, 35, 36], [33, 34, 35, 45], [33, 34, 44, 45]] {
+            let eye = path.iter().fold(0u128, |mask, &p| mask | (1 << p));
+            for i in 0..4 {
+                for j in i + 1..4 {
+                    let pair = (1 << path[i]) | (1 << path[j]);
+                    let (grid, config) = target_with_eye(10, eye, pair);
+                    let dead = (i, j) == (1, 2);
+                    assert_eq!(grid.enclosed_target_is_dead(config.board, config.goals), dead);
+                    let mut search = Search::new(grid, 100, true, true);
+                    for turn in [Side::Attack, Side::Defense] {
+                        assert_eq!(
+                            search.board_end(Config { turn, ..config }, true),
+                            Ok(dead.then_some(Side::Attack)),
+                            "path={path:?}, pair=({i}, {j}), turn={turn:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn separated_attackers_in_a_bent_four_can_lead_to_ko() {
+        // Top left, with the rest of the board occupied by the target:
+        // . A . D
+        // A D D D
+        // D D D D
+        let eye = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4);
+        let attackers = (1 << 1) | (1 << 4);
+        let mut grid = Grid::new(4, 3, eye).unwrap();
+        let board = Board([attackers, grid.on_board & !eye]);
+        let goals = 1 << 5;
+        grid.validate(board, goals).unwrap();
+        grid.anchor_walls(board, goals);
+        assert!(!grid.enclosed_target_is_dead(board, goals));
+        let config = Config { board, goals, turn: Side::Defense, ban: None };
+        let mut search = Search::new(grid, 10_000, true, true);
+        assert!(matches!(search.solve(config, OutputMode::Value).unwrap().value, Value::Ko(_)));
+    }
+
+    #[test]
+    fn a_bulky_five_and_a_rectangle_require_the_correct_attackers() {
+        let square = (1 << 33) | (1 << 34) | (1 << 43) | (1 << 44);
+        let five = square | (1 << 35);
+        let six = five | (1 << 45);
+        for (eye, vital, other) in [
+            (five, 1 << 34, 1 << 33),
+            (six, (1 << 34) | (1 << 44), (1 << 33) | (1 << 43)),
+        ] {
+            for (intruders, dead) in [(vital, true), (other, false), (0, false)] {
+                let (grid, c) = target_with_eye(10, eye, intruders);
+                assert_eq!(grid.enclosed_target_is_dead(c.board, c.goals), dead);
+            }
+        }
+    }
+
+    #[test]
     fn diagonal_attackers_in_a_square_and_an_attacked_straight_four_can_live() {
         let square = (1 << 33) | (1 << 34) | (1 << 43) | (1 << 44);
         let straight = (1 << 33) | (1 << 34) | (1 << 35) | (1 << 36);
@@ -851,7 +1001,7 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_capturable_attacker_excludes_only_the_inner_shape_check() {
+    fn a_remote_capturable_attacker_does_not_block_the_inner_shape_check() {
         let mut config = surrounded_target();
         let corner = 1 | (1 << 1) | (1 << 8);
         let mut grid = Grid::new(8, 7, corner | (1 << 18) | (1 << 27) | (1 << 28)).unwrap();
@@ -865,8 +1015,49 @@ mod tests {
         let empty = grid.on_board & !config.board.occupied();
         let wall = grid.external_stones(config.board, empty, Side::Attack);
         let liberties = grid.adjacent(target) & empty;
-        assert!(grid.enclosure_shape(config.board, target, empty, liberties, wall).is_none());
+        assert_eq!(
+            grid.enclosure_shape(config.board, target, empty, liberties, wall),
+            Some((1 << 18, true))
+        );
         assert!(grid.enclosed_target_is_dead(config.board, config.goals));
+    }
+
+    #[test]
+    fn extending_the_wall_separates_a_removable_attacker_from_the_inner_eye() {
+        // . A . D A - -    + closes the gap. A dash is outside the move area.
+        // D D D D A - .    The three-point pocket is separate from the gap.
+        // D D D . + . A    The rightmost A remains removable after closure.
+        let goals = 1 << 3;
+        let target = goals | (0b1111 << 7) | (0b111 << 14);
+        let remote = 1 << 20;
+        let board = Board([(1 << 1) | (1 << 4) | (1 << 11) | remote, target]);
+        let mut grid = Grid::new(7, 3, 0b111 | (1 << 13) | (0b1111 << 17)).unwrap();
+        grid.validate(board, goals).unwrap();
+        grid.anchor_walls(board, goals);
+        assert!(!grid.enclosed_target_is_dead(board, goals));
+        let closed = grid.place(board, Side::Attack, 18).unwrap();
+        let empty = grid.on_board & !closed.occupied();
+        let wall = grid.external_stones(closed, empty, Side::Attack);
+        assert_ne!(wall & (1 << 18), 0);
+        assert_eq!(wall & remote, 0);
+        assert!(grid.enclosed_target_is_dead(closed, goals));
+        let mut without_remote = closed;
+        without_remote.0[Side::Attack as usize] &= !remote;
+        assert!(grid.enclosed_target_is_dead(without_remote, goals));
+    }
+
+    #[test]
+    fn an_enclosed_attacker_need_not_share_a_liberty_with_the_target() {
+        // . A D . D    The only target liberty is at 3. The removable
+        // A A D D D    attackers touch the target but breathe only at 0.
+        // D D D D D
+        let corner = (1 << 1) | (1 << 5) | (1 << 6);
+        let grid = Grid::new(5, 3, corner | 1 | (1 << 3)).unwrap();
+        let target = grid.on_board & !grid.region;
+        let board = Board([corner, target]);
+        grid.validate(board, 1 << 2).unwrap();
+        assert_eq!(grid.adjacent(target) & !board.occupied(), 1 << 3);
+        assert!(!grid.enclosed_target_is_dead(board, 1 << 2));
     }
 
     #[test]

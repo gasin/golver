@@ -1,5 +1,16 @@
-//! Tactical adjustment after the CNN orders ordinary attacking placements.
-use super::{Child, Config, Grid, Move, Side};
+//! Tactical ordering before and after the CNN ranks attacking placements.
+use super::{Board, Child, Config, Grid, Move, Side};
+
+pub(super) fn fills_own_eye(grid: &Grid, board: Board, point: usize) -> bool {
+    let neighbors = grid.edges[point];
+    let stones = board.stones(Side::Attack);
+    if neighbors == 0 || neighbors & !stones != 0 {
+        return false;
+    }
+    let chain = grid.block(neighbors.trailing_zeros() as usize, stones);
+    let liberties = grid.adjacent(chain) & !board.occupied();
+    neighbors & !chain == 0 && liberties & !grid.region == 0
+}
 
 pub(super) fn prefer_supported_attacks(grid: &Grid, parent: Config, children: &mut [Child]) {
     if children.len() < 2 {

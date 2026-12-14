@@ -1,0 +1,439 @@
+use super::*;
+use crate::solver::spec_engine::{Epoch, Inspection, Move, Position, ReplyOrder, Search, Value};
+use std::collections::{HashMap, HashSet};
+
+// Literal play, without any early life/death rules. Give defense every
+// legal reply (including passing). Attack never passes. Allow one capture
+// of a detached defense if the attacking stone joins a chain (no single
+// stone ko recapture). Between such captures each pair of moves adds a
+// defender or, after a pass, adds an attacker.
+fn forced(
+    grid: &Grid,
+    board: Board,
+    goal: Bits,
+    turn: Side,
+    can_take_detached: bool,
+    memo: &mut HashMap<(Board, Side, bool), bool>,
+) -> bool {
+    if let Some(&win) = memo.get(&(board, turn, can_take_detached)) {
+        return win;
+    }
+    let mut plays =
+        points(grid.region & !board.occupied()).filter_map(|q| grid.place(board, turn, q));
+    let win = match turn {
+        Side::Defense => plays
+            .chain(std::iter::once(board))
+            .all(|b| forced(grid, b, goal, Side::Attack, can_take_detached, memo)),
+        Side::Attack => plays.any(|b| {
+            if b.stones(Side::Defense) & goal == 0 {
+                return true;
+            }
+            let captured = board.stones(Side::Defense) != b.stones(Side::Defense);
+            if captured {
+                let old = board.stones(Side::Attack);
+                let added = b.stones(Side::Attack) & !old;
+                if !can_take_detached || grid.adjacent(added) & old == 0 {
+                    return false;
+                }
+            }
+            forced(
+                grid,
+                b,
+                goal,
+                Side::Defense,
+                can_take_detached && !captured,
+                memo,
+            )
+        }),
+    };
+    memo.insert((board, turn, can_take_detached), win);
+    win
+}
+
+#[test]
+fn certified_pockets_allow_forced_capture_on_actual_boards() {
+    let template = Grid::new(10, 10, 0).unwrap();
+    let rect = |len: usize| (0..len).fold(0u128, |acc, _| (acc << 10) | ((1 << len) - 1));
+    let inside = rect(8);
+    let wall = rect(9) ^ inside;
+    let mut counts = [[0usize; 3]; 7];
+    for (i, shapes) in polyominoes(&template).into_iter().enumerate() {
+        let size = i + 1;
+        if size < 4 {
+            continue;
+        }
+        for &shape in &shapes {
+            // All orientations are present. The corner, the two edges and
+            // the center here cover all nine placements up to symmetry.
+            for shift in [0, 1, 10, 11] {
+                let area = shape << shift;
+                for (k, dame) in [0, 1 << 77, (1 << 77) | (1 << 76)].into_iter().enumerate() {
+                    if template.adjacent(area) & (wall | dame) != 0 {
+                        continue;
+                    }
+                    let target = inside & !(area | dame);
+                    let goal = target & target.wrapping_neg();
+                    if template.connected(goal, target) != target {
+                        continue;
+                    }
+                    let mut grid = Grid::new(10, 10, area | dame).unwrap();
+                    let mut intruders = area;
+                    let mut memo = HashMap::new();
+                    while intruders != 0 {
+                        intruders = (intruders - 1) & area;
+                        let board = Board([wall | intruders, target]);
+                        if grid.validate(board, goal).is_err() {
+                            continue;
+                        }
+                        grid.anchor_walls(board, goal);
+
+                        let x2 = !grid.enclosed_eye_is_dead(area, intruders)
+                            && grid.pocket_lookup(area, intruders);
+                        let dead = grid.enclosed_target_is_dead(board, goal);
+                        if x2 {
+                            assert!(dead);
+                            counts[size][k] += 1;
+                        }
+                        if !dead {
+                            continue;
+                        }
+                        for turn in [Side::Defense, Side::Attack] {
+                            assert!(
+                                forced(&grid, board, goal, turn, true, &mut memo),
+                                "area={area:x} intruders={intruders:x} dame={dame:x} turn={turn:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("X2 real-board counts per size/dame: {counts:?}");
+    // A few corner placements leave no target liberty without dame,
+    // so they are rejected by input validation before the lookup.
+    assert_eq!(counts[4..], [[146; 3], [675, 677, 677], [983, 986, 986]]);
+}
+
+fn polyominoes(template: &Grid) -> Vec<HashSet<Bits>> {
+    let mut shapes = HashSet::from([1u128]);
+    let mut all = vec![shapes.clone()];
+
+    for _ in 2..=MAX_POCKET {
+        // Grow all connected polyominoes, normalizing the top and left.
+        let mut next = HashSet::new();
+        for &shape in &shapes {
+            let mid = shape << 11;
+            for q in points(template.adjacent(mid) & !mid) {
+                let mut expanded = mid | (1 << q);
+                if expanded & 0x3ff == 0 {
+                    expanded >>= 10;
+                }
+                if expanded & !template.has_west == 0 {
+                    expanded >>= 1;
+                }
+                next.insert(expanded);
+            }
+        }
+        shapes = next;
+        all.push(shapes.clone());
+    }
+    assert_eq!(
+        all.iter().map(HashSet::len).collect::<Vec<_>>(),
+        [1, 2, 6, 19, 63, 216]
+    );
+    all
+}
+
+// The previous X2 recurrence on the original board. Keep this independent
+// of the compact graph and of the build-time representation.
+fn read_defense(grid: &Grid, area: Bits, a: Bits, border: Bits, dame: bool) -> bool {
+    let empty = area & !a;
+    if empty & !border != 0 {
+        return false;
+    }
+    for q in points(empty) {
+        let rest = area & !(1 << q);
+        if rest == 0 {
+            continue;
+        }
+        if grid.block(rest.trailing_zeros() as usize, rest) != rest {
+            return false;
+        }
+        let surviving = grid.connected(grid.adjacent(rest & !a) & a, a);
+        if !read_attack(grid, rest, surviving, border | grid.edges[q], dame) {
+            return false;
+        }
+    }
+    read_attack(grid, area, a, border, false)
+}
+
+fn read_attack(grid: &Grid, area: Bits, a: Bits, border: Bits, dame: bool) -> bool {
+    let empty = area & !a;
+    if empty.is_power_of_two() {
+        return !dame || read_defense(grid, area, a, border, true);
+    }
+    points(empty).any(|q| {
+        let after = a | (1 << q);
+        let chain = grid.block(q, after);
+        grid.adjacent(chain) & area & !after != 0 && read_defense(grid, area, after, border, dame)
+    })
+}
+
+#[test]
+fn lookup_matches_both_central_reads_for_every_shape() {
+    let grid = Grid::new(10, 10, 0).unwrap();
+    let mut added = [0; 7];
+    let mut removed = 0;
+    for shapes in polyominoes(&grid) {
+        for shape in shapes {
+            // Include positions straddling the 64-bit boundary.
+            let area = shape << 43;
+            let border = grid.adjacent(grid.on_board & !area);
+            let mut a = area;
+            loop {
+                let no_dame = read_defense(&grid, area, a, border, false);
+                let with_dame = read_defense(&grid, area, a, border, true);
+                let found = grid.pocket_lookup(area, a);
+                assert_eq!(found, no_dame && with_dame, "area={area:x} a={a:x}");
+                if !grid.enclosed_eye_is_dead(area, a) {
+                    added[area.count_ones() as usize] += usize::from(found);
+                    removed += usize::from(no_dame && !with_dame);
+                }
+                if a == 0 {
+                    break;
+                }
+                a = (a - 1) & area;
+            }
+        }
+    }
+    assert_eq!(added, [0, 0, 0, 0, 40, 191, 286]);
+    assert_eq!(removed, 126);
+    eprintln!(
+        "X2: {added:?}, {removed} excluded, {} table entries",
+        POCKET_TABLE.len()
+    );
+}
+
+#[test]
+fn corner_defense_can_be_captured_without_a_ko() {
+    // 6-23 at upper left. White aa does not join the target.
+    // Black ab captures aa and connects to bb, leaving pattern 6-25.
+    let area = 0x200c07;
+    let mut grid = Grid::new(10, 10, area).unwrap();
+    let board = Board([0x802, grid.on_board & !area]);
+    let goal = 1 << 3;
+    grid.validate(board, goal).unwrap();
+    grid.anchor_walls(board, goal);
+    assert!(grid.pocket_lookup(area, board.0[0]));
+    let white = grid.place(board, Side::Defense, 0).unwrap();
+    let black = grid.place(white, Side::Attack, 10).unwrap();
+    assert_eq!(black, Board([0xc02, board.0[1]]));
+    assert!(grid.pocket_lookup(area, black.0[0]));
+    assert!(forced(
+        &grid,
+        black,
+        goal,
+        Side::Defense,
+        false,
+        &mut HashMap::new()
+    ));
+}
+
+#[test]
+fn a_room_spanning_opposite_sides_is_not_an_ordinary_corner() {
+    let grid = Grid::new(4, 4, 0).unwrap();
+    assert!(!grid.pocket_lookup(0xf, 0x7));
+    assert!(!grid.pocket_lookup(0x1111, 0x111));
+}
+
+#[test]
+fn a_room_open_to_the_attack_wall_does_not_use_x2() {
+    // . A A . W
+    // D D D D W
+    // W W . . W
+    // W W W W W
+    // W W W W W
+    let mut grid = Grid::new(8, 6, 0xc000f).unwrap();
+    let board = Board([0x1f1f131010 | 6, 0xf00]);
+    let goal = 1 << 8;
+    grid.validate(board, goal).unwrap();
+    grid.anchor_walls(board, goal);
+    assert!(!grid.enclosed_target_is_dead(board, goal));
+}
+
+#[test]
+fn x2_uses_the_same_exterior_eye_test_as_smaller_pockets() {
+    // The inner four (A8, B8, A7, A6) contain three attacking stones.
+    // E8 is detached. Leaving D8 empty isolates E8 unless E7 is open.
+    let rows = [
+        "WWB.BWW.", "WBBBWWW.", ".BBW....", "BBBW....", "BBWWW...", "WBW.....", "WW......",
+        "........",
+    ];
+    let mut board = Board([0, 0]);
+    for (q, stone) in rows.into_iter().flat_map(str::bytes).enumerate() {
+        match stone {
+            b'W' => board.0[0] |= 1 << q,
+            b'B' => board.0[1] |= 1 << q,
+            _ => {}
+        }
+    }
+    let pocket = 1 | (1 << 1) | (1 << 8) | (1 << 16);
+    let d8 = 3;
+    let e7 = 12;
+    let outside = (1 << d8) | (1 << 4);
+    let goal = 1 << 11;
+    for open in [false, true] {
+        let mut board = board;
+        if open {
+            // Move the wall from E7 to E6, keeping the exterior enclosed.
+            board.0[0] &= !(1 << e7);
+            board.0[0] |= 1 << 20;
+        }
+        let region = pocket | outside | if open { 1 << e7 } else { 0 };
+        let mut grid = Grid::new(8, 8, region).unwrap();
+        grid.validate(board, goal).unwrap();
+        grid.anchor_walls(board, goal);
+        let intruders = pocket & board.stones(Side::Attack);
+        assert!(!grid.enclosed_eye_is_dead(pocket, intruders));
+        assert!(grid.pocket_lookup(pocket, intruders));
+        let target = grid.block(11, board.stones(Side::Defense));
+        let empty = grid.on_board & !board.occupied();
+        let wall = grid.external_stones(board, empty, Side::Attack);
+        let liberties = grid.adjacent(target) & empty;
+        let (room, inner) = grid
+            .enclosure_shape(board, target, empty, liberties, wall)
+            .unwrap();
+        assert!(inner);
+        let eyes = grid
+            .eye_candidates(target, room, grid.adjacent(wall))
+            .collect::<Vec<_>>();
+        assert_eq!(eyes, if open { vec![d8] } else { vec![] });
+        assert_eq!(grid.enclosed_target_is_dead(board, goal), !open);
+    }
+}
+
+// Verify the corner shortcut without board terminals, X2, graph proofs
+// or move omissions. Require actual capture against every legal defense.
+// While ko is active, attack can only pass or capture the target.
+fn corner_capture(search: &Search<'_>, p: Position, epoch: &mut Epoch, left: usize) -> bool {
+    if p.config.goals == 0 {
+        return true;
+    }
+    if left == 0 {
+        return false;
+    }
+    if let Some(&before) = epoch.earlier(p) {
+        return match p.revisit(before) {
+            Inspection::Retire(next) => corner_capture(search, next, &mut Epoch::default(), left),
+            _ => false,
+        };
+    }
+
+    let prefix = epoch.push(p, None);
+    let mut moves = search.generate_legal_children_in(p.config, p.resources.ko, search.grid.region);
+    let mut wins = |mv| {
+        let child = search.generated_child(p.config, mv, None);
+        corner_capture(search, p.child(&child), epoch, left - 1)
+    };
+    let result = match p.config.turn {
+        Side::Defense => moves.all(wins),
+        Side::Attack => moves.any(|mv| {
+            (mv.config.goals == 0 || mv.movement == Move::Pass || !p.resources.ko)
+                && wins(mv)
+        }),
+    };
+    epoch.pop(p, prefix);
+    result
+}
+
+#[test]
+fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
+    // Exhaust all nonempty vacancy masks. In particular we reject the
+    // four-stone throw-ins (C, D), the empty four (E) and A without its corner.
+    let rooms: &[(&[usize], bool)] = &[
+        (&[6, 0, 1, 2], false),
+        (&[6, 0, 1, 2, 3], false),
+        (&[12, 6, 0, 1, 2], true),
+    ];
+    for &(points_in_order, equal_arms) in rooms {
+        for symmetry in 0..8 {
+            let bit = |i: usize| {
+                let (mut x, mut y) = (i % 6, i / 6);
+                if symmetry & 1 != 0 { std::mem::swap(&mut x, &mut y); }
+                if symmetry & 2 != 0 { x = 5 - x; }
+                if symmetry & 4 != 0 { y = 5 - y; }
+                1u128 << (x + 6 * y)
+            };
+            let n = points_in_order.len();
+            let area = points_in_order.iter().fold(0, |a, &q| a | bit(q));
+            let mut grid = Grid::new(6, 6, area).unwrap();
+            let target = grid.on_board & !area;
+            let goals = bit(14);
+            let ends = bit(points_in_order[0]) | bit(points_in_order[n - 1]);
+            let mut free = area;
+            while free != 0 {
+                let board = Board([area ^ free, target]);
+                let expected = (n == 5 && free == ends)
+                    || (equal_arms && free == (ends | bit(0)));
+                for turn in [Side::Defense, Side::Attack] {
+                    let c = Config { board, turn, goals, ban: None };
+                    assert_eq!(grid.x2_bent_four_dead(c), expected);
+                    if !expected {
+                        continue;
+                    }
+                    grid.validate(board, goals).unwrap();
+                    grid.anchor_walls(board, goals);
+                    assert!(!grid.x2_bent_four_dead(Config {
+                        ban: Some(free.trailing_zeros() as u8), ..c
+                    }));
+                    for (pass, ko) in [(true, true), (false, true), (false, false)] {
+                        let mut p = Position::root(c);
+                        p.resources.ko = ko;
+                        p.resources.pass = pass;
+                        let search = Search::new(grid.clone(), 10_000, false, false);
+                        assert!(corner_capture(&search, p, &mut Epoch::default(), 32),
+                            "area={area:x} free={free:x} turn={turn:?} pass={pass} ko={ko}");
+                    }
+                }
+                free = (free - 1) & area;
+            }
+        }
+    }
+}
+
+#[test]
+fn x2_bent_four_does_not_override_a_pass_revisit() {
+    // Same bent four with all resources off. Attack has just passed:
+    // a defending pass now wins instead of starting a fresh ko fight.
+    let area = 0x4f;
+    let mut grid = Grid::new(6, 6, area).unwrap();
+    let board = Board([7, grid.on_board & !area]);
+    let goals = 1 << 7;
+    grid.anchor_walls(board, goals);
+    let mut search = Search::new(grid, 10_000, true, false);
+    let c = Config { board, goals, turn: Side::Attack, ban: None };
+    let mut before = Position::root(c);
+    before.resources.pass = false;
+    before.resources.ko = false;
+    let pass = search.generate_children(c, false)
+        .find(|m| m.movement == Move::Pass).unwrap();
+    let after = before.child(&search.generated_child(c, pass, None));
+    let mut epoch = Epoch::default();
+    let before_moves = search.generated_moves.get();
+    assert_eq!(search.value(after, &mut epoch, &mut ReplyOrder::default(), None, None), Ok(Value::Dead));
+    assert_eq!(search.generated_moves.get(), before_moves);
+    epoch.push(before, None);
+    assert_eq!(search.value(after, &mut epoch, &mut ReplyOrder::default(), None, None), Ok(Value::Alive));
+}
+
+#[test]
+fn x2_bent_four_excludes_other_liberties_and_other_plays() {
+    let area = 0x4f;
+    let extra = 1 << 28;
+    let grid = Grid::new(6, 6, area | extra).unwrap();
+    let board = Board([7, grid.on_board & !(area | extra)]);
+    let c = Config { board, goals: 1 << 7, turn: Side::Attack, ban: None };
+    assert!(!grid.x2_bent_four_dead(c));
+    let grid = Grid::new(6, 6, area).unwrap();
+    assert!(!grid.x2_bent_four_dead(c));
+}

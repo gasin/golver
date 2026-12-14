@@ -543,6 +543,7 @@ enum CandidateOrder {
     Capture,
     SiblingReply,
     Ordinary,
+    FillOwnEye,
     DameRegion,
     IsolatedAtari,
     CapturableDefense,
@@ -927,8 +928,8 @@ impl<'a> Search<'a> {
     }
 
     fn board_end(&mut self, c: Config, cache_life: bool) -> Result<Option<Side>> {
-        // Enclosure checks the full board, including capturable attackers
-        // outside the target's area. Only the life test can use a local key.
+        // Enclosure derives the current wall from the full board. Only
+        // the life test uses a local cache key.
         if c.goals == 0 || self.grid.enclosed_target_is_dead(c.board, c.goals) {
             return Ok(Some(Side::Attack));
         }
@@ -1567,6 +1568,13 @@ impl<'a> Search<'a> {
         if child.large_atari {
             return CandidateOrder::LargeAtari;
         }
+        // Filling a single attacking chain's own eye can turn a winning
+        // capturing race into seki. Keep the play, but read other plays first.
+        if let (Side::Attack, Move::Play(q)) = (config.turn, movement) {
+            if attack_order::fills_own_eye(&self.grid, config.board, q) {
+                return CandidateOrder::FillOwnEye;
+            }
+        }
         if hint == Some(movement) {
             return CandidateOrder::CachedHint;
         }
@@ -1731,6 +1739,13 @@ impl<'a> Search<'a> {
             Inspection::Retire(u) => return self.entry_value(u, replies, alpha, beta),
             Inspection::Choose => {}
         }
+        // A preceding pass can change the value of the same bent four.
+        // Only skip the value search at the start of a fresh revisit interval.
+        if self.alpha_beta && epoch.graph_seen.is_empty() && epoch.seen.is_empty()
+            && self.grid.x2_bent_four_dead(p.config)
+        {
+            return Ok(Value::Dead);
+        }
         let proof = self.proof(p);
         // When both resources are off, every repetition is Alive. Outside
         // the Dead attractor, the defender can keep the play outside it until
@@ -1868,6 +1883,7 @@ impl<'a> Search<'a> {
                 let child = &children[index];
                 let m = child.movement;
                 let before = self.rule_states;
+                let boards_before = self.board_states;
                 let mut child_replies = ReplyOrder { suggested: sibling_reply, ..ReplyOrder::default() };
                 let val = if losses[move_slot(m)] {
                     board_result(p.config.turn.other())
@@ -1901,7 +1917,10 @@ impl<'a> Search<'a> {
                         || (maximize && best == Value::Alive)
                         || (!maximize && best == Value::Dead))
                 {
-                    if rank_moves {
+                    // Across first moves, a warm graph can produce the same
+                    // cutoff repeatedly. Only count the reply when searching
+                    // its branch actually expanded a new position.
+                    if rank_moves && (!self.record_initial_values || self.board_states != boards_before) {
                         self.reply_history.record(
                             p.config.turn, replies.previous, &children[..=index], &reply_costs[..=index],
                         );
@@ -2065,13 +2084,18 @@ impl<'a> Search<'a> {
             });
         }
         let mut results = Vec::with_capacity(order.len());
+        let mut sibling_reply = None;
         for i in order {
             let successor = &moves[i];
             let value = if let Some(value) = forced {
                 value
             } else if value.is_none() {
                 Self::value_with_endpoint_checks(p.config.turn.other(), |alpha, beta| {
-                    self.child_value(p, successor, &mut epoch, &mut ReplyOrder::default(), alpha, beta)
+                    // Share just a move, never its value or the prior history.
+                    let mut replies = ReplyOrder { suggested: sibling_reply, ..ReplyOrder::default() };
+                    let score = self.child_value(p, successor, &mut epoch, &mut replies, alpha, beta)?;
+                    sibling_reply = replies.winning.or(sibling_reply);
+                    Ok(score)
                 })?
             } else {
                 self.child_value(
@@ -2438,6 +2462,37 @@ mod tests {
             assert!(searched(Config { goals: 1 << 24, ..config }, movement));
         }
         assert!(searched(config, Move::Pass));
+    }
+
+    #[test]
+    fn attack_tightens_shared_liberties_before_filling_its_own_eye() {
+        // White to play after 16 moves. A7 fills the white chain's own eye.
+        // C8 and A4 both put the black target in atari.
+        let mut board = Board([0, 0]);
+        let rows = [
+            "WW.BWWW.", ".WBBWWW.", "WWBW....", "WBBW....",
+            ".BW.....", "BBW.....", "WW......", "........",
+        ];
+        for (q, stone) in rows.into_iter().flat_map(str::bytes).enumerate() {
+            match stone {
+                b'W' => board.0[0] |= 1 << q,
+                b'B' => board.0[1] |= 1 << q,
+                _ => {}
+            }
+        }
+        let c = Config { board, goals: 1 << 11, turn: Side::Attack, ban: None };
+        let mut grid = Grid::new(8, 8, 0x03030f070f3f).unwrap();
+        grid.validate(board, c.goals).unwrap();
+        grid.anchor_walls(board, c.goals);
+        let search = Search::new(grid, 10_000, true, false);
+        let order = |q| {
+            let mv = search.generate_children(c, true)
+                .find(|m| m.movement == Move::Play(q)).unwrap();
+            let child = search.generated_child(c, mv, None);
+            search.candidate_order(c, &child, None, None, 0)
+        };
+        assert!(order(2) < order(8));
+        assert!(order(32) < order(8));
     }
 
     #[test]
