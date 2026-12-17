@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import platform
 import re
-from statistics import median
+from statistics import geometric_mean, median
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -60,6 +60,27 @@ def speed_suite_cases(root, entries):
     return cases
 
 
+SPEED_TIERS = {
+    "golver-private-gotools/speed-v2": ("light", "medium", "heavy"),
+    "golver-private-gotools/speed-v2-hard": ("hard",),
+    "golver-private-gotools/speed-v2-unresolved": ("unresolved",),
+}
+
+
+def speed_tiers(suite, cases, tiers):
+    """Keep the baseline's bins even if a new solver changes the runtime."""
+    names = SPEED_TIERS[suite]
+    if not isinstance(tiers, dict) or tiers.keys() != set(cases):
+        raise ValueError("each speed-v2 case needs a frozen tier")
+    if not all(isinstance(t, str) for t in tiers.values()) or set(tiers.values()) != set(names):
+        raise ValueError("unexpected speed-v2 tiers")
+    if len(names) > 1 and Counter(tiers.values()) != {name: 20 for name in names}:
+        raise ValueError("speed-v2 requires exactly 20 cases per tier")
+    if len({case.rsplit("-", 1)[0] for case in cases}) != len(cases):
+        raise ValueError("duplicate speed-v2 source problem")
+    return tiers
+
+
 def manifest_cases(args):
     manifest = read_json(MANIFEST)
     if args.gotools is None:
@@ -91,6 +112,10 @@ def manifest_cases(args):
             return manifest, suite, speed_suite_cases(root, selected)
         if not isinstance(selected, dict) or not selected:
             raise ValueError("GoTools suite must list case IDs and SGF hashes")
+        if suite in SPEED_TIERS:
+            if args.mode != "initial-values" or args.budget != 100_000_000:
+                raise ValueError("speed-v2 requires --mode initial-values --budget 100000000")
+            manifest["tiers"] = speed_tiers(suite, selected, selection.get("tiers"))
     prepared = private_path(root, "prepared")
     input_metadata = read_json(private_path(prepared, "source.json"))
     if input_metadata["min_target_stones"] != 5 or input_metadata["selection"] != "largest-enclosed-chain-v3":
@@ -158,7 +183,7 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
     return row, int(result["solve_ns"])
 
 
-def measure_suite(args, cases):
+def measure_suite(args, cases, *, warmup=True):
     command = [str(args.solver.resolve()), "solve", "--stats", "--move-budget", str(args.budget)]
     if args.finite_proof:
         command.append("--finite-proof")
@@ -188,11 +213,16 @@ def measure_suite(args, cases):
             sgf.write_bytes(data)
             known_values = set()
             for mode in modes:
-                reference, _ = measure(command, sgf, mode, private_suite)
+                reference, first = measure(command, sgf, mode, private_suite, collect_rss=not warmup)
                 times = []
                 peaks = []
                 if reference["value"] != "Unsupported":
-                    for _ in range(args.runs):
+                    if not warmup:
+                        times.append(first)
+                        rss = reference.pop("peak_rss_kib", None)
+                        if rss is not None:
+                            peaks.append(rss)
+                    for _ in range(args.runs - len(times)):
                         row, elapsed = measure(command, sgf, mode, private_suite, collect_rss=True)
                         rss = row.pop("peak_rss_kib", None)
                         if rss is not None:
@@ -228,7 +258,9 @@ def record(args):
     binary_hash = digest(args.solver.read_bytes())
     revision = git("rev-parse", "HEAD")
     dirty = bool(git("status", "--porcelain"))
-    results, model_sha = measure_suite(args, cases)
+    # Each solve runs in a fresh process. Avoid an unreported extra 100M
+    # evaluation run for every difficult or unresolved speed-v2 position.
+    results, model_sha = measure_suite(args, cases, warmup=suite not in SPEED_TIERS)
     peaks = [row["peak_rss_kib"] for row in results if row["peak_rss_kib"] is not None]
     peak_rss = max(peaks) if peaks else linux_peak_rss()
     if digest(args.solver.read_bytes()) != binary_hash:
@@ -256,6 +288,8 @@ def record(args):
         "summary": summarize(results),
         "results": results,
     }
+    if suite in SPEED_TIERS:
+        snapshot["tiers"] = manifest["tiers"]
     if args.output is not None:
         # Exclusive create keeps previous snapshots available for future comparisons.
         with args.output.open("x", encoding="utf-8") as output:
@@ -313,6 +347,43 @@ def print_outcome_comparison(pairs):
         print(f"    peak_rss_kib: {peaks[0]} -> {peaks[1]}")
 
 
+def print_speed_comparison(pairs, tiers, names):
+    if len(names) > 1:
+        names = (*names, "all")
+    for name in names:
+        group = [(a, b) for a, b in pairs if name == "all" or tiers[a["case"]] == name]
+        old = {a["case"] for a, _ in group if outcome(a) == "completed"}
+        new = {b["case"] for _, b in group if outcome(b) == "completed"}
+        # A faster cutoff or a different answer is not a speed improvement.
+        common = old & new
+        valid = [(a, b) for a, b in group if a["case"] in common
+                 and a["value"] == b["value"] and a["initial"] == b["initial"]]
+        print(f"  {name}: completed {len(old)} -> {len(new)} / {len(group)}, "
+              f"gained={len(new - old)} lost={len(old - new)} comparable={len(valid)}")
+        if not valid:
+            continue
+        times = [(a["median_ms"], b["median_ms"]) for a, b in valid]
+        if any(x <= 0 or y <= 0 for x, y in times):
+            raise ValueError("non-positive time in speed-v2 comparison")
+        faster = sum(y < x for x, y in times)
+        slower = sum(y > x for x, y in times)
+        change = geometric_mean(y / x for x, y in times) - 1
+        print(f"    time geomean: {change:+.2%}  faster={faster} slower={slower} "
+              f"equal={len(times) - faster - slower}")
+        for field in ("evaluations", *COUNTS, "peak_rss_kib"):
+            values = []
+            for rows in zip(*valid):
+                if field == "evaluations":
+                    values.append(sum(row[key] for row in rows for key in WORK))
+                elif all(row.get(field) is not None for row in rows):
+                    aggregate = max if field == "peak_rss_kib" else sum
+                    values.append(aggregate(row[field] for row in rows))
+            if len(values) == 2:
+                x, y = values
+                change = f" ({y / x - 1:+.2%})" if x else ""
+                print(f"    {field}: {x} -> {y}{change}")
+
+
 def compare(base, candidate, details):
     for strategy in ("finite_proof", "shared_proof"):
         if base.get(strategy, False) != candidate.get(strategy, False):
@@ -328,7 +399,19 @@ def compare(base, candidate, details):
         print(f"spec revision: {base['spec_revision']} -> {candidate['spec_revision']}")
     baseline_summary = summarize(base["results"])
     candidate_summary = summarize(candidate["results"])
+    if base["suite"] in SPEED_TIERS:
+        tiers = base.get("tiers")
+        if tiers != candidate.get("tiers"):
+            raise ValueError("speed-v2 tier membership differs")
+        speed_tiers(base["suite"], {k[0] for k in left}, tiers)
+        if any(mode != "initial-values" for _, mode in left):
+            raise ValueError("speed-v2 requires initial-values mode")
+        if any(len(s["results"]) != len(left) for s in (base, candidate)):
+            raise ValueError("duplicate speed-v2 result")
+        print_speed_comparison([(a, right[k]) for k, a in left.items()], tiers, SPEED_TIERS[base["suite"]])
     for mode in baseline_summary:
+        if base["suite"] in SPEED_TIERS:
+            continue
         print(mode)
         base_metrics = baseline_summary[mode]
         candidate_metrics = candidate_summary[mode]
@@ -340,7 +423,8 @@ def compare(base, candidate, details):
             new = "unavailable" if after is None else after
             print(f"  {field}: {old} -> {new}{change}")
         print_outcome_comparison([(row, right[key]) for key, row in left.items() if key[1] == mode])
-    print(f"peak_rss_kib: {base['peak_rss_kib']} -> {candidate['peak_rss_kib']}")
+    if base["suite"] not in SPEED_TIERS:
+        print(f"peak_rss_kib: {base['peak_rss_kib']} -> {candidate['peak_rss_kib']}")
     failures = 0
     for (case, mode), before in left.items():
         after = right[case, mode]
@@ -394,7 +478,7 @@ def main():
     ordering.add_argument("--no-cnn", action="store_true", help="measure without CNN move ordering")
     run.add_argument("--cnn-min-candidates", type=int, help="minimum candidates for CNN (default: 4)")
     run.add_argument("--gotools", type=Path, help="owner-only GoTools data directory")
-    run.add_argument("--gotools-suite", type=Path, help="private manifest for a fixed GoTools suite, including speed-v1")
+    run.add_argument("--gotools-suite", type=Path, help="private manifest for a fixed GoTools suite, including speed-v1 and speed-v2")
     diff = sub.add_parser("compare", help="compare two snapshots of the same input suite")
     diff.add_argument("baseline", type=Path)
     diff.add_argument("candidate", type=Path)

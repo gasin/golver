@@ -164,7 +164,25 @@ python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
 
 従来の固定512局面を10万評価の基準と比べる場合は `--gotools-suite` を省略し、`--budget 100000` を使う。 [上限ごとの集計](benchmarks/history.md#gotools-固定512局面)
 
-探索改善では、難問を含む固定20題を全初手モードで測る。リリース版と同梱CNNを使い、1億評価を上限とする。計測は同じ論理CPUで行い、保存した基準と各初手の値を照合する。初回の基準は論理CPU 4で計測した。全初手の値が揃った題数を先に比較し、評価回数、時間、最大RSSを確認する。完了した問題と打ち切られた問題の時間・RSSは分けて見る。
+### 全初手の速度比較（speed-v2）
+
+標準は軽量・中量・重量を20題ずつ、各層で攻め先手・守り先手を10題ずつとする。基準版での選定時に、全初手の確定まで10〜100 ms、100 ms〜1秒、1〜10秒の範囲で区分した（下端を含む）。以後は再分類しない。別枠の `speed-v2-hard` は10秒以上、`speed-v2-unresolved` は1億評価で全初手が揃わなかった問題。旧20題は過去との比較用に残す。
+
+各題の実行時間の中央値を取り、候補版と基準版の時間比の幾何平均を層別と全体で見る。負の変化率が短縮を表す。両版で全初手の値がコウの内訳まで一致した問題のみを集計し、完了数の増減と値の差を先に確認する。評価回数・候補生成数・登録盤面数は合計、ピーク RSS は最大値。打ち切りを時間やメモリの改善に含めない。
+
+問題・選定表・基準結果は Git 外の専用ディレクトリに置く。比較には同じ入力と論理 CPU を使う。各回とも新規プロセスで、追加の準備実行は行わない。別枠も同じ手順で `suite` を切り替える。結果名は実行ごとに変える。
+
+```sh
+suite=speed-v2
+dir="$GOTOOLS_DATA_DIR/benchmarks/speed-v2"
+out="$GOTOOLS_DATA_DIR/runs/gotools-$suite-$(date +%Y%m%d-%H%M%S).json"
+taskset -c "${BENCH_CPU:-4}" python3 scripts/spec_benchmark.py run \
+  --gotools "$GOTOOLS_DATA_DIR" --gotools-suite "$dir/gotools-$suite.json" \
+  --mode initial-values --budget 100000000 --runs 2 --output "$out"
+python3 scripts/spec_benchmark.py compare "$dir/gotools-$suite-baseline-3316bf0.json" "$out" --details
+```
+
+旧20題での回帰検査は以下のとおり。
 
 ```sh
 taskset -c "${BENCH_CPU:-4}" python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
