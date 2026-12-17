@@ -714,7 +714,7 @@ mod tests {
             let mut graph = BoardBuilder::new(
                 &mut search, if root { attack } else { defense }, false,
             ).unwrap();
-            let id = graph.register_position(attack).unwrap() as usize;
+            let id = graph.register_position(attack, &mut search.board_layouts).unwrap() as usize;
             let before = graph.layout_count();
             graph.expand(&mut search, id).unwrap();
             let edges = &graph.edges[graph.nodes[id].edges()];
