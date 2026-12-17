@@ -142,7 +142,7 @@ impl FinishSearch {
         let winner_to_move = p.config.turn == self.winner;
         let previous_prefix = epoch.push(p, proof);
         let result = (|| {
-            let hint = search.hint(p);
+            let hint = search.hints.get(p);
             let mut children = search.children(p)?;
             children.sort_by_key(|child| {
                 if child.priority != 0 && hint == Some(child.movement) {
@@ -219,7 +219,7 @@ mod tests {
             history: History::default(),
         };
         let mut search = Search::new(Grid::new(2, 2, 0).unwrap(), 1_000, true, false);
-        search.graph_hints.resize(graph.nodes.len(), [None; 4]);
+        search.hints.resize(graph.nodes.len());
         search.board_graph = graph;
         let line = search
             .principal_line(root, board_result(Side::Attack), OutputMode::FullTrace)

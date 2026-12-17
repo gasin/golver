@@ -1,5 +1,5 @@
 //! Tsumego-spec search with a live target-region rule for legal moves.
-use std::{collections::HashMap, num::NonZeroU8};
+use std::collections::HashMap;
 
 use smallvec::SmallVec;
 
@@ -13,12 +13,14 @@ mod closed_dame;
 mod cnn_order;
 mod defense_order;
 mod entry_cache;
+mod epoch;
 mod eye_order;
 mod finite_proof;
 mod finish;
 mod history;
 mod initial_values;
 mod move_generation;
+mod move_hints;
 mod move_targets;
 mod reply_history;
 mod similar_order;
@@ -27,8 +29,10 @@ use board_builder::BoardBuilder;
 use board_context::BoardContext;
 use board_graph::{BoardGraph, BoardProof};
 use history::{Inspection, Position, Resources, Visit};
+use move_hints::MoveHints;
 use cnn_order::MoveOrder;
 use entry_cache::EntryCache;
+use epoch::Epoch;
 use finish::FinishSearch;
 use board_order::BoardExamples;
 pub use cnn_order::{MoveRanker, OrderExamples, DEFAULT_CNN_MIN_CANDIDATES};
@@ -542,7 +546,7 @@ impl Child {
     fn resets_history(&self, epoch: &Epoch) -> bool {
         self.irreversible
             || (self.irreversible_if_fresh
-                && matches!(self.movement, Move::Play(point) if epoch.prefix.occupied & (1 << point) == 0))
+                && matches!(self.movement, Move::Play(point) if !epoch.was_occupied(point)))
     }
 
     fn can_be_captured_in_reply(&self, grid: &Grid, resources: Resources) -> bool {
@@ -659,9 +663,7 @@ pub(super) struct Search<'a> {
     board: BoardContext,
     alpha_beta: bool,
     reply_history: reply_history::ReplyHistory,
-    move_hints: HashMap<(Config, Resources), Move>,
-    // Board points are 0–127. Store point + 1, with u8::MAX reserved for pass.
-    graph_hints: Vec<[Option<NonZeroU8>; 4]>,
+    hints: MoveHints,
     entries: EntryCache,
     use_board_proofs: bool,
     on_demand: bool,
@@ -681,88 +683,6 @@ pub(super) struct Search<'a> {
     move_targets: Option<move_targets::MoveTargets>,
 }
 
-#[derive(Clone, Copy, Default)]
-struct EpochPrefix {
-    // Union over positions in this branch of the epoch.
-    occupied: Bits,
-    // One epoch has a fixed ko phase. Track the least ancestor rank for each outcome.
-    min_rank: [Option<u32>; 2],
-}
-
-#[derive(Clone, Default)]
-struct Epoch {
-    seen: HashMap<Config, Visit>,
-    // Entries within one epoch are pushed and popped in path order.
-    // Scan the short suffix newest first, retaining the exact visit.
-    graph_seen: Vec<(u32, Visit)>,
-    prefix: EpochPrefix,
-}
-
-impl Epoch {
-    fn from_seen(seen: HashMap<Config, Visit>) -> Self {
-        let occupied = seen.keys().fold(0, |bits, c| bits | c.board.occupied());
-        Self {
-            seen,
-            prefix: EpochPrefix { occupied, ..EpochPrefix::default() },
-            ..Self::default()
-        }
-    }
-
-    fn push(&mut self, p: Position, proof: Option<BoardProof>) -> EpochPrefix {
-        let previous = self.prefix;
-        self.prefix.occupied |= p.config.board.occupied();
-        if let Some(proof) = proof {
-            let min_rank = &mut self.prefix.min_rank[proof.outcome_index()];
-            *min_rank = Some(min_rank.map_or(proof.distance, |rank| rank.min(proof.distance)));
-        }
-        if let Some(id) = p.node {
-            self.graph_seen.push((id, p.history.checkpoint()));
-        } else {
-            self.seen.insert(p.config, p.history.checkpoint());
-        }
-        previous
-    }
-
-    fn pop(&mut self, p: Position, previous: EpochPrefix) {
-        if let Some(id) = p.node {
-            let last = self.graph_seen.pop();
-            debug_assert_eq!(last.map(|x| x.0), Some(id));
-        } else {
-            self.seen.remove(&p.config);
-        }
-        self.prefix = previous;
-    }
-
-    fn earlier(&self, p: Position) -> Option<&Visit> {
-        self.visit(p.config, p.node)
-    }
-
-    fn visit(&self, config: Config, node: Option<u32>) -> Option<&Visit> {
-        match node {
-            Some(id) => self.graph_seen.iter().rev().find(|e| e.0 == id).map(|e| &e.1),
-            None => self.seen.get(&config),
-        }
-    }
-
-    fn accepts(&self, proof: BoardProof) -> bool {
-        proof.avoids(self.prefix.min_rank[proof.outcome_index()])
-    }
-
-    fn pending_ranks<'a>(
-        &'a self,
-        graph: &'a BoardBuilder,
-        ko: bool,
-        winner: Side,
-    ) -> impl Iterator<Item = u32> + 'a {
-        // The graph can learn a proof after the position enters the history.
-        self.graph_seen.iter().filter_map(move |&(node, _)| {
-            graph.phase_proof(node as usize, ko)
-                .filter(|proof| proof.winner == winner)
-                .map(|proof| proof.distance)
-        })
-    }
-}
-
 pub const MAX_WORK: u64 = 1_000_000_000;
 
 impl<'a> Search<'a> {
@@ -776,8 +696,7 @@ impl<'a> Search<'a> {
             board: BoardContext::new(grid, remaining),
             alpha_beta,
             reply_history: reply_history::ReplyHistory::default(),
-            move_hints: HashMap::new(),
-            graph_hints: Vec::new(),
+            hints: MoveHints::default(),
             entries: EntryCache::default(),
             use_board_proofs,
             on_demand: false,
@@ -1001,38 +920,8 @@ impl<'a> Search<'a> {
         drop(guide);
         self.board.life_cache = HashMap::new();
         self.board_graph = graph.finish();
-        self.graph_hints.resize(self.board_graph.nodes.len(), [None; 4]);
+        self.hints.resize(self.board_graph.nodes.len());
         Ok(None)
-    }
-
-    fn hint(&self, p: Position) -> Option<Move> {
-        if let Some(node) = p.node {
-            let phase = p.resources.index();
-            let byte = self.graph_hints.get(node as usize)?[phase]?.get();
-            Some(if byte == u8::MAX {
-                Move::Pass
-            } else {
-                Move::Play(usize::from(byte - 1))
-            })
-        } else {
-            self.move_hints.get(&(p.config, p.resources)).copied()
-        }
-    }
-
-    fn save_hint(&mut self, p: Position, m: Move) {
-        if let Some(node) = p.node {
-            let phase = p.resources.index();
-            let byte = match m {
-                Move::Pass => u8::MAX,
-                Move::Play(q) => (q as u8) + 1,
-            };
-            if self.graph_hints.len() <= node as usize {
-                self.graph_hints.resize(node as usize + 1, [None; 4]);
-            }
-            self.graph_hints[node as usize][phase] = NonZeroU8::new(byte);
-        } else {
-            self.move_hints.insert((p.config, p.resources), m);
-        }
     }
 
     fn proof(&self, p: Position) -> Option<BoardProof> {
@@ -1049,9 +938,7 @@ impl<'a> Search<'a> {
     fn accepted_proof(&self, p: Position, epoch: &Epoch) -> Option<BoardProof> {
         if let Some(graph) = &self.pending_graph {
             let proof = graph.phase_proof(p.node? as usize, p.resources.ko)?;
-            return epoch.pending_ranks(graph, p.resources.ko, proof.winner)
-                .all(|rank| proof.avoids(Some(rank)))
-                .then_some(proof);
+            return epoch.accepts_pending(graph, p.resources.ko, proof).then_some(proof);
         }
         self.proof(p).filter(|&proof| epoch.accepts(proof))
     }
@@ -1069,7 +956,7 @@ impl<'a> Search<'a> {
     }
 
     fn record_immediate_win(&mut self, p: Position, replies: &mut ReplyOrder, movement: Move) -> Value {
-        self.save_hint(p, movement);
+        self.hints.record(p, movement);
         if let Some(order) = &mut self.similar_order {
             order.record(p, movement);
         }
@@ -1114,7 +1001,7 @@ impl<'a> Search<'a> {
     ) -> Option<Move> {
         let mover = p.config.turn;
         let phase = p.resources.index();
-        let graph = self.pending_graph.as_ref();
+        let graph = self.pending_graph.as_deref();
         let mut least_ancestor_ranks = [None; 2];
         for child in children {
             let Some(node) = child.node else { continue };
@@ -1129,16 +1016,12 @@ impl<'a> Search<'a> {
             let Some(proof) = proof else { continue };
             if !resets_history && proof.distance != 0 {
                 // Adjudicate a revisit before using a nonterminal proof.
-                if epoch.graph_seen.iter().any(|e| e.0 == node) {
+                if epoch.contains_node(node) {
                     continue;
                 }
                 let index = proof.outcome_index();
                 let rank = least_ancestor_ranks[index].get_or_insert_with(|| {
-                    if let Some(graph) = graph {
-                        epoch.pending_ranks(graph, p.resources.ko, proof.winner).min()
-                    } else {
-                        epoch.prefix.min_rank[index]
-                    }
+                    epoch.minimum_rank(graph, p.resources.ko, proof.winner)
                 });
                 if !proof.avoids(*rank) {
                     continue;
@@ -1202,7 +1085,7 @@ impl<'a> Search<'a> {
                     Inspection::Finish(end) => Ok(end.value()),
                     Inspection::Retire(position) => self.entry_value(position, replies, alpha, beta),
                     Inspection::Choose => {
-                        self.save_hint(next, movement);
+                        self.hints.record(next, movement);
                         Ok(bound)
                     }
                 };
@@ -1284,15 +1167,10 @@ impl<'a> Search<'a> {
     }
 
     fn reference_history(&self, epoch: &Epoch) -> HashMap<Config, Visit> {
-        let mut seen = epoch.seen.clone();
-        for &(id, visit) in &epoch.graph_seen {
-            let config = match &self.pending_graph {
-                Some(graph) => graph.config(id as usize),
-                None => self.board_graph.nodes[id as usize].config(&self.board_graph.layouts),
-            };
-            seen.insert(config, visit);
-        }
-        seen
+        epoch.snapshot(|id| match &self.pending_graph {
+            Some(graph) => graph.config(id as usize),
+            None => self.board_graph.nodes[id as usize].config(&self.board_graph.layouts),
+        })
     }
 
     fn collect_move_targets(&mut self, p: Position, past: &Epoch, children: &[Child]) -> Result<()> {
@@ -1419,7 +1297,7 @@ impl<'a> Search<'a> {
         }
         // A preceding pass can change the value of the same bent four.
         // Only skip the value search at the start of a fresh revisit interval.
-        if self.alpha_beta && epoch.graph_seen.is_empty() && epoch.seen.is_empty()
+        if self.alpha_beta && epoch.is_empty()
             && self.board.grid.x2_bent_four_dead(p.config)
         {
             return Ok(Value::Dead);
@@ -1457,7 +1335,7 @@ impl<'a> Search<'a> {
                     return Ok(self.record_immediate_win(p, replies, movement));
                 }
             }
-            let hint = self.hint(p);
+            let hint = self.hints.get(p);
             let rank_moves = self.move_order.as_ref().is_some_and(MoveOrder::ranks_moves);
             let dame = if p.config.turn == Side::Defense {
                 defense_order::dame_regions(&self.board.grid, p.config.board)
@@ -1465,7 +1343,7 @@ impl<'a> Search<'a> {
                 0
             };
             // The only entry in a new epoch is this mover's position.
-            let can_revisit = self.alpha_beta && epoch.graph_seen.len() + epoch.seen.len() > 1;
+            let can_revisit = self.alpha_beta && epoch.has_ancestors();
             let mut priorities = [CandidateOrder::Ordinary; 129];
             for child in &children {
                 let slot = move_slot(child.movement);
@@ -1619,7 +1497,7 @@ impl<'a> Search<'a> {
             if let Some(m) = best_move {
                 // The search result may be a bound and depends on the history.
                 // Reuse only the move, as an ordering hint for another visit.
-                self.save_hint(p, m);
+                self.hints.record(p, m);
                 if let Some(order) = &mut self.similar_order {
                     let (lower, upper) = original_window;
                     let exact_ko = matches!(best, Value::Ko(_))
@@ -1673,7 +1551,7 @@ impl<'a> Search<'a> {
                     epoch.push(p, self.proof(p));
                     let mut children = self.children(p)?;
                     if mode == OutputMode::ValueLine {
-                        let hint = self.hint(p);
+                        let hint = self.hints.get(p);
                         children.sort_by_key(|child| (child.priority != 0, Some(child.movement) != hint));
                     }
                     let mut chosen = None;
@@ -1773,7 +1651,7 @@ impl<'a> Search<'a> {
                                 self.bounded_continuation_value(root, p, epoch)
                             } else if mode == OutputMode::InitialValues && self.on_demand {
                                 self.initial_in_history(p, epoch)
-                            } else if epoch.seen.is_empty() && p.resources.ko {
+                            } else if epoch.is_empty() && p.resources.ko {
                                 self.solve_position(p, mode)
                             } else {
                                 let value = self.value(p, &mut epoch, &mut ReplyOrder::default(), None, None)?;
@@ -1787,18 +1665,6 @@ impl<'a> Search<'a> {
         }
     }
 
-    // Translate the replay prefix once. Keep its original resource checkpoints
-    // and occupancy union, even when the displayed position is graph node 0.
-    fn register_prefix(&mut self, graph: &mut BoardBuilder, epoch: &mut Epoch) -> Result<()> {
-        let mut visits: Vec<_> = epoch.seen.drain().collect();
-        visits.sort_unstable_by_key(|(_, visit)| visit.ply);
-        for (config, visit) in visits {
-            let id = graph.register_position(config, &mut self.board.metrics.board_layouts)?;
-            epoch.graph_seen.push((id, visit));
-        }
-        Ok(())
-    }
-
     fn bounded_continuation_value(
         &mut self, root: Config, mut p: Position, mut epoch: Epoch,
     ) -> Result<Output> {
@@ -1806,7 +1672,7 @@ impl<'a> Search<'a> {
         // detection and for checking whether a board proof crosses the prefix.
         let mut graph = BoardBuilder::new(&mut self.board, root, false)?;
         graph.enable_phase_proofs(false);
-        self.register_prefix(&mut graph, &mut epoch)?;
+        epoch.register_prefix(|c| graph.register_position(c, &mut self.board.metrics.board_layouts))?;
         p.node = Some(graph.register_position(p.config, &mut self.board.metrics.board_layouts)?);
         self.pending_graph = Some(Box::new(graph));
 

@@ -10,7 +10,7 @@ impl Search<'_> {
         // Only node 0 retains all siblings after a free winning terminal.
         // Its ancestors are still eligible for first-revisit adjudication.
         let mut graph = BoardBuilder::for_initial_values(&mut self.board, &p, self.alpha_beta)?;
-        self.register_prefix(&mut graph, &mut epoch)?;
+        epoch.register_prefix(|c| graph.register_position(c, &mut self.board.metrics.board_layouts))?;
         p.node = Some(0);
         self.pending_graph = Some(Box::new(graph));
         let initial = self
