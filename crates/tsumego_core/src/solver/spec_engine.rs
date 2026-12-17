@@ -138,9 +138,9 @@ struct OpponentCaptures {
 }
 
 impl OpponentCaptures {
-    fn at(&mut self, grid: &Grid, board: Board, opponent: Side, point: usize) -> Bits {
+    fn at(&mut self, grid: &Grid, board: Board, opponent: Side, point: usize, permanent: Bits) -> Bits {
         let wall = grid.walls[opponent as usize];
-        let enemy = board.stones(opponent) & !wall.stones;
+        let enemy = board.stones(opponent) & !permanent;
         let mut unchecked = grid.edges[point] & enemy & !wall.adjacent & !self.checked;
         let occupied = board.occupied();
         while let Some(q) = points(unchecked).next() {
@@ -234,14 +234,21 @@ impl Grid {
         (Board(config.board.0.map(|stones| stones & area)), config.goals)
     }
 
+    fn current_walls(&self, board: Board) -> [Bits; 2] {
+        let empty = self.on_board & !board.occupied();
+        [Side::Attack, Side::Defense].map(|side| self.external_stones(board, empty, side))
+    }
+
     fn search_region(&self, config: Config) -> Bits {
-        let empty = self.on_board & !config.board.occupied();
-        let outside = empty & !self.region;
+        self.region_with_walls(config, self.current_walls(config.board))
+    }
+
+    fn region_with_walls(&self, config: Config, walls: [Bits; 2]) -> Bits {
+        let outside = self.on_board & !config.board.occupied() & !self.region;
         if outside == 0 {
             return self.region;
         }
-        let walls = self.external_stones(config.board, empty, Side::Attack)
-            | self.external_stones(config.board, empty, Side::Defense);
+        let walls = walls[0] | walls[1];
         // Removable stones can leave a path open once they are captured.
         let open = self.on_board & !(outside | walls);
         self.region & self.connected(config.goals & open, open)
@@ -250,14 +257,17 @@ impl Grid {
     fn external_stones(&self, board: Board, empty: Bits, side: Side) -> Bits {
         let stones = board.stones(side);
         let anchored = self.walls[side as usize].stones;
+        if stones == anchored {
+            return anchored;
+        }
         self.connected(anchored | (self.adjacent(empty & !self.region) & stones), stones)
     }
 
-    fn forced_connections(&self, c: Config) -> Bits {
+    fn forced_connections(&self, c: Config, walls: [Bits; 2]) -> Bits {
         let empty = self.on_board & !c.board.occupied();
-        let defense = self.external_stones(c.board, empty, Side::Defense)
+        let defense = walls[Side::Defense as usize]
             | self.connected(c.goals, c.board.stones(Side::Defense));
-        let attack = self.external_stones(c.board, empty, Side::Attack);
+        let attack = walls[Side::Attack as usize];
         let protected = [attack, defense];
         let own = protected[c.turn as usize];
         let opponent = protected[c.turn.other() as usize];
@@ -273,40 +283,52 @@ impl Grid {
         connected | self.adjacent(connected)
     }
 
+    #[inline(always)]
     fn adjacent(&self, block: Bits) -> Bits {
+        if self.on_board <= u64::MAX as Bits {
+            return Bits::from(self.neighbors64(block as u64) & self.on_board as u64);
+        }
         ((block & self.has_west) >> 1)
             | ((block & self.has_east) << 1)
             | (block >> self.width)
             | ((block << self.width) & self.on_board)
     }
 
+    // The caller masks out the row below the board.
+    #[inline]
+    fn neighbors64(&self, block: u64) -> u64 {
+        ((block & self.has_west as u64) >> 1)
+            | ((block & self.has_east as u64) << 1)
+            | (block >> self.width)
+            | (block << self.width)
+    }
+
     fn block(&self, p: usize, side: Bits) -> Bits {
         self.connected(1 << p, side)
     }
 
+    #[inline]
     fn connected(&self, mut block: Bits, side: Bits) -> Bits {
         // Most cropped problems fit in one word. Avoid multiword shifts
         // in each flood-fill step, particularly on wasm32.
         if self.on_board <= u64::MAX as Bits {
             let mut reached = block as u64;
-            let mut border = reached;
             let allowed = (side & self.on_board) as u64;
-            while border != 0 {
-                let neighbors = ((border & self.has_west as u64) >> 1)
-                    | ((border & self.has_east as u64) << 1)
-                    | (border >> self.width)
-                    | (border << self.width);
-                border = neighbors & allowed & !reached;
-                reached |= border;
+            loop {
+                let next = reached | (self.neighbors64(reached) & allowed);
+                if next == reached {
+                    return Bits::from(reached);
+                }
+                reached = next;
             }
-            return Bits::from(reached);
         }
-        let mut border = block;
-        while border != 0 {
-            border = self.adjacent(border) & side & !block;
-            block |= border;
+        loop {
+            let next = block | (self.adjacent(block) & side);
+            if next == block {
+                return block;
+            }
+            block = next;
         }
-        block
     }
 
     #[cfg(test)]
@@ -661,7 +683,8 @@ pub(super) struct Search<'a> {
     #[cfg(target_arch = "wasm32")]
     pub(super) initial_value_observer: Option<(crate::Point, u8, &'a super::tsumego_spec::InitialValueObserver)>,
     board_graph: BoardGraph,
-    pending_graph: Option<BoardBuilder>,
+    // with_pending_graph repeatedly moves this out of the search.
+    pending_graph: Option<Box<BoardBuilder>>,
     demand_traversal: Option<DemandTraversal>,
     demand_guide: Option<DemandGuide>,
     move_order: Option<MoveOrder<'a>>,
@@ -681,7 +704,9 @@ struct EpochPrefix {
 #[derive(Clone, Default)]
 struct Epoch {
     seen: HashMap<Config, Visit>,
-    graph_seen: HashMap<u32, Visit>,
+    // Entries within one epoch are pushed and popped in path order.
+    // Scan the short suffix newest first, retaining the exact visit.
+    graph_seen: Vec<(u32, Visit)>,
     prefix: EpochPrefix,
 }
 
@@ -703,7 +728,7 @@ impl Epoch {
             *min_rank = Some(min_rank.map_or(proof.distance, |rank| rank.min(proof.distance)));
         }
         if let Some(id) = p.node {
-            self.graph_seen.insert(id, p.history.checkpoint());
+            self.graph_seen.push((id, p.history.checkpoint()));
         } else {
             self.seen.insert(p.config, p.history.checkpoint());
         }
@@ -712,7 +737,8 @@ impl Epoch {
 
     fn pop(&mut self, p: Position, previous: EpochPrefix) {
         if let Some(id) = p.node {
-            self.graph_seen.remove(&id);
+            let last = self.graph_seen.pop();
+            debug_assert_eq!(last.map(|x| x.0), Some(id));
         } else {
             self.seen.remove(&p.config);
         }
@@ -725,7 +751,7 @@ impl Epoch {
 
     fn visit(&self, config: Config, node: Option<u32>) -> Option<&Visit> {
         match node {
-            Some(id) => self.graph_seen.get(&id),
+            Some(id) => self.graph_seen.iter().rev().find(|e| e.0 == id).map(|e| &e.1),
             None => self.seen.get(&config),
         }
     }
@@ -741,7 +767,7 @@ impl Epoch {
         winner: Side,
     ) -> impl Iterator<Item = u32> + 'a {
         // The graph can learn a proof after the position enters the history.
-        self.graph_seen.keys().filter_map(move |&node| {
+        self.graph_seen.iter().filter_map(move |&(node, _)| {
             graph.phase_proof(node as usize, ko)
                 .filter(|proof| proof.winner == winner)
                 .map(|proof| proof.distance)
@@ -880,18 +906,19 @@ impl<'a> Search<'a> {
         Ok(())
     }
 
-    fn capturable(&mut self, mut board: Board, goal: usize) -> Result<bool> {
+    fn capturable(&mut self, board: Board, goal: usize) -> Result<bool> {
+        let target = self.grid.block(goal, board.stones(Side::Defense));
+        let liberties = self.grid.adjacent(target) & !board.occupied();
+        self.capturable_chain(board, target, liberties)
+    }
+
+    fn capturable_chain(&mut self, mut board: Board, target: Bits, mut liberties: Bits) -> Result<bool> {
         let wall = self.grid.walls[Side::Defense as usize];
         loop {
             self.charge()?;
             self.attack_states += 1;
-            if (1 << goal) & wall.stones != 0 {
-                return Ok(false);
-            }
             let defenders = board.stones(Side::Defense) & !wall.stones;
-            let target = self.grid.block(goal, defenders);
-            let liberties = self.grid.adjacent(target) & !board.occupied();
-            if target & wall.adjacent != 0 || liberties & !self.grid.region != 0 {
+            if target & (wall.adjacent | wall.stones) != 0 || liberties & !self.grid.region != 0 {
                 return Ok(false);
             }
             if self.grid.can_fill_liberties(board, liberties) {
@@ -921,9 +948,12 @@ impl<'a> Search<'a> {
             // joins therefore cannot become sealed. Filling the liberties of
             // another chain never occupies those freed intersections.
             board = self.grid.fill_liberties(board, next_capture);
-            if board.stones(Side::Defense) & (1 << goal) == 0 {
+            // Filling liberties only removes whole chains, so a surviving
+            // target cannot change shape during this test.
+            if board.stones(Side::Defense) & target == 0 {
                 return Ok(true);
             }
+            liberties = self.grid.adjacent(target) & !board.occupied();
         }
     }
 
@@ -962,7 +992,7 @@ impl<'a> Search<'a> {
                 }
                 joined.push(virtual_board);
             }
-            if !self.capturable(board, goal)? {
+            if !self.capturable_chain(board, target, liberties)? {
                 return Ok(Some(Side::Defense));
             }
             for virtual_board in joined {
@@ -1091,11 +1121,27 @@ impl<'a> Search<'a> {
         } else {
             (&self.board_graph.edges[self.board_graph.nodes[id].edges()], None)
         };
-        Ok(edges
-            .iter()
+        let mut children = Vec::with_capacity(edges.len());
+        children.extend(edges.iter()
             .filter_map(|edge| {
                 if !ko_enabled && edge.requires_ko(c.ban) {
                     return None;
+                }
+                if edge.deferred() {
+                    // Only plain, non-capturing placements are deferred.
+                    // Their stones, surviving goals and next ban are determined here.
+                    let Move::Play(q) = edge.movement() else { unreachable!() };
+                    let mut config = Config { turn: c.turn.other(), ban: None, ..c };
+                    config.board.0[c.turn as usize] |= 1 << q;
+                    return Some(Child {
+                        movement: edge.movement(),
+                        node: None,
+                        config,
+                        irreversible: edge.irreversible(),
+                        irreversible_if_fresh: edge.irreversible_if_fresh(),
+                        priority: 3,
+                        large_atari: edge.large_atari(),
+                    });
                 }
                 let (config, winner) = if let Some(graph) = pending {
                     let child = edge.child() as usize;
@@ -1113,8 +1159,8 @@ impl<'a> Search<'a> {
                     priority: Self::move_priority(c, config, winner),
                     large_atari: edge.large_atari(),
                 })
-            })
-            .collect())
+            }));
+        Ok(children)
     }
 
     fn generated_child(&self, parent: Config, child: BoardMove, node: Option<u32>) -> Child {
@@ -1143,12 +1189,21 @@ impl<'a> Search<'a> {
     }
 
     fn generate_children(&self, c: Config, ko_enabled: bool) -> impl Iterator<Item = BoardMove> + '_ {
-        self.generate_children_in(c, ko_enabled, self.grid.search_region(c))
+        self.graph_children(c, ko_enabled, false)
     }
 
-    fn omitted_target_dame(&self, c: Config, region: Bits) -> Bits {
+    fn graph_children(
+        &self, c: Config, ko_enabled: bool, check_death: bool,
+    ) -> impl Iterator<Item = BoardMove> + '_ {
+        let walls = self.grid.current_walls(c.board);
+        let region = self.grid.region_with_walls(c, walls);
+        let omitted = self.omitted_target_dame(c, region, walls[Side::Attack as usize]);
+        self.plays_with_walls(c, ko_enabled, region & !omitted, walls, check_death)
+    }
+
+    fn omitted_target_dame(&self, c: Config, region: Bits, attack: Bits) -> Bits {
         if c.turn == Side::Defense {
-            return defense_order::target_dame_regions(&self.grid, c.board, c.goals);
+            return defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
         }
         if self.full_trace || !c.goals.is_power_of_two() {
             return 0;
@@ -1161,18 +1216,27 @@ impl<'a> Search<'a> {
         if free == 0 || free.is_power_of_two() {
             return 0;
         }
-        let dame = free & defense_order::target_dame_regions(&self.grid, c.board, c.goals);
+        let dame = free & defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
         dame & dame.saturating_sub(1)
     }
 
+    #[cfg(test)]
     fn generate_children_in(
         &self, c: Config, ko_enabled: bool, region: Bits,
     ) -> impl Iterator<Item = BoardMove> + '_ {
-        self.generate_legal_children_in(c, ko_enabled, region & !self.omitted_target_dame(c, region))
+        let walls = self.grid.current_walls(c.board);
+        let omitted = self.omitted_target_dame(c, region, walls[Side::Attack as usize]);
+        self.plays_with_walls(c, ko_enabled, region & !omitted, walls, false)
     }
 
     fn generate_legal_children_in(
         &self, c: Config, ko_enabled: bool, region: Bits,
+    ) -> impl Iterator<Item = BoardMove> + '_ {
+        self.plays_with_walls(c, ko_enabled, region, self.grid.current_walls(c.board), false)
+    }
+
+    fn plays_with_walls(
+        &self, c: Config, ko_enabled: bool, region: Bits, walls: [Bits; 2], check_death: bool,
     ) -> impl Iterator<Item = BoardMove> + '_ {
         let turn = c.turn.other();
         // All candidate plays start from the same board. Different opposing
@@ -1180,11 +1244,12 @@ impl<'a> Search<'a> {
         // for a different opposing chain.
         let mut captures = OpponentCaptures::default();
         let mut forced_connections = None;
+        let mut room = closed_dame::AttackRoom::default();
         let plays = points(region & !c.board.occupied()).filter_map(move |q| {
             if !ko_enabled && c.ban == Some(q as u8) {
                 return None;
             }
-            let captured = captures.at(&self.grid, c.board, turn, q);
+            let captured = captures.at(&self.grid, c.board, turn, q, walls[turn as usize]);
             let mut after = c.board;
             after.0[c.turn as usize] |= 1 << q;
             after.0[turn as usize] &= !captured;
@@ -1239,7 +1304,23 @@ impl<'a> Search<'a> {
             // originally empty connection points other than q are still
             // empty, and q is now in block.
             let irreversible_if_fresh = !irreversible
-                && block & *forced_connections.get_or_insert_with(|| self.grid.forced_connections(c)) != 0;
+                && block & *forced_connections.get_or_insert_with(|| self.grid.forced_connections(c, walls)) != 0;
+            let terminal = if check_death && terminal.is_none() {
+                debug_assert_eq!(c.turn, Side::Attack);
+                // Only the played chain can join the existing wall, unless a
+                // capture opened new exterior liberties for other chains too.
+                let wall = if captured & !self.grid.region != 0 {
+                    self.grid.external_stones(board, self.grid.on_board & !board.occupied(), c.turn)
+                } else {
+                    walls[c.turn as usize] | if external_liberty { block } else { 0 }
+                };
+                #[cfg(any(test, debug_assertions))]
+                assert_eq!(wall, self.grid.current_walls(board)[Side::Attack as usize]);
+                self.grid.attack_encloses(board, goals, wall, walls[0], &mut room)
+                    .then_some(Side::Attack)
+            } else {
+                terminal
+            };
             Some(BoardMove {
                 movement: Move::Play(q),
                 config: Config {
@@ -1280,12 +1361,13 @@ impl<'a> Search<'a> {
         // belongs to the other side and is neither a pass nor a resource use.
         let hypothetical = Config { turn: opponent, ban: None, ..config };
         let region = liberties & candidates;
+        let walls = self.grid.current_walls(config.board);
         let omitted = if opponent == Side::Defense {
-            self.omitted_target_dame(hypothetical, region)
+            self.omitted_target_dame(hypothetical, region, walls[0])
         } else {
             0
         };
-        self.generate_legal_children_in(hypothetical, false, region & !omitted)
+        self.plays_with_walls(hypothetical, false, region & !omitted, walls, false)
             .filter_map(|reply| match reply.movement {
                 Move::Play(point) if reply.terminal == Some(opponent) => Some(1 << point),
                 _ => None,
@@ -1315,7 +1397,7 @@ impl<'a> Search<'a> {
     fn prepare_board_proofs(&mut self, root: Config, value_only: bool) -> Result<Option<Side>> {
         let mut graph = if let Some(mut graph) = self.pending_graph.take() {
             graph.stop_phase_proofs();
-            graph
+            *graph
         } else {
             BoardBuilder::new(self, root, value_only)?
         };
@@ -1407,6 +1489,27 @@ impl<'a> Search<'a> {
         self.proof(p).filter(|&proof| epoch.accepts(proof))
     }
 
+    // Only the shared initial-values search can discard a one-ply witness.
+    // Full traces and the graph completion path need all concrete edges.
+    fn expand_initial_reply(&mut self, p: Position) -> Result<Option<Move>> {
+        let (Some(id), Some(graph)) = (p.node, &self.pending_graph) else {
+            return Ok(None);
+        };
+        if !graph.defer_placements || id == 0 || graph.nodes[id as usize].expanded() {
+            return Ok(None);
+        }
+        self.with_pending_graph(|search, graph| graph.expand_or_win(search, id as usize, true))
+    }
+
+    fn record_immediate_win(&mut self, p: Position, replies: &mut ReplyOrder, movement: Move) -> Value {
+        self.save_hint(p, movement);
+        if let Some(order) = &mut self.similar_order {
+            order.record(p, movement);
+        }
+        replies.record(movement);
+        board_result(p.config.turn)
+    }
+
     fn immediate_board_win(&mut self, mover: Side, children: &[Child]) -> Result<Option<Move>> {
         if let Some(child) = children.iter().find(|child| child.priority == 0) {
             return Ok(Some(child.movement));
@@ -1418,7 +1521,9 @@ impl<'a> Search<'a> {
         // graph can inspect an edge's board without entering its history.
         self.with_pending_graph(|search, graph| {
             for child in children {
-                let id = child.node.expect("on-demand child") as usize;
+                // Existing nodes still get the full early terminal check.
+                // A deferred placement has already been ruled out as a one-ply win.
+                let Some(id) = child.node.map(|node| node as usize) else { continue };
                 let Some(winner) = graph.inspect_child_terminal(search, id)? else {
                     continue;
                 };
@@ -1459,7 +1564,7 @@ impl<'a> Search<'a> {
             let Some(proof) = proof else { continue };
             if !resets_history && proof.distance != 0 {
                 // Adjudicate a revisit before using a nonterminal proof.
-                if epoch.graph_seen.contains_key(&node) {
+                if epoch.graph_seen.iter().any(|e| e.0 == node) {
                     continue;
                 }
                 let index = proof.outcome_index();
@@ -1495,7 +1600,15 @@ impl<'a> Search<'a> {
         beta: Option<Value>,
     ) -> Result<Value> {
         replies.previous = Some(child.movement);
-        let next = parent.child(child);
+        let mut next = parent.child(child);
+        if let (None, Some(parent_id), Some(graph)) =
+            (next.node, parent.node, self.pending_graph.as_mut())
+        {
+            // Resolve before looking up a value, checking a revisit or entering a new epoch.
+            let before = graph.layout_count();
+            next.node = Some(graph.materialize(parent_id, child.movement, next.config)?);
+            self.board_layouts += (graph.layout_count() - before) as u64;
+        }
         if child.resets_history(epoch) {
             // Past configurations cannot recur after a component exit or a
             // permanent board change. Keep the resource history at the new entry.
@@ -1607,7 +1720,7 @@ impl<'a> Search<'a> {
 
     fn reference_history(&self, epoch: &Epoch) -> HashMap<Config, Visit> {
         let mut seen = epoch.seen.clone();
-        for (&id, &visit) in &epoch.graph_seen {
+        for &(id, visit) in &epoch.graph_seen {
             let config = match &self.pending_graph {
                 Some(graph) => graph.config(id as usize),
                 None => self.board_graph.nodes[id as usize].config(&self.board_graph.layouts),
@@ -1765,6 +1878,9 @@ impl<'a> Search<'a> {
         let mut best = if maximize { Value::Dead } else { Value::Alive };
         let previous_prefix = epoch.push(p, proof);
         let result = (|| {
+            if let Some(movement) = self.expand_initial_reply(p)? {
+                return Ok(self.record_immediate_win(p, replies, movement));
+            }
             let mut children = self.children(p)?;
             let mut losses = [false; 129];
             if self.alpha_beta {
@@ -1773,12 +1889,7 @@ impl<'a> Search<'a> {
                     None => self.prove_children(p, epoch, &children, &mut losses),
                 };
                 if let Some(movement) = winning_move {
-                    self.save_hint(p, movement);
-                    if let Some(order) = &mut self.similar_order {
-                        order.record(p, movement);
-                    }
-                    replies.record(movement);
-                    return Ok(board_result(p.config.turn));
+                    return Ok(self.record_immediate_win(p, replies, movement));
                 }
             }
             let hint = self.hint(p);
@@ -2112,8 +2223,9 @@ impl<'a> Search<'a> {
 
     fn extra_initial_values(&mut self, p: Position, epoch: &mut Epoch) -> Result<Vec<(Move, Value)>> {
         let c = p.config;
-        let search_region = self.grid.search_region(c);
-        let search_region = search_region & !self.omitted_target_dame(c, search_region);
+        let walls = self.grid.current_walls(c.board);
+        let search_region = self.grid.region_with_walls(c, walls);
+        let search_region = search_region & !self.omitted_target_dame(c, search_region, walls[0]);
         let extra_region = self.grid.region & !search_region & !c.board.occupied();
         if extra_region == 0 {
             return Ok(Vec::new());
@@ -2217,7 +2329,7 @@ impl<'a> Search<'a> {
         visits.sort_unstable_by_key(|(_, visit)| visit.ply);
         for (config, visit) in visits {
             let id = graph.register_position(config)?;
-            epoch.graph_seen.insert(id, visit);
+            epoch.graph_seen.push((id, visit));
         }
         self.board_layouts += (graph.layout_count() - before) as u64;
         Ok(())
@@ -2228,9 +2340,10 @@ impl<'a> Search<'a> {
         // Its ancestors are still eligible for first-revisit adjudication.
         let mut graph = BoardBuilder::new(self, p.config, false)?;
         graph.enable_phase_proofs(!p.resources.ko);
+        graph.defer_placements = self.alpha_beta;
         self.register_prefix(&mut graph, &mut epoch)?;
         p.node = Some(0);
-        self.pending_graph = Some(graph);
+        self.pending_graph = Some(Box::new(graph));
         let initial = self.initial_values(p, None, epoch.clone())
             .and_then(|mut initial| {
                 initial.extend(self.extra_initial_values(p, &mut epoch)?);
@@ -2267,7 +2380,7 @@ impl<'a> Search<'a> {
         let before = graph.layout_count();
         p.node = Some(graph.register_position(p.config)?);
         self.board_layouts += (graph.layout_count() - before) as u64;
-        self.pending_graph = Some(graph);
+        self.pending_graph = Some(Box::new(graph));
 
         Self::value_with_endpoint_checks(p.config.turn, |alpha, beta| {
             self.value(p, &mut epoch, &mut ReplyOrder::default(), alpha, beta)
@@ -2313,7 +2426,7 @@ impl<'a> Search<'a> {
             }
             let mut graph = BoardBuilder::new(self, root, !mode.includes_initial())?;
             graph.enable_phase_proofs(true);
-            self.pending_graph = Some(graph);
+            self.pending_graph = Some(Box::new(graph));
             p.node = Some(0);
             self.demand_traversal = Some(DemandTraversal { rechecks: 0, work_at_closure: 0, trace });
             self.demand_guide = self.proof_order.as_ref().map(|_| DemandGuide {
@@ -2616,6 +2729,53 @@ mod tests {
     }
 
     #[test]
+    fn attack_siblings_agree_with_separate_enclosure_checks() {
+        // Cover partial move regions, including captures that expose new
+        // exterior air. Test both a single goal and all defending stones.
+        let mut exposed = false;
+        let mut grew = false;
+        for layout in 0..3u32.pow(9) {
+            let mut cells = layout;
+            let mut board = Board([0; 2]);
+            for point in 0..9 {
+                let stone = cells % 3;
+                cells /= 3;
+                if stone != 0 {
+                    board.0[stone as usize - 1] |= 1 << point;
+                }
+            }
+            let defense = board.stones(Side::Defense);
+            if defense == 0 {
+                continue;
+            }
+            let region = (layout.wrapping_mul(1_664_525) ^ (layout >> 3)) as Bits & 511;
+            let mut grid = Grid::new(3, 3, region).unwrap();
+            let goal = defense & defense.wrapping_neg();
+            if grid.validate(board, goal).is_err() {
+                continue;
+            }
+            grid.anchor_walls(board, goal);
+            let search = Search::new(grid, 100, true, true);
+            let walls = search.grid.current_walls(board);
+            for goals in [goal, defense] {
+                let c = Config { board, goals, turn: Side::Attack, ban: None };
+                for child in search.plays_with_walls(c, true, region, walls, true) {
+                    if child.movement == Move::Pass || child.config.goals == 0 {
+                        continue;
+                    }
+                    let after = child.config.board;
+                    let new_wall = search.grid.current_walls(after)[Side::Attack as usize];
+                    exposed |= defense & !after.occupied() & !region != 0;
+                    grew |= new_wall != walls[Side::Attack as usize];
+                    let dead = search.grid.enclosed_target_is_dead(after, child.config.goals);
+                    assert_eq!(child.terminal, dead.then_some(Side::Attack));
+                }
+            }
+        }
+        assert!(exposed && grew);
+    }
+
+    #[test]
     fn ko_shape_matches_replaying_the_capture_on_small_boards() {
         let mut ko_count = 0;
         for layout in 0..3u32.pow(9) {
@@ -2681,7 +2841,7 @@ mod tests {
             let config = Config { board, turn: mover, ban: Some(17), goals };
             grid.validate(board, goals).unwrap();
             let mut search = Search::new(grid.clone(), 1000, true, true);
-            search.pending_graph = Some(BoardBuilder::new(&mut search, config, true).unwrap());
+            search.pending_graph = Some(Box::new(BoardBuilder::new(&mut search, config, true).unwrap()));
             let parent = Position { node: Some(0), ..Position::root(config) };
             let child = search.children(parent).unwrap().into_iter()
                 .find(|child| child.movement == Move::Play(17)).unwrap();
@@ -2918,7 +3078,7 @@ mod tests {
             ban: None,
             goals: 0,
         };
-        search.pending_graph = Some(BoardBuilder::new(&mut search, config, true).unwrap());
+        search.pending_graph = Some(Box::new(BoardBuilder::new(&mut search, config, true).unwrap()));
         let p = Position { node: Some(0), ..Position::root(config) };
         let mut replies = ReplyOrder::default();
         assert_eq!(search.entry_value(p, &mut replies, Some(Value::Dead), None), Ok(Value::Dead));
@@ -3042,7 +3202,7 @@ mod tests {
         let mut grid = Grid::new(5, 5, ((1 << 25) - 1) & !(0b11 | 0b11 << 20)).unwrap();
         grid.anchor_walls(root.board, root.goals);
         assert_eq!(defense_order::dame_regions(&grid, root.board) & (0b11 << 10), 0);
-        assert_eq!(defense_order::target_dame_regions(&grid, root.board, root.goals), 0);
+        assert_eq!(defense_order::target_dame_regions(&grid, root.board, root.goals, grid.current_walls(root.board)[0]), 0);
         let mut search = Search::new(grid, 100_000, true, true);
         let capture = search.generate_children(root, true)
             .find(|child| child.movement == Move::Play(11)).unwrap();
@@ -3220,7 +3380,7 @@ mod tests {
         let mut search = Search::new(grid, 100, true, true);
         let mut graph = BoardBuilder::new(&mut search, root, false).unwrap();
         graph.enable_phase_proofs(true);
-        search.pending_graph = Some(graph);
+        search.pending_graph = Some(Box::new(graph));
         let position = Position { node: Some(0), ..Position::root(root) };
         let children = search.children(position).unwrap();
         let capture = children.iter().find(|child| child.movement == Move::Play(8)).unwrap();

@@ -13,7 +13,10 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo_root/target}"
 export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-} -C link-arg=-z -C link-arg=stack-size=33554432 -C link-arg=--initial-memory=35651584 -C link-arg=--import-memory"
 output="$repo_root/web/dist-static"
 
-cargo build --locked --release -p tsumego_wasm --target wasm32-unknown-unknown
+# Keep Cargo's usual release split for Wasm. A single codegen unit helps
+# native search but slows down initial move evaluation on V8.
+cargo build --locked --release -p tsumego_wasm --target wasm32-unknown-unknown \
+    --config profile.release.package.tsumego_core.codegen-units=16
 mkdir -p "$output/wasm" "$output/examples"
 wasm-bindgen --target web --no-typescript --out-dir "$output/wasm" \
     "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/tsumego_wasm.wasm"

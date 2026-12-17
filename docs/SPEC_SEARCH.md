@@ -248,7 +248,9 @@ CNN が有効な場合、手番・直前の相手の着点（パスを含む）�
 
 成績は同じ探索の異なる履歴や初手の間でも共有する。候補を省く根拠には使わず、値は現在の履歴で調べる。初手の列挙順は変わらない。 [応手の順位補正](../crates/tsumego_core/src/solver/spec_engine/reply_history.rs)
 
-1の次に11、続いて7の攻め側の眼埋めを判定する。眼埋めは過去の着手ヒントよりもこの順位を優先し、候補からは除かない。ほかの条件が重なる手には上位の順位を使う。盤上の候補は着手生成時に登録する。手数の最適化を行わない場合、途中の攻め番では各着手の生成時に囲いによる死にも調べる。コウ材なしで有利な盤面終端に進める手を生成できた場合、非ルートではその手だけを登録する。勝つ側・負ける側の手数も最適化するモードでは、それより前の候補も残す。全初手の値を返すモードでは、表示局面の全合法手を評価できるよう根の候補を残す。 [候補選択と比較](../crates/tsumego_core/src/solver/spec_engine.rs) · [グラフの展開](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) · [CNN](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) · [攻めの着手順補正](../crates/tsumego_core/src/solver/spec_engine/attack_order.rs) · [守りの着手順補正](../crates/tsumego_core/src/solver/spec_engine/defense_order.rs)
+1の次に11、続いて7の攻め側の眼埋めを判定する。眼埋めは過去の着手ヒントよりもこの順位を優先し、候補からは除かない。ほかの条件が重なる手には上位の順位を使う。手数の最適化を行わない場合、途中の攻め番では各着手の生成時に囲いによる死にも調べる。コウ材なしで有利な盤面終端に進める場合、途中の局面ではその一手で勝ちを証明できる。手数も最適化するモードでは、それより前の候補も残す。
+
+全初手モードでは表示局面の全合法手を評価する。途中の攻め番では、石を取らずに盤面終端の死にも生じない手の登録を、その手を読むまで保留できる。保留した応手も合法手数に含める。 [登録と証明の扱い](SEARCH_DATA.md#全初手の探索中に登録を保留する手) · [候補選択と比較](../crates/tsumego_core/src/solver/spec_engine.rs) · [グラフの展開](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) · [CNN](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) · [攻めの着手順補正](../crates/tsumego_core/src/solver/spec_engine/attack_order.rs) · [守りの着手順補正](../crates/tsumego_core/src/solver/spec_engine/defense_order.rs)
 
 CLI では盤面全体の情報を使うモデルも読み込める。区画集約版は、盤面を縦横3区画ずつに分け、石・着手領域・対象石・コウ禁の分布を集約する。位置を保つ版は、これらの盤面データを全点の配置を保って入力し、全盤にわたる四方向の畳み込みと周囲5×5の畳み込みを合わせ、1回の推論で全着点のスコアを出す。通常候補はスコアの降順で読む。 [学習と実行](VERIFICATION.md#現行仕様のcnn)
 

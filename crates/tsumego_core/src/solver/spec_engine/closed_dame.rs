@@ -6,6 +6,14 @@ mod pocket_oracle;
 const MAX_POCKET: u32 = 6;
 static POCKET_TABLE: &[(u32, u64)] = include!(concat!(env!("OUT_DIR"), "/pocket_table.rs"));
 
+// Local to the replies of one attacking position. A surviving target
+// chain cannot split, and extending a wall can only shrink its room.
+#[derive(Default)]
+pub(super) struct AttackRoom {
+    target: Bits,
+    base: Option<(Bits, bool, bool)>,
+}
+
 impl Grid {
     /// The attacker can kill the enclosed target, even if the defender plays first.
     pub(super) fn enclosed_target_is_dead(&self, board: Board, goals: Bits) -> bool {
@@ -13,17 +21,34 @@ impl Grid {
     }
 
     fn enclosed_target_captures(&self, board: Board, goals: Bits, verify_connections: bool) -> bool {
-        let Some(goal) = points(goals).next() else {
+        let empty = self.on_board & !board.occupied();
+        let wall = self.external_stones(board, empty, Side::Attack);
+        self.enclosed_with_wall(board, goals, wall, verify_connections, wall, &mut AttackRoom::default())
+    }
+
+    pub(super) fn attack_encloses(
+        &self, board: Board, goals: Bits, wall: Bits, original: Bits, room: &mut AttackRoom,
+    ) -> bool {
+        self.enclosed_with_wall(board, goals, wall, true, original, room)
+    }
+
+    fn enclosed_with_wall(
+        &self, board: Board, goals: Bits, wall: Bits, verify_connections: bool,
+        original: Bits, cache: &mut AttackRoom,
+    ) -> bool {
+        if goals == 0 {
             return false;
-        };
-        let defenders = board.stones(Side::Defense);
-        let target = self.block(goal, defenders);
+        }
+        if cache.target & goals == 0 {
+            cache.target = self.block(goals.trailing_zeros() as usize, board.stones(Side::Defense));
+            cache.base = None;
+        }
+        let target = cache.target;
         let empty = self.on_board & !board.occupied();
         let liberties = self.adjacent(target) & empty;
         if goals & !target != 0 || liberties & !self.region != 0 {
             return false;
         }
-        let wall = self.external_stones(board, empty, Side::Attack);
 
         // Working assumption: in this enclosed domain, insufficient eye
         // candidates imply the attacker can force capture, including in ko.
@@ -36,11 +61,21 @@ impl Grid {
             // remove an outside eye nor reserve a new wall connection.
             return !self.has_enough_eyes(target, outside, wall_neighbors, has_inner_eye);
         }
-        let reachable = self.connected(target, self.region & !wall);
-        let enclosed = self.target_is_enclosed(target, reachable, wall);
-        if enclosed
-            && !self.has_enough_eyes(target, reachable & !target, wall_neighbors, false)
-        {
+        // The shape test above and the connection test below depend on
+        // the stones in the room. Only this geometric test is shareable.
+        let inspect = |area: Bits| {
+            let reachable = self.connected(target, area & !wall);
+            let enclosed = self.target_is_enclosed(target, reachable, wall);
+            let dead = enclosed
+                && !self.has_enough_eyes(target, reachable & !target, wall_neighbors, false);
+            (reachable, enclosed, dead)
+        };
+        let (reachable, enclosed, dead) = if wall == original {
+            *cache.base.get_or_insert_with(|| inspect(self.region))
+        } else {
+            inspect(cache.base.map_or(self.region, |(area, _, _)| area & self.region))
+        };
+        if dead {
             return true;
         }
 
@@ -51,7 +86,7 @@ impl Grid {
         }
         let wider_wall = wall | protected;
         let original_room = reachable & !protected;
-        let connected = self.connected(target, self.region & !wider_wall);
+        let connected = self.connected(target, reachable & self.region & !wider_wall);
         let room = connected & !target;
         let wider_wall_neighbors = self.adjacent(wider_wall);
         if !self.target_is_enclosed(target, connected, wider_wall)
@@ -283,16 +318,20 @@ impl Grid {
     fn eye_candidates(
         &self, target: Bits, room: Bits, wall_neighbors: Bits,
     ) -> impl Iterator<Item = usize> + '_ {
+        // Filling all other points starts with the same first layer around
+        // the target. Each candidate excludes only itself from that layer.
         let reachable = target | room;
-        let all_touch_target = room & !self.adjacent(target) == 0;
+        let first = target | (self.adjacent(target) & room);
         points(room & !wall_neighbors).filter(move |&point| {
-            let unfilled = reachable & !(1 << point);
-            let filled = if all_touch_target {
-                unfilled
-            } else {
-                self.connected(target, unfilled)
-            };
-            self.edges[point] & !filled == 0
+            let neighbors = self.edges[point];
+            if neighbors & !first == 0 {
+                return true;
+            }
+            if neighbors & !reachable != 0 {
+                return false;
+            }
+            let keep = !(1 << point);
+            neighbors & !self.connected(first & keep, reachable & keep) == 0
         })
     }
 
@@ -569,6 +608,25 @@ mod tests {
         grid.validate(config.board, goal).unwrap();
         grid.anchor_walls(config.board, goal);
         assert!(!grid.enclosed_target_is_dead(config.board, goal));
+    }
+
+    #[test]
+    fn shared_first_layer_matches_filling_around_each_candidate() {
+        // Cover every partition of a 3x3 grid into target, room and wall.
+        let grid = Grid::new(3, 3, 0x1ff).unwrap();
+        for target in 1..=grid.on_board {
+            let free = grid.on_board & !target;
+            let mut room = free;
+            while room != 0 {
+                let wall_neighbors = grid.adjacent(free & !room);
+                let expected = points(room & !wall_neighbors).filter(|&point| {
+                    let filled = grid.connected(target, (target | room) & !(1 << point));
+                    grid.edges[point] & !filled == 0
+                });
+                assert!(grid.eye_candidates(target, room, wall_neighbors).eq(expected));
+                room = (room - 1) & free;
+            }
+        }
     }
 
     #[test]

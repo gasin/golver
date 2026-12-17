@@ -132,7 +132,7 @@ impl BoardNode {
         self.meta |= Self::DEATH_CHECKED;
     }
 
-    fn ban(&self) -> Option<u8> {
+    pub(super) fn ban(&self) -> Option<u8> {
         let point = (self.meta >> Self::BAN_SHIFT) as u8;
         (point != u8::MAX).then_some(point)
     }
@@ -323,6 +323,29 @@ impl BoardIndex {
         index
     }
 
+    fn packed_hash(seed: u64, key: u64) -> u64 {
+        // SplitMix64 finalizer for a single seeded integer key.
+        let mut mixed = key ^ seed;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d049bb133111eb);
+        mixed ^ (mixed >> 31)
+    }
+
+    pub(super) fn existing_ordinary(&self, config: Config) -> Option<u32> {
+        debug_assert!(config.ban.is_none());
+        let layout = config.layout();
+        let board = match &self.layouts.0 {
+            LayoutStorage::Wide(layouts) => self.boards.find(
+                self.board_hash.hash_one(layout.board), |id| layouts[*id as usize] == layout,
+            ),
+            LayoutStorage::Packed { codec, keys } => {
+                let key = codec.encode(layout);
+                self.boards.find(Self::packed_hash(self.packed_seed, key), |id| keys[*id as usize] == key)
+            }
+        }?;
+        Some(self.ordinary[*board as usize][config.turn as usize]?.get() - 1)
+    }
+
     pub(super) fn node(&mut self, config: Config, nodes: &mut BoardNodes) -> Result<u32> {
         let layout = config.layout();
         let hash = &self.board_hash;
@@ -337,11 +360,7 @@ impl BoardIndex {
             }
             LayoutStorage::Packed { codec, keys } => {
                 Self::intern(&mut self.boards, keys, codec.encode(layout), |key| {
-                    // SplitMix64 finalizer for a single seeded integer key.
-                    let mut mixed = key ^ seed;
-                    mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-                    mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d049bb133111eb);
-                    mixed ^ (mixed >> 31)
+                    Self::packed_hash(seed, key)
                 })
             }
         }?;
@@ -537,6 +556,14 @@ impl RootProofs {
         Ok(())
     }
 
+    pub(super) fn win_in_one(&mut self, id: usize, mover: Side, nodes: &BoardNodes) -> Result<()> {
+        self.facts.resize_with(nodes.len(), RootFact::default)?;
+        self.facts[id].remaining = 1;
+        self.observe(id as u32, mover, BoardProof { winner: mover, distance: 0 });
+        self.propagate(nodes);
+        Ok(())
+    }
+
     fn prove_terminal(&mut self, id: u32, winner: Side) {
         let fact = &mut self.facts[id as usize];
         if fact.winner.is_none() {
@@ -589,6 +616,11 @@ impl RootProofs {
                 if !ko && edge.requires_ko(node.ban()) {
                     continue;
                 }
+                // The legal count includes unresolved edges. They cannot
+                // contribute to an all-replies proof until attached.
+                if edge.deferred() {
+                    continue;
+                }
                 let child = edge.child() as usize;
                 if let Some(winner) = nodes[child].terminal() {
                     self.prove_terminal(edge.child(), winner);
@@ -604,6 +636,19 @@ impl RootProofs {
             }
         }
         self.propagate(nodes);
+        Ok(())
+    }
+
+    pub(super) fn attach(&mut self, parent: u32, child: u32, nodes: &BoardNodes) -> Result<()> {
+        self.facts.resize_with(nodes.len(), RootFact::default)?;
+        if self.facts[parent as usize].winner.is_none() {
+            if let Some(proof) = self.proof(child as usize) {
+                self.observe(parent, nodes[parent as usize].turn(), proof);
+                self.propagate(nodes);
+            } else {
+                self.add_parent(child as usize, parent)?;
+            }
+        }
         Ok(())
     }
 
@@ -733,6 +778,18 @@ pub(super) struct BoardEdge {
 }
 
 impl BoardEdge {
+    // Node allocation checks the one-based encoding, so this cannot be a real ID.
+    pub(super) const DEFERRED: u32 = u32::MAX;
+
+    pub(super) fn deferred(&self) -> bool {
+        self.child == Self::DEFERRED
+    }
+
+    pub(super) fn attach(&mut self, id: u32) {
+        debug_assert!(self.deferred() && id != Self::DEFERRED);
+        self.child = id;
+    }
+
     const PASS: u16 = Bits::BITS as u16;
     const IRREVERSIBLE: u16 = 1 << 8;
     const LARGE_ATARI: u16 = 1 << 9;

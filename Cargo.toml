@@ -8,3 +8,7 @@ members = [
     "crates/tsumego_web",
     "crates/tsumego_wasm",
 ]
+
+# Let LLVM optimize across the board, proof and search modules together.
+[profile.release.package.tsumego_core]
+codegen-units = 1
