@@ -7,7 +7,7 @@ fn defending_dame_is_excluded_only_when_bound_by_a_target_chain() {
     let grid = Grid::new(5, 5, domain).unwrap();
     let wall = (1 << 5) | (1 << 6);
     let defenders = (0b11 << 7) | (0b11 << 12) | (0b1111 << 15) | (1 << 24);
-    let search = Search::new(grid, 100, true, false);
+    let ctx = BoardContext::new(grid, 100);
     let config = Config {
         board: Board([wall, defenders]),
         turn: Side::Defense,
@@ -15,7 +15,7 @@ fn defending_dame_is_excluded_only_when_bound_by_a_target_chain() {
         goals: 1 << 7,
     };
     let searched = |position, movement| {
-        search.generate_children_in(position, true, domain)
+        ctx.generate_children_in(position, true, domain)
             .any(|child| child.movement == movement)
     };
     for point in [10, 11] {
@@ -48,9 +48,9 @@ fn attack_tightens_shared_liberties_before_filling_its_own_eye() {
     grid.anchor_walls(board, c.goals);
     let search = Search::new(grid, 10_000, true, false);
     let order = |q| {
-        let mv = search.generate_children(c, true)
+        let mv = search.board.generate_children(c, true)
             .find(|m| m.movement == Move::Play(q)).unwrap();
-        let child = search.generated_child(c, mv, None);
+        let child = search.board.generated_child(c, mv, None);
         search.candidate_order(c, &child, None, None, 0)
     };
     assert!(order(2) < order(8));
@@ -68,7 +68,7 @@ fn an_isolated_defensive_atari_stays_ahead_of_pass_and_behind_other_plays() {
         goals: 1 << 8,
     };
     let order = |movement, reply| {
-        let child = search.generate_children(config, true)
+        let child = search.board.generate_children(config, true)
             .find(|child| child.movement == movement)
             .expect("the move is legal");
         let child = Child {
@@ -77,7 +77,7 @@ fn an_isolated_defensive_atari_stays_ahead_of_pass_and_behind_other_plays() {
             config: child.config,
             irreversible: child.irreversible,
             irreversible_if_fresh: child.irreversible_if_fresh,
-            priority: Search::move_priority(config, child.config, child.terminal),
+            priority: BoardContext::move_priority(config, child.config, child.terminal),
             large_atari: child.large_atari,
         };
         search.candidate_order(config, &child, None, reply, 0)
@@ -167,7 +167,7 @@ fn a_capture_creating_a_ko_keeps_its_usual_order() {
         turn: Side::Defense,
         ban: None,
     };
-    search.grid.validate(config.board, config.goals).unwrap();
+    search.board.grid.validate(config.board, config.goals).unwrap();
     let children = search.children(Position::root(config)).unwrap();
     let capture = children.iter().find(|child| child.movement == Move::Play(12)).unwrap();
     assert_eq!(capture.config.ban, Some(7));
@@ -204,19 +204,19 @@ fn attack_siblings_agree_with_separate_enclosure_checks() {
             continue;
         }
         grid.anchor_walls(board, goal);
-        let search = Search::new(grid, 100, true, true);
-        let walls = search.grid.current_walls(board);
+        let ctx = BoardContext::new(grid, 100);
+        let walls = ctx.grid.current_walls(board);
         for goals in [goal, defense] {
             let c = Config { board, goals, turn: Side::Attack, ban: None };
-            for child in search.plays_with_walls(c, true, region, walls, true) {
+            for child in ctx.plays_with_walls(c, true, region, walls, true) {
                 if child.movement == Move::Pass || child.config.goals == 0 {
                     continue;
                 }
                 let after = child.config.board;
-                let new_wall = search.grid.current_walls(after)[Side::Attack as usize];
+                let new_wall = ctx.grid.current_walls(after)[Side::Attack as usize];
                 exposed |= defense & !after.occupied() & !region != 0;
                 grew |= new_wall != walls[Side::Attack as usize];
-                let dead = search.grid.enclosed_target_is_dead(after, child.config.goals);
+                let dead = ctx.grid.enclosed_target_is_dead(after, child.config.goals);
                 assert_eq!(child.terminal, dead.then_some(Side::Attack));
             }
         }
@@ -246,21 +246,21 @@ fn ko_shape_matches_replaying_the_capture_on_small_boards() {
             if grid.validate(board, 1 << goal).is_err() {
                 continue;
             }
-            let mut reference = Search::new(grid.clone(), 100, true, true);
+            let mut reference = BoardContext::new(grid.clone(), 100);
             let mut anchored = grid;
             anchored.anchor_walls(board, 1 << goal);
-            let search = Search::new(anchored, 100, true, true);
+            let ctx = BoardContext::new(anchored, 100);
             for turn in [Side::Attack, Side::Defense] {
                 let c = Config { board, turn, ban: None, goals: 1 << goal };
                 let expected: Vec<_> = reference.generate_children_in(c, true, region).collect();
-                let observed: Vec<_> = search.generate_children_in(c, true, region).collect();
+                let observed: Vec<_> = ctx.generate_children_in(c, true, region).collect();
                 assert_eq!(expected.len(), observed.len());
                 for (child, original) in observed.into_iter().zip(expected) {
                     assert_eq!(child.movement, original.movement);
                     assert_eq!(child.config, original.config);
                     assert_eq!(child.irreversible, original.irreversible);
                     if let Some(winner) = child.terminal {
-                        assert_eq!(reference.board_end(child.config, false), Ok(Some(winner)));
+                        assert_eq!(reference.terminal(child.config, false), Ok(Some(winner)));
                     }
                     let captured = board.stones(turn.other()) & !child.config.board.stones(turn.other());
                     let restored = points(captured)
@@ -290,14 +290,14 @@ fn an_immediate_paid_ko_return_closes_the_window_without_expanding_the_reply_nod
         let config = Config { board, turn: mover, ban: Some(17), goals };
         grid.validate(board, goals).unwrap();
         let mut search = Search::new(grid.clone(), 1000, true, true);
-        search.pending_graph = Some(Box::new(BoardBuilder::new(&mut search, config, true).unwrap()));
+        search.pending_graph = Some(Box::new(BoardBuilder::new(&mut search.board, config, true).unwrap()));
         let parent = Position { node: Some(0), ..Position::root(config) };
         let child = search.children(parent).unwrap().into_iter()
             .find(|child| child.movement == Move::Play(17)).unwrap();
         assert!(!child.irreversible);
         let next = parent.child(&child);
         let node = next.node.unwrap() as usize;
-        let reply = search.generate_children(next.config, true)
+        let reply = search.board.generate_children(next.config, true)
             .find(|reply| reply.movement == Move::Play(12)).unwrap();
         assert_eq!(reply.config, parent.config);
         assert!(!reply.irreversible);
@@ -309,22 +309,22 @@ fn an_immediate_paid_ko_return_closes_the_window_without_expanding_the_reply_nod
             Side::Defense => (Some(bound), None),
             Side::Attack => (None, Some(bound)),
         };
-        let expanded = search.board_states;
+        let expanded = search.board.metrics.board_states;
         assert_eq!(
             search.child_value(parent, &child, &mut epoch, &mut ReplyOrder::default(), alpha, beta),
             Ok(bound),
         );
-        assert_eq!(search.board_states, expanded);
+        assert_eq!(search.board.metrics.board_states, expanded);
         assert!(!search.pending_graph.as_ref().unwrap().nodes[node].expanded());
 
         // Resolve board terminals separately to count only recursive reads.
         let children = search.children(next).unwrap();
         assert_eq!(search.immediate_board_win(next.config.turn, &children), Ok(None));
-        let expanded = search.board_states;
-        let evaluated = search.rule_states;
+        let expanded = search.board.metrics.board_states;
+        let evaluated = search.board.metrics.rule_states;
         assert_eq!(search.value(next, &mut epoch, &mut ReplyOrder::default(), alpha, beta), Ok(bound));
-        assert_eq!(search.rule_states - evaluated, 2);
-        assert_eq!(search.board_states, expanded);
+        assert_eq!(search.board.metrics.rule_states - evaluated, 2);
+        assert_eq!(search.board.metrics.board_states, expanded);
     }
 }
 
@@ -342,9 +342,8 @@ fn one_liberty_can_capture_two_distinct_opposing_chains() {
     };
     grid.validate(root.board, root.goals).unwrap();
     let expected = grid.place(root.board, root.turn, 7).unwrap();
-    let search = Search::new(grid, 1_000, true, true);
-    let child = search
-        .generate_children(root, true)
+    let ctx = BoardContext::new(grid, 1_000);
+    let child = ctx.generate_children(root, true)
         .find(|child| child.movement == Move::Play(7))
         .unwrap();
     assert_eq!(child.config.board, expected);
@@ -356,17 +355,17 @@ fn one_liberty_can_capture_two_distinct_opposing_chains() {
 #[test]
 fn an_outside_liberty_proves_life_for_the_connected_target() {
     let grid = Grid::new(5, 1, 0b0_1010).unwrap();
-    let mut search = Search::new(grid, 100, true, true);
+    let mut ctx = BoardContext::new(grid, 100);
     let root = Config {
         board: Board([0, 1]),
         turn: Side::Defense,
         ban: None,
         goals: 1,
     };
-    let children: Vec<_> = search.generate_children_in(root, true, search.grid.region).collect();
+    let children: Vec<_> = ctx.generate_children_in(root, true, ctx.grid.region).collect();
     assert_eq!(children[0].movement, Move::Play(1));
     assert_eq!(children[0].terminal, Some(Side::Defense));
-    assert_eq!(search.board_end(children[0].config, false).unwrap(), Some(Side::Defense));
+    assert_eq!(ctx.terminal(children[0].config, false).unwrap(), Some(Side::Defense));
     assert_eq!(children[1].movement, Move::Play(3));
     assert!(children[1].irreversible);
     assert!(children[1].terminal.is_none());
@@ -374,14 +373,14 @@ fn an_outside_liberty_proves_life_for_the_connected_target() {
 
 #[test]
 fn extending_the_target_chain_is_irreversible_without_proving_life() {
-    let search = Search::new(Grid::new(4, 2, 0xff).unwrap(), 100, true, true);
+    let ctx = BoardContext::new(Grid::new(4, 2, 0xff).unwrap(), 100);
     let root = Config {
         board: Board([0, 1]),
         turn: Side::Defense,
         ban: None,
         goals: 1,
     };
-    let children: Vec<_> = search.generate_children(root, true).collect();
+    let children: Vec<_> = ctx.generate_children(root, true).collect();
     let attached = children.iter().find(|child| child.movement == Move::Play(1)).unwrap();
     assert_eq!(attached.config.goals, root.goals);
     assert_eq!(attached.terminal, None);
@@ -415,7 +414,7 @@ fn two_forced_connections_cut_only_a_fresh_point() {
     let mut pending = vec![after];
     while let Some(config) = pending.pop() {
         assert_ne!(config.board.stones(Side::Defense) & (1 << 5), 0);
-        for next in search.generate_legal_children_in(config, true, domain) {
+        for next in search.board.generate_legal_children_in(config, true, domain) {
             if !next.irreversible && visited.insert(next.config) {
                 pending.push(next.config);
             }
@@ -449,15 +448,14 @@ fn two_forced_connections_cut_only_a_fresh_point() {
 
 #[test]
 fn capturing_an_outside_stone_is_an_irreversible_change() {
-    let search = Search::new(Grid::new(3, 2, 0b11_0110).unwrap(), 100, true, true);
+    let ctx = BoardContext::new(Grid::new(3, 2, 0b11_0110).unwrap(), 100);
     let root = Config {
         board: Board([1 << 3, (1 << 5) | 1]),
         turn: Side::Attack,
         ban: None,
         goals: 1 << 5,
     };
-    let capture = search
-        .generate_children(root, true)
+    let capture = ctx.generate_children(root, true)
         .find(|child| child.movement == Move::Play(1))
         .unwrap();
     assert_eq!(capture.config.board.stones(Side::Defense), root.goals);
@@ -490,8 +488,8 @@ fn endpoint_search_matches_exact_search_after_a_replayed_move() {
         for turn in [Side::Attack, Side::Defense] {
             let config = Config { board, goals, turn, ban: None };
             let root = Position::root(config);
-            let mut reference = Search::new(grid.clone(), 100_000, true, true);
-            if reference.board_end(config, true).unwrap().is_some() {
+            let mut reference = BoardContext::new(grid.clone(), 100_000);
+            if reference.terminal(config, true).unwrap().is_some() {
                 continue;
             }
             let children: Vec<_> = reference.generate_legal_children_in(
@@ -527,13 +525,13 @@ fn an_upper_bound_of_dead_is_an_exact_cached_value() {
         ban: None,
         goals: 0,
     };
-    search.pending_graph = Some(Box::new(BoardBuilder::new(&mut search, config, true).unwrap()));
+    search.pending_graph = Some(Box::new(BoardBuilder::new(&mut search.board, config, true).unwrap()));
     let p = Position { node: Some(0), ..Position::root(config) };
     let mut replies = ReplyOrder::default();
     assert_eq!(search.entry_value(p, &mut replies, Some(Value::Dead), None), Ok(Value::Dead));
-    let evaluated = search.rule_states;
+    let evaluated = search.board.metrics.rule_states;
     assert_eq!(search.entry_value(p, &mut ReplyOrder::default(), None, None), Ok(Value::Dead));
-    assert_eq!(search.rule_states, evaluated);
+    assert_eq!(search.board.metrics.rule_states, evaluated);
     assert_eq!(search.entries.winner(0, p.resources.index()), Some(Side::Attack));
 }
 
@@ -547,26 +545,25 @@ fn a_permanent_wall_separates_moves_and_board_terminal_facts() {
         ban: None,
     };
     let grid = Grid::new(5, 5, ((1 << 25) - 1) & !(1 << 3)).unwrap();
-    let mut reference = Search::new(grid.clone(), 100, true, true);
+    let mut reference = BoardContext::new(grid.clone(), 100);
     let mut anchored = grid;
     anchored.anchor_walls(root.board, root.goals);
     assert_eq!(anchored.walls[Side::Attack as usize].stones, wall);
-    let mut search = Search::new(anchored, 100, true, true);
-    let remote = search
-        .generate_children_in(root, true, search.grid.region)
+    let mut ctx = BoardContext::new(anchored, 100);
+    let remote = ctx.generate_children_in(root, true, ctx.grid.region)
         .find(|child| child.movement == Move::Play(4))
         .unwrap()
         .config;
-    assert!(!search.generate_children(root, true)
+    assert!(!ctx.generate_children(root, true)
         .any(|child| child.movement == Move::Play(4)));
     assert_ne!(root.board, remote.board);
-    let terminal = search.board_end(root, true).unwrap();
-    let attack_states = search.attack_states;
-    assert_eq!(search.board_end(remote, true), Ok(terminal));
-    assert_eq!(search.attack_states, attack_states);
-    assert_eq!(reference.board_end(root, true), Ok(terminal));
-    assert_eq!(reference.board_end(remote, true), Ok(terminal));
-    assert!(reference.attack_states > attack_states);
+    let terminal = ctx.terminal(root, true).unwrap();
+    let attack_states = ctx.metrics.attack_states;
+    assert_eq!(ctx.terminal(remote, true), Ok(terminal));
+    assert_eq!(ctx.metrics.attack_states, attack_states);
+    assert_eq!(reference.terminal(root, true), Ok(terminal));
+    assert_eq!(reference.terminal(remote, true), Ok(terminal));
+    assert!(reference.metrics.attack_states > attack_states);
 }
 
 #[test]
@@ -612,7 +609,7 @@ fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
     let first = Move::Play(10);
     let second = Move::Play(11);
     let search = Search::new(grid.clone(), 100_000, true, true);
-    let moves = |config, ko| search.generate_children(config, ko)
+    let moves = |config, ko| search.board.generate_children(config, ko)
         .map(|child| child.movement).collect::<Vec<_>>();
     let regular = moves(root, true);
     assert!(regular.contains(&first) && !regular.contains(&second));
@@ -653,7 +650,7 @@ fn a_region_containing_a_non_liberty_is_not_dame() {
     assert_eq!(defense_order::dame_regions(&grid, root.board) & (0b11 << 10), 0);
     assert_eq!(defense_order::target_dame_regions(&grid, root.board, root.goals, grid.current_walls(root.board)[0]), 0);
     let mut search = Search::new(grid, 100_000, true, true);
-    let capture = search.generate_children(root, true)
+    let capture = search.board.generate_children(root, true)
         .find(|child| child.movement == Move::Play(11)).unwrap();
     assert_eq!(capture.terminal, Some(Side::Attack));
     search.configure_on_demand();
@@ -671,15 +668,15 @@ fn extending_a_permanent_wall_removes_moves_beyond_the_new_partition() {
     };
     let mut grid = Grid::new(5, 5, domain).unwrap();
     grid.anchor_walls(root.board, root.goals);
-    let search = Search::new(grid, 100, true, true);
+    let ctx = BoardContext::new(grid, 100);
     let remote = Move::Play(4);
-    assert!(search.generate_children(root, true).any(|child| child.movement == remote));
-    let closure = search.generate_children(root, true)
+    assert!(ctx.generate_children(root, true).any(|child| child.movement == remote));
+    let closure = ctx.generate_children(root, true)
         .find(|child| child.movement == Move::Play(12)).unwrap();
     assert!(closure.irreversible);
-    assert!(search.generate_children_in(closure.config, true, domain)
+    assert!(ctx.generate_children_in(closure.config, true, domain)
         .any(|child| child.movement == remote));
-    let moves: Vec<_> = search.generate_children(closure.config, true)
+    let moves: Vec<_> = ctx.generate_children(closure.config, true)
         .map(|child| child.movement).collect();
     assert!(!moves.contains(&remote));
     assert!(moves.contains(&Move::Play(1)) && moves.contains(&Move::Pass));
@@ -713,9 +710,9 @@ fn can_capture_a_chain_after_removing_another_chain_first() {
     let chain = grid.block(target, board.stones(Side::Defense));
     let liberties = grid.adjacent(chain) & !board.occupied();
     assert!(!grid.can_fill_liberties(board, liberties));
-    let mut search = Search::new(grid, 100, true, true);
-    assert!(search.capturable(board, target).unwrap());
-    assert!(search.attack_states > 1);
+    let mut ctx = BoardContext::new(grid, 100);
+    assert!(ctx.capturable(board, target).unwrap());
+    assert!(ctx.metrics.attack_states > 1);
 }
 
 #[test]
@@ -735,7 +732,7 @@ fn two_chains_can_share_an_empty_two_point_eye_and_a_second_eye() {
     assert!(grid.shared_eye_joins(board, target, liberties)
         .any(|joined| grid.joined_chain_has_board_life(joined)));
 
-    let mut search = Search::new(grid.clone(), 100, true, true);
+    let mut ctx = BoardContext::new(grid.clone(), 100);
     for turn in [Side::Attack, Side::Defense] {
         let config = Config {
             board,
@@ -743,7 +740,7 @@ fn two_chains_can_share_an_empty_two_point_eye_and_a_second_eye() {
             turn,
             ban: None,
         };
-        assert_eq!(search.board_end(config, false), Ok(Some(Side::Defense)));
+        assert_eq!(ctx.terminal(config, false), Ok(Some(Side::Defense)));
     }
     let before = Board([0, board.stones(Side::Defense) & !(1 << 4)]);
     let root = Config {
@@ -752,8 +749,7 @@ fn two_chains_can_share_an_empty_two_point_eye_and_a_second_eye() {
         turn: Side::Defense,
         ban: None,
     };
-    let child = search
-        .generate_children(root, true)
+    let child = ctx.generate_children(root, true)
         .find(|child| child.movement == Move::Play(4))
         .unwrap();
     assert_eq!(child.terminal, Some(Side::Defense));
@@ -772,8 +768,8 @@ fn the_other_chain_can_supply_the_second_eye() {
     let grid = Grid::new(4, 4, 0xffff).unwrap();
     let board = Board([1 << 8, 17 | 1732]);
     grid.validate(board, 1).unwrap();
-    let mut search = Search::new(grid.clone(), 100, true, true);
-    assert!(search.capturable(board, 0).unwrap());
+    let mut ctx = BoardContext::new(grid.clone(), 100);
+    assert!(ctx.capturable(board, 0).unwrap());
     for turn in [Side::Attack, Side::Defense] {
         let config = Config {
             board,
@@ -781,13 +777,13 @@ fn the_other_chain_can_supply_the_second_eye() {
             turn,
             ban: None,
         };
-        assert_eq!(search.board_end(config, false), Ok(Some(Side::Defense)));
+        assert_eq!(ctx.terminal(config, false), Ok(Some(Side::Defense)));
     }
     let played = grid.place(board, Side::Attack, 1).unwrap();
     let captured = grid.place(played, Side::Attack, 5).unwrap();
     assert_eq!(captured.stones(Side::Defense) & 1, 0);
     let connected = grid.place(played, Side::Defense, 5).unwrap();
-    assert!(!search.capturable(connected, 0).unwrap());
+    assert!(!ctx.capturable(connected, 0).unwrap());
 }
 
 #[test]
@@ -827,7 +823,7 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
     };
     grid.validate(root.board, root.goals).unwrap();
     let mut search = Search::new(grid, 100, true, true);
-    let mut graph = BoardBuilder::new(&mut search, root, false).unwrap();
+    let mut graph = BoardBuilder::new(&mut search.board, root, false).unwrap();
     graph.enable_phase_proofs(true);
     search.pending_graph = Some(Box::new(graph));
     let position = Position { node: Some(0), ..Position::root(root) };
@@ -839,9 +835,9 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
     let id = capture.node.unwrap() as usize;
     assert_eq!(graph.known_terminal(id), Some(Some(Side::Defense)));
     assert_eq!(graph.phase_proof(id, false).unwrap().distance, 0);
-    let charged = search.rule_states;
+    let charged = search.board.metrics.rule_states;
     assert_eq!(search.immediate_board_win(Side::Defense, &children), Ok(Some(Move::Play(8))));
-    assert_eq!(search.rule_states, charged);
+    assert_eq!(search.board.metrics.rule_states, charged);
 }
 
 #[test]
@@ -849,8 +845,8 @@ fn a_shared_pair_cannot_connect_a_chain_touching_only_one_point() {
     let grid = Grid::new(4, 3, 0xfff).unwrap();
     let board = Board([1 << 4, 1 | (1 << 3) | (0b111 << 5)]);
     grid.validate(board, 1).unwrap();
-    let mut search = Search::new(grid.clone(), 100, true, true);
-    assert_eq!(search.evaluate_board_life(board, 1), Ok(None));
+    let mut ctx = BoardContext::new(grid.clone(), 100);
+    assert_eq!(ctx.evaluate_board_life(board, 1), Ok(None));
     let captured = grid.place(board, Side::Attack, 1).unwrap();
     assert_eq!(captured.stones(Side::Defense) & 1, 0);
 }
@@ -952,7 +948,7 @@ fn a_winning_move_cut_preserves_the_root_choices_and_trace() {
     let id = pass.child() as usize;
     let node = &search.board_graph.nodes[id];
     let config = node.config(&search.board_graph.layouts);
-    assert!(node.edges().len() < search.generate_children(config, true).count());
+    assert!(node.edges().len() < search.board.generate_children(config, true).count());
 }
 
 #[test]
@@ -982,7 +978,7 @@ fn opponent_capture_promotes_the_current_play_at_the_same_point() {
 fn opponent_life_uses_the_current_board_with_the_other_side_to_move() {
     let region = (1 << 7) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 17);
     let grid = Grid::new(5, 5, region).unwrap();
-    let search = Search::new(grid, 100, true, true);
+    let ctx = BoardContext::new(grid, 100);
     let config = Config {
         board: Board([0, 1 << 12]),
         turn: Side::Attack,
@@ -990,14 +986,14 @@ fn opponent_life_uses_the_current_board_with_the_other_side_to_move() {
         goals: 1 << 12,
     };
     let candidates = 1 << 13;
-    assert_eq!(search.opponent_terminal_points(config, candidates), candidates);
+    assert_eq!(ctx.opponent_terminal_points(config, candidates), candidates);
 }
 
 #[test]
 fn closing_two_separate_pockets_certifies_life_during_move_generation() {
     let region = (1 << 18) - 1;
     let opening = (1 << 7) | (1 << 8) | (1 << 9) | (1 << 10);
-    let mut search = Search::new(Grid::new(6, 3, region).unwrap(), 100, true, true);
+    let mut ctx = BoardContext::new(Grid::new(6, 3, region).unwrap(), 100);
     for intruder in [0, 1 << 8] {
         let config = Config {
             board: Board([intruder, region & !opening]),
@@ -1005,33 +1001,31 @@ fn closing_two_separate_pockets_certifies_life_during_move_generation() {
             ban: None,
             goals: 1,
         };
-        assert_eq!(search.board_end(config, false), Ok(None));
+        assert_eq!(ctx.terminal(config, false), Ok(None));
 
         // Closing point 9 separates a two-point pocket from point 10.
         // The larger pocket can contain an attacker with one liberty.
-        let child = search
-            .generate_children(config, true)
+        let child = ctx.generate_children(config, true)
             .find(|child| child.movement == Move::Play(9))
             .unwrap();
         assert_eq!(child.terminal, Some(Side::Defense));
-        assert_eq!(search.board_end(child.config, false), Ok(Some(Side::Defense)));
+        assert_eq!(ctx.terminal(child.config, false), Ok(Some(Side::Defense)));
     }
 }
 
 #[test]
 fn joining_a_target_with_two_isolated_eyes_certifies_life() {
     let grid = Grid::new(3, 3, 0b111_111_111).unwrap();
-    let mut search = Search::new(grid, 100, true, true);
+    let mut ctx = BoardContext::new(grid, 100);
     let root = Config {
         board: Board([0, 0b101_101_101]),
         turn: Side::Defense,
         goals: 1,
         ban: None,
     };
-    let child = search
-        .generate_children(root, true)
+    let child = ctx.generate_children(root, true)
         .find(|child| child.movement == Move::Play(4))
         .unwrap();
     assert_eq!(child.terminal, Some(Side::Defense));
-    assert_eq!(search.board_end(child.config, false), Ok(Some(Side::Defense)));
+    assert_eq!(ctx.terminal(child.config, false), Ok(Some(Side::Defense)));
 }

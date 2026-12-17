@@ -1,9 +1,9 @@
 //! Board-only life and death checks. Revisit adjudication belongs to Search::inspect.
 
-use super::{points, Bits, Board, Config, Result, Search, Side};
+use super::{points, Bits, Board, BoardContext, Config, Result, Side};
 use smallvec::SmallVec;
 
-impl Search<'_> {
+impl BoardContext {
     pub(super) fn capturable(&mut self, board: Board, goal: usize) -> Result<bool> {
         let target = self.grid.block(goal, board.stones(Side::Defense));
         let liberties = self.grid.adjacent(target) & !board.occupied();
@@ -13,8 +13,7 @@ impl Search<'_> {
     fn capturable_chain(&mut self, mut board: Board, target: Bits, mut liberties: Bits) -> Result<bool> {
         let wall = self.grid.walls[Side::Defense as usize];
         loop {
-            self.charge()?;
-            self.attack_states += 1;
+            self.charge_attack()?;
             let defenders = board.stones(Side::Defense) & !wall.stones;
             if target & (wall.adjacent | wall.stones) != 0 || liberties & !self.grid.region != 0 {
                 return Ok(false);
@@ -56,25 +55,25 @@ impl Search<'_> {
         }
     }
 
-    pub(super) fn board_end(&mut self, c: Config, cache_life: bool) -> Result<Option<Side>> {
+    pub(super) fn terminal(&mut self, c: Config, cache_life: bool) -> Result<Option<Side>> {
         // Enclosure derives the current wall from the full board. Only
         // the life test uses a local cache key.
         if c.goals == 0 || self.grid.enclosed_target_is_dead(c.board, c.goals) {
             return Ok(Some(Side::Attack));
         }
-        self.board_life(c, cache_life)
+        self.life(c, cache_life)
     }
 
-    pub(super) fn board_life(&mut self, c: Config, cache_life: bool) -> Result<Option<Side>> {
+    pub(super) fn life(&mut self, c: Config, cache_life: bool) -> Result<Option<Side>> {
         let key = self.grid.terminal_key(c);
         if cache_life {
-            if let Some(&value) = self.end.get(&key) {
+            if let Some(&value) = self.life_cache.get(&key) {
                 return Ok(value);
             }
         }
         let alive = self.evaluate_board_life(key.0, key.1)?;
         if cache_life {
-            self.end.insert(key, alive);
+            self.life_cache.insert(key, alive);
         }
         Ok(alive)
     }

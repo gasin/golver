@@ -330,9 +330,9 @@ fn corner_capture(search: &Search<'_>, p: Position, epoch: &mut Epoch, left: usi
     }
 
     let prefix = epoch.push(p, None);
-    let mut moves = search.generate_legal_children_in(p.config, p.resources.ko, search.grid.region);
+    let mut moves = search.board.generate_legal_children_in(p.config, p.resources.ko, search.board.grid.region);
     let mut wins = |mv| {
-        let child = search.generated_child(p.config, mv, None);
+        let child = search.board.generated_child(p.config, mv, None);
         corner_capture(search, p.child(&child), epoch, left - 1)
     };
     let result = match p.config.turn {
@@ -415,13 +415,13 @@ fn x2_bent_four_does_not_override_a_pass_revisit() {
     let mut before = Position::root(c);
     before.resources.pass = false;
     before.resources.ko = false;
-    let pass = search.generate_children(c, false)
+    let pass = search.board.generate_children(c, false)
         .find(|m| m.movement == Move::Pass).unwrap();
-    let after = before.child(&search.generated_child(c, pass, None));
+    let after = before.child(&search.board.generated_child(c, pass, None));
     let mut epoch = Epoch::default();
-    let before_moves = search.generated_moves.get();
+    let before_moves = search.board.metrics.generated_moves.get();
     assert_eq!(search.value(after, &mut epoch, &mut ReplyOrder::default(), None, None), Ok(Value::Dead));
-    assert_eq!(search.generated_moves.get(), before_moves);
+    assert_eq!(search.board.metrics.generated_moves.get(), before_moves);
     epoch.push(before, None);
     assert_eq!(search.value(after, &mut epoch, &mut ReplyOrder::default(), None, None), Ok(Value::Alive));
 }

@@ -1,6 +1,7 @@
 use std::ops::Range;
 
-use super::{BoardBuilder, Result, Search, Side};
+use super::{BoardBuilder, BoardContext, Result, Side};
+use super::super::finite_proof::Guidance;
 
 const UNSEEN: u32 = u32::MAX;
 
@@ -54,18 +55,20 @@ impl BoardBuilder {
     /// exit cannot return to its source, so every cycle in the region is visible.
     pub(in crate::solver::spec_engine) fn complete_region(
         &mut self,
-        search: &mut Search<'_>,
+        ctx: &mut BoardContext,
+        guidance: &mut Guidance<'_>,
         start: usize,
     ) -> Result<Option<Side>> {
         let mut scratch = std::mem::take(&mut self.region_scratch);
-        let result = self.complete_region_with(search, start, &mut scratch);
+        let result = self.complete_region_with(ctx, guidance, start, &mut scratch);
         self.region_scratch = scratch;
         result
     }
 
     fn complete_region_with(
         &mut self,
-        search: &mut Search<'_>,
+        ctx: &mut BoardContext,
+        guidance: &mut Guidance<'_>,
         start: usize,
         scratch: &mut RegionScratch,
     ) -> Result<Option<Side>> {
@@ -80,9 +83,9 @@ impl BoardBuilder {
         while let Some(&id) = members.get(cursor) {
             cursor += 1;
             if !self.nodes[id].expanded() {
-                self.expand(search, id)?;
-                search.advance_demand_guide(self)?;
-                if let Some(winner) = search.demand_winner(self) {
+                self.expand(ctx, id)?;
+                guidance.advance(ctx, self)?;
+                if let Some(winner) = guidance.winner(self) {
                     return Ok(Some(winner));
                 }
                 offsets.resize(self.nodes.len(), UNSEEN);
@@ -170,7 +173,7 @@ mod tests {
             ban: None,
             goals: 2,
         };
-        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
+        let mut search = BoardContext::new(Grid::new(2, 2, 15).unwrap(), 100);
         let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
         for _ in 1..5 {
             graph.nodes.push(BoardNode::new(config, 0)).unwrap();
@@ -183,14 +186,14 @@ mod tests {
             .map(|(child, irreversible)| BoardEdge::new(child, None, irreversible))
             .into();
 
-        assert!(graph.complete_region(&mut search, 0).unwrap().is_none());
+        assert!(graph.complete_region(&mut search, &mut Guidance::default(), 0).unwrap().is_none());
         assert_eq!(graph.closed, [true, true, true, false, false]);
         assert!(!graph.nodes[3].expanded());
         assert!(!graph.edges[0].irreversible());
         assert!(!graph.edges[1].irreversible());
         assert!(graph.edges[2].irreversible());
 
-        assert!(graph.complete_region(&mut search, 4).unwrap().is_none());
+        assert!(graph.complete_region(&mut search, &mut Guidance::default(), 4).unwrap().is_none());
         assert_eq!(graph.closed, [true, true, true, false, true]);
         assert!(graph.edges[4].irreversible());
     }
@@ -203,7 +206,7 @@ mod tests {
             ban: None,
             goals: 2,
         };
-        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
+        let mut search = BoardContext::new(Grid::new(2, 2, 15).unwrap(), 100);
         for mask in 0..(1 << 9) {
             let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
             let mut reaches = [[false; 3]; 3];
@@ -230,7 +233,7 @@ mod tests {
                 }
             }
 
-            assert!(graph.complete_region(&mut search, 0).unwrap().is_none());
+            assert!(graph.complete_region(&mut search, &mut Guidance::default(), 0).unwrap().is_none());
             assert_eq!(graph.closed, reaches[0], "graph {mask}");
             for from in 0..3 {
                 for edge in &graph.edges[graph.nodes[from].edges()] {

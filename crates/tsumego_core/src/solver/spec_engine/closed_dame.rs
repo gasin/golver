@@ -370,7 +370,7 @@ impl Grid {
 mod tests {
     use super::*;
     use crate::solver::spec_engine::{
-        BoardBuilder, Ending, Epoch, Inspection, OutputMode, Position, ReplyOrder, Search, Value,
+        BoardBuilder, BoardContext, Ending, Epoch, Inspection, OutputMode, Position, ReplyOrder, Search, Value,
     };
     use std::collections::HashSet;
 
@@ -422,12 +422,12 @@ mod tests {
     }
 
     fn assert_defense_cannot_live(grid: &Grid, config: Config) {
-        let mut search = Search::new(grid.clone(), 100_000, true, true);
+        let mut ctx = BoardContext::new(grid.clone(), 100_000);
         let mut pending = vec![config.board];
         let mut visited = HashSet::new();
         while let Some(board) = pending.pop() {
             if visited.insert(board) {
-                assert_eq!(search.evaluate_board_life(board, config.goals), Ok(None));
+                assert_eq!(ctx.evaluate_board_life(board, config.goals), Ok(None));
                 let plays = points(grid.region & !board.occupied())
                     .filter_map(|point| grid.place(board, Side::Defense, point));
                 pending.extend(plays);
@@ -536,10 +536,10 @@ mod tests {
                 let (grid, config) = target_with_eye(9, eye, intruders);
                 assert!(grid.enclosed_target_is_dead(config.board, config.goals));
                 assert_defense_cannot_live(&grid, config);
-                let mut search = Search::new(grid, 100, true, true);
+                let mut ctx = BoardContext::new(grid, 100);
                 for turn in [Side::Attack, Side::Defense] {
                     assert_eq!(
-                        search.board_end(Config { turn, ..config }, true),
+                        ctx.terminal(Config { turn, ..config }, true),
                         Ok(Some(Side::Attack))
                     );
                 }
@@ -556,9 +556,9 @@ mod tests {
                 let (grid, config) = target_with_eye(9, eye, intruders);
                 assert!(!grid.enclosed_target_is_dead(config.board, config.goals));
                 let split = grid.place(config.board, Side::Defense, 31).unwrap();
-                let mut search = Search::new(grid, 100, true, true);
+                let mut ctx = BoardContext::new(grid, 100);
                 assert_eq!(
-                    search.evaluate_board_life(split, config.goals),
+                    ctx.evaluate_board_life(split, config.goals),
                     Ok(Some(Side::Defense))
                 );
             }
@@ -574,14 +574,14 @@ mod tests {
         let two_eyes = grid.place(first, Side::Defense, 44).unwrap();
         let reply = grid.place(first, Side::Attack, 44).unwrap();
         assert!(grid.enclosed_target_is_dead(reply, config.goals));
-        let mut search = Search::new(grid, 100, true, true);
+        let mut ctx = BoardContext::new(grid, 100);
         assert_eq!(
-            search.evaluate_board_life(two_eyes, config.goals),
+            ctx.evaluate_board_life(two_eyes, config.goals),
             Ok(Some(Side::Defense))
         );
         for turn in [Side::Attack, Side::Defense] {
             assert_eq!(
-                search.board_end(Config { turn, ..config }, true),
+                ctx.terminal(Config { turn, ..config }, true),
                 Ok(Some(Side::Attack))
             );
         }
@@ -709,14 +709,14 @@ mod tests {
             (false, false, Some(34)),
         ] {
             let attack = Config { turn: Side::Attack, ban, ..defense };
-            let mut search = Search::new(grid.clone(), 10_000, true, true);
-            search.full_trace = trace;
+            let mut ctx = BoardContext::new(grid.clone(), 10_000);
+            ctx.full_trace = trace;
             let mut graph = BoardBuilder::new(
-                &mut search, if root { attack } else { defense }, false,
+                &mut ctx, if root { attack } else { defense }, false,
             ).unwrap();
-            let id = graph.register_position(attack, &mut search.board_layouts).unwrap() as usize;
+            let id = graph.register_position(attack, &mut ctx.metrics.board_layouts).unwrap() as usize;
             let before = graph.layout_count();
-            graph.expand(&mut search, id).unwrap();
+            graph.expand(&mut ctx, id).unwrap();
             let edges = &graph.edges[graph.nodes[id].edges()];
             assert!(edges.iter().any(|edge| edge.movement() == Move::Play(34)));
             if !root && !trace && ban.is_none() {
@@ -754,10 +754,10 @@ mod tests {
                     let (grid, config) = target_with_eye(10, eye, pair);
                     let dead = (i, j) == (1, 2);
                     assert_eq!(grid.enclosed_target_is_dead(config.board, config.goals), dead);
-                    let mut search = Search::new(grid, 100, true, true);
+                    let mut ctx = BoardContext::new(grid, 100);
                     for turn in [Side::Attack, Side::Defense] {
                         assert_eq!(
-                            search.board_end(Config { turn, ..config }, true),
+                            ctx.terminal(Config { turn, ..config }, true),
                             Ok(dead.then_some(Side::Attack)),
                             "path={path:?}, pair=({i}, {j}), turn={turn:?}"
                         );
@@ -815,9 +815,9 @@ mod tests {
             let first = grid.place(config.board, Side::Defense, first).unwrap();
             let reply = grid.place(first, Side::Attack, 22).unwrap();
             let two_eyes = grid.place(reply, Side::Defense, second).unwrap();
-            let mut search = Search::new(grid, 100, true, true);
+            let mut ctx = BoardContext::new(grid, 100);
             assert_eq!(
-                search.evaluate_board_life(two_eyes, config.goals),
+                ctx.evaluate_board_life(two_eyes, config.goals),
                 Ok(Some(Side::Defense))
             );
         }
@@ -848,9 +848,9 @@ mod tests {
 
         for turn in [Side::Attack, Side::Defense] {
             let config = Config { turn, ..config };
-            let mut search = Search::new(grid.clone(), 100, true, true);
-            let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
-            graph.expand(&mut search, 0).unwrap();
+            let mut ctx = BoardContext::new(grid.clone(), 100);
+            let mut graph = BoardBuilder::new(&mut ctx, config, true).unwrap();
+            graph.expand(&mut ctx, 0).unwrap();
             assert_eq!(graph.nodes[0].terminal(), Some(Side::Attack));
             assert!(graph.nodes[0].edges().is_empty());
         }
@@ -993,7 +993,7 @@ mod tests {
                     ..config
                 };
                 let mut search = Search::new(grid.clone(), 100_000, true, true);
-                assert_eq!(search.board_end(config, true), Ok(Some(Side::Attack)));
+                assert_eq!(search.board.terminal(config, true), Ok(Some(Side::Attack)));
                 let position = Position::root(config);
                 let mut epoch = Epoch::default();
                 epoch.push(position, None);
@@ -1001,8 +1001,8 @@ mod tests {
                     search.inspect(position, &epoch),
                     Ok(Inspection::Finish(Ending::Board(Value::Dead)))
                 ));
-                let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
-                graph.expand(&mut search, 0).unwrap();
+                let mut graph = BoardBuilder::new(&mut search.board, config, true).unwrap();
+                graph.expand(&mut search.board, 0).unwrap();
                 assert_eq!(graph.nodes[0].terminal(), Some(Side::Attack));
                 assert!(graph.nodes[0].edges().is_empty());
             }
@@ -1049,8 +1049,8 @@ mod tests {
             assert_eq!(grid.enclosed_target_is_dead(board, goal), !escape);
             if escape {
                 let joined = grid.place(board, Side::Defense, bridge).unwrap();
-                let mut search = Search::new(grid, 100, true, true);
-                assert_eq!(search.evaluate_board_life(joined, goal), Ok(Some(Side::Defense)));
+                let mut ctx = BoardContext::new(grid, 100);
+                assert_eq!(ctx.evaluate_board_life(joined, goal), Ok(Some(Side::Defense)));
             } else {
                 let filled = grid.place(board, Side::Attack, bridge).unwrap();
                 assert_eq!(filled.stones(Side::Defense), 0);

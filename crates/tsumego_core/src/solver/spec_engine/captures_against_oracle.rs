@@ -31,20 +31,20 @@ fn compare_domains(size: usize, board: Board, domains: &[Bits], counts: &mut (us
         let oracle = Grid::new(size, size, region).unwrap();
         let mut grid = oracle.clone();
         grid.anchor_walls(board, 1 << target);
-        let mut search = Search::new(grid, 1000000, true, true);
+        let mut ctx = BoardContext::new(grid, 1000000);
         let mut rest = board.stones(Side::Defense);
         while let Some(goal) = points(rest).next() {
-            let target = search.grid.block(goal, rest);
+            let target = ctx.grid.block(goal, rest);
             rest &= !target;
             let expected = literal(&oracle, board, goal, &mut HashMap::new());
-            let observed = search.capturable(board, goal).unwrap();
+            let observed = ctx.capturable(board, goal).unwrap();
             assert_eq!(
                 observed, expected,
                 "size {size} region={region:x} board={board:?} goal={goal}"
             );
             counts.0 += 1;
-            let libs = search.grid.adjacent(target) & !board.occupied();
-            if observed && !search.grid.can_fill_liberties(board, libs) {
+            let libs = ctx.grid.adjacent(target) & !board.occupied();
+            if observed && !ctx.grid.can_fill_liberties(board, libs) {
                 counts.1 += 1;
             }
         }

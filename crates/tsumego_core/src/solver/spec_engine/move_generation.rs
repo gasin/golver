@@ -1,7 +1,7 @@
 //! Generate plays and restore graph children. Replay uses the full legal move domain.
 
 use super::{
-    closed_dame, defense_order, points, Bits, BoardMove, Child, Config, Move, OpponentCaptures, Placement,
+    closed_dame, defense_order, points, Bits, BoardContext, BoardMove, Child, Config, Move, OpponentCaptures, Placement,
     Position, Result, Search, Side,
 };
 
@@ -11,8 +11,8 @@ impl Search<'_> {
         let ko_enabled = p.resources.ko;
         let Some(id) = p.node.map(|id| id as usize) else {
             return Ok(self
-                .generate_children(c, ko_enabled)
-                .map(|child| self.generated_child(c, child, None))
+                .board.generate_children(c, ko_enabled)
+                .map(|child| self.board.generated_child(c, child, None))
                 .collect());
         };
         self.ensure_demand_edges(id)?;
@@ -59,16 +59,18 @@ impl Search<'_> {
                 config,
                 irreversible: edge.irreversible(),
                 irreversible_if_fresh: edge.irreversible_if_fresh(),
-                priority: Self::move_priority(c, config, winner),
+                priority: BoardContext::move_priority(c, config, winner),
                 large_atari: edge.large_atari(),
             })
         }));
         Ok(children)
     }
+}
 
+impl BoardContext {
     pub(super) fn generated_child(&self, parent: Config, child: BoardMove, node: Option<u32>) -> Child {
         let winner = child.terminal.or_else(|| {
-            self.end
+            self.life_cache
                 .get(&self.grid.terminal_key(child.config))
                 .copied()
                 .flatten()
@@ -279,7 +281,7 @@ impl Search<'_> {
                 terminal: None,
                 large_atari: false,
             }))
-            .inspect(|_| self.generated_moves.set(self.generated_moves.get() + 1))
+            .inspect(|_| self.metrics.generated_moves.set(self.metrics.generated_moves.get() + 1))
     }
 
     pub(super) fn opponent_terminal_points(&self, config: Config, candidates: Bits) -> Bits {

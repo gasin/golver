@@ -135,7 +135,7 @@ impl Game {
                 let (_, legal, output) =
                     search.continuation(self.root, prefix, Some(OutputMode::InitialValues))?;
                 left = left
-                    .checked_sub(search.rule_states + search.board_states + search.attack_states)
+                    .checked_sub(search.metrics().evaluations())
                     .ok_or("work limit reached")?;
                 let solution = output.unwrap()?;
                 let moves = solution.initial.ok_or("work limit reached")?;

@@ -62,6 +62,25 @@ pub struct Report {
     pub board_layouts: u64,
 }
 
+impl Report {
+    fn from_search(
+        search: &engine::Search<'_>,
+        solution: Option<Solution>,
+        initial_progress: Vec<(Option<Point>, Value)>,
+    ) -> Self {
+        let metrics = search.metrics();
+        Self {
+            solution,
+            initial_progress,
+            rule_states: metrics.rule_states,
+            attack_states: metrics.attack_states,
+            board_states: metrics.board_states,
+            generated_moves: metrics.generated_moves.get(),
+            board_layouts: metrics.board_layouts,
+        }
+    }
+}
+
 pub struct Continuation {
     pub board: Board,
     pub targets: Vec<Point>,
@@ -405,15 +424,7 @@ impl Game {
             Ok(None) | Err("work limit reached") => None,
             Err(error) => return Err(error),
         };
-        Ok(Report {
-            solution,
-            initial_progress: Vec::new(),
-            rule_states: search.rule_states,
-            attack_states: search.attack_states,
-            board_states: search.board_states,
-            generated_moves: search.generated_moves.get(),
-            board_layouts: search.board_layouts,
-        })
+        Ok(Report::from_search(&search, solution, Vec::new()))
     }
 
     /// Collect candidate comparisons using a fresh proof search per move.
@@ -563,15 +574,7 @@ impl Game {
         } else {
             Vec::new()
         };
-        Ok(Report {
-            solution,
-            initial_progress,
-            rule_states: search.rule_states,
-            attack_states: search.attack_states,
-            board_states: search.board_states,
-            generated_moves: search.generated_moves.get(),
-            board_layouts: search.board_layouts,
-        })
+        Ok(Report::from_search(&search, solution, initial_progress))
     }
 }
 

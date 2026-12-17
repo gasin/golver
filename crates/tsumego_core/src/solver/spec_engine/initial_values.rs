@@ -9,7 +9,7 @@ impl Search<'_> {
     pub(super) fn initial_in_history(&mut self, mut p: Position, mut epoch: Epoch) -> Result<Output> {
         // Only node 0 retains all siblings after a free winning terminal.
         // Its ancestors are still eligible for first-revisit adjudication.
-        let mut graph = BoardBuilder::for_initial_values(self, &p)?;
+        let mut graph = BoardBuilder::for_initial_values(&mut self.board, &p, self.alpha_beta)?;
         self.register_prefix(&mut graph, &mut epoch)?;
         p.node = Some(0);
         self.pending_graph = Some(Box::new(graph));
@@ -82,7 +82,7 @@ impl Search<'_> {
         let mut order: Vec<_> = (0..moves.len()).collect();
         if value.is_none() {
             order.sort_by_key(|&i| match moves[i].movement {
-                Move::Play(q) => std::cmp::Reverse(self.grid.edges[q].count_ones()),
+                Move::Play(q) => std::cmp::Reverse(self.board.grid.edges[q].count_ones()),
                 Move::Pass => std::cmp::Reverse(0),
             });
         }
@@ -119,14 +119,14 @@ impl Search<'_> {
         epoch: &mut Epoch,
     ) -> Result<Vec<(Move, Value)>> {
         let c = p.config;
-        let walls = self.grid.current_walls(c.board);
-        let search_region = self.candidate_region(c, walls);
-        let extra_region = self.grid.region & !search_region & !c.board.occupied();
+        let walls = self.board.grid.current_walls(c.board);
+        let search_region = self.board.candidate_region(c, walls);
+        let extra_region = self.board.grid.region & !search_region & !c.board.occupied();
         if extra_region == 0 {
             return Ok(Vec::new());
         }
         let moves: Vec<_> = self
-            .plays_with_walls(c, p.resources.ko, extra_region, walls, false)
+            .board.plays_with_walls(c, p.resources.ko, extra_region, walls, false)
             .take_while(|child| child.movement != Move::Pass)
             .collect();
         let previous_prefix = epoch.push(p, self.proof(p));
@@ -136,11 +136,11 @@ impl Search<'_> {
                 // Register the successor without extending the restricted root's
                 // edges. A later return to that position uses the search rules.
                 let node = if let Some(graph) = &mut self.pending_graph {
-                    Some(graph.register_position(movement.config, &mut self.board_layouts)?)
+                    Some(graph.register_position(movement.config, &mut self.board.metrics.board_layouts)?)
                 } else {
                     None
                 };
-                let child = self.generated_child(c, movement, node);
+                let child = self.board.generated_child(c, movement, node);
                 let mut replies = ReplyOrder::default();
                 let value = if node.is_none() && p.node.is_some() {
                     let mut past = Epoch::from_seen(self.reference_history(epoch));

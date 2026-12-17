@@ -1,7 +1,54 @@
 //! Demand-driven finite board proofs over the shared reachable board graph.
 use std::{collections::HashMap, ops::Range};
 
-use super::{BoardBuilder, Config, Move, MoveOrder, Position, Result, Search, Side};
+use super::{BoardBuilder, BoardContext, Config, Move, MoveOrder, Position, Result, Side};
+
+/// Interleave a finite probe with on-demand expansion. The graph and the
+/// optional probe share the same work limit, including during region closure.
+#[derive(Default)]
+pub(super) struct Guidance<'a> {
+    pub(super) order: Option<MoveOrder<'a>>,
+    active: Option<ActiveProbe>,
+}
+
+struct ActiveProbe {
+    probe: Probe,
+    work: u64,
+    winner: Option<Side>,
+}
+
+impl Guidance<'_> {
+    pub(super) fn start(&mut self, turn: Side) {
+        self.active = self.order.as_ref().map(|_| ActiveProbe {
+            probe: Probe::new(turn),
+            work: 0,
+            winner: None,
+        });
+    }
+
+    pub(super) fn stop(&mut self) {
+        self.active = None;
+    }
+
+    pub(super) fn advance(&mut self, ctx: &mut BoardContext, graph: &mut BoardBuilder) -> Result<()> {
+        let Some(active) = &mut self.active else {
+            return Ok(());
+        };
+        if graph.root_winner().is_none()
+            && active.work <= ctx.metrics.board_states + ctx.metrics.attack_states
+        {
+            let before = ctx.remaining;
+            let result = active.probe.advance(ctx, graph, self.order.as_mut());
+            active.work += (before - ctx.remaining).max(1);
+            active.winner = result?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn winner(&self, graph: &BoardBuilder) -> Option<Side> {
+        graph.root_winner().or_else(|| self.active.as_ref().and_then(|probe| probe.winner))
+    }
+}
 
 #[derive(Default)]
 struct Horizons {
@@ -107,7 +154,7 @@ impl Probe {
 
     fn inspect(
         &mut self,
-        search: &mut Search<'_>,
+        ctx: &mut BoardContext,
         graph: &mut BoardBuilder,
         order: Option<&mut MoveOrder<'_>>,
     ) -> Result<Step> {
@@ -120,9 +167,8 @@ impl Probe {
                 return Ok(Step::Decided(answer));
             }
         }
-        search.charge()?;
-        search.rule_states += 1;
-        if let Some(actual) = graph.terminal(search, id)? {
+        ctx.charge_rule()?;
+        if let Some(actual) = graph.terminal(ctx, id)? {
             graph.prove_terminal(id, actual)?;
             return Ok(Step::Decided(actual == self.winner));
         }
@@ -133,7 +179,7 @@ impl Probe {
         let pending = if let Some(state) = self.states.get(&id) {
             state.moves.clone()
         } else {
-            graph.expand(search, id)?;
+            graph.expand(ctx, id)?;
             self.candidates.clear();
             self.candidates.extend(graph.nodes[id].edges());
             let movement = |&i: &usize| graph.edges[i].movement();
@@ -141,14 +187,14 @@ impl Probe {
                 let child = graph.edges[i].child() as usize;
                 (
                     movement(&i) == Move::Pass,
-                    Search::move_priority(config, graph.config(child), graph.nodes[child].terminal()),
+                    BoardContext::move_priority(config, graph.config(child), graph.nodes[child].terminal()),
                 )
             });
             if let Some(ranker) = order {
                 ranker.rank_candidates(
                     Position::root(config),
                     &mut self.candidates,
-                    search.grid.region,
+                    ctx.grid.region,
                     movement,
                 );
             }
@@ -176,13 +222,13 @@ impl Probe {
     /// Read one pending bounded query and resume at its next unresolved child.
     pub(super) fn advance(
         &mut self,
-        search: &mut Search<'_>,
+        ctx: &mut BoardContext,
         graph: &mut BoardBuilder,
         order: Option<&mut MoveOrder<'_>>,
     ) -> Result<Option<Side>> {
         let step = match self.resolved_frame(graph) {
             Some(answer) => Step::Decided(answer),
-            None => self.inspect(search, graph, order)?,
+            None => self.inspect(ctx, graph, order)?,
         };
         let answer = match step {
             Step::Decided(answer) => answer,
@@ -221,18 +267,20 @@ impl Probe {
     }
 }
 
-pub(super) fn prove(search: &mut Search<'_>, root: Config) -> Result<Option<Side>> {
-    search.charge()?;
-    search.rule_states += 1;
-    if let Some(winner) = search.board_end(root, true)? {
+pub(super) fn prove(
+    ctx: &mut BoardContext,
+    root: Config,
+    mut order: Option<&mut MoveOrder<'_>>,
+) -> Result<Option<Side>> {
+    ctx.charge_rule()?;
+    if let Some(winner) = ctx.terminal(root, true)? {
         return Ok(Some(winner));
     }
-    let mut order = search.move_order.take();
-    let mut graph = BoardBuilder::new(search, root, true)?;
+    let mut graph = BoardBuilder::new(ctx, root, true)?;
     let mut probe = Probe::new(root.turn);
     loop {
         if let Some(winner) = probe
-            .advance(search, &mut graph, order.as_mut())?
+            .advance(ctx, &mut graph, order.as_deref_mut())?
             .or_else(|| graph.root_winner())
         {
             return Ok(Some(winner));
@@ -258,8 +306,8 @@ mod tests {
             ban: None,
             goals: 2,
         };
-        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
-        let mut graph = BoardBuilder::new(&mut search, config, true).unwrap();
+        let mut ctx = BoardContext::new(Grid::new(2, 2, 15).unwrap(), 100);
+        let mut graph = BoardBuilder::new(&mut ctx, config, true).unwrap();
         for _ in 0..2 {
             graph.nodes.push(BoardNode::new(config, 0)).unwrap();
         }

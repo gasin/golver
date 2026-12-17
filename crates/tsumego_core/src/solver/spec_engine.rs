@@ -5,6 +5,7 @@ use smallvec::SmallVec;
 
 mod attack_order;
 mod board_builder;
+mod board_context;
 mod board_graph;
 mod board_order;
 mod board_terminal;
@@ -23,6 +24,7 @@ mod reply_history;
 mod similar_order;
 mod spatial_order;
 use board_builder::BoardBuilder;
+use board_context::BoardContext;
 use board_graph::{BoardGraph, BoardProof};
 use history::{Inspection, Position, Resources, Visit};
 use cnn_order::MoveOrder;
@@ -647,12 +649,6 @@ impl From<bool> for OutputMode {
     }
 }
 
-struct DemandGuide {
-    probe: finite_proof::Probe,
-    work: u64,
-    winner: Option<Side>,
-}
-
 struct DemandTraversal {
     rechecks: u64,
     work_at_closure: u64,
@@ -660,12 +656,7 @@ struct DemandTraversal {
 }
 
 pub(super) struct Search<'a> {
-    grid: Grid,
-    remaining: u64,
-    pub(super) rule_states: u64,
-    pub(super) attack_states: u64,
-    /* Only history-independent facts are cached. */
-    end: HashMap<(Board, Bits), Option<Side>>,
+    board: BoardContext,
     alpha_beta: bool,
     reply_history: reply_history::ReplyHistory,
     move_hints: HashMap<(Config, Resources), Move>,
@@ -677,21 +668,15 @@ pub(super) struct Search<'a> {
     eye_order: Option<eye_order::EyeOrder>,
     similar_order: Option<similar_order::SimilarOrder>,
     pub(super) threat_order: bool,
-    full_trace: bool,
-    pub(super) board_states: u64,
-    pub(super) generated_moves: std::cell::Cell<u64>,
-    pub(super) board_layouts: u64,
     pub(super) initial_progress: Vec<(Move, Value)>,
     record_initial_values: bool,
     #[cfg(target_arch = "wasm32")]
     pub(super) initial_value_observer: Option<(crate::Point, u8, &'a super::tsumego_spec::InitialValueObserver)>,
     board_graph: BoardGraph,
-    // with_pending_graph repeatedly moves this out of the search.
     pending_graph: Option<Box<BoardBuilder>>,
     demand_traversal: Option<DemandTraversal>,
-    demand_guide: Option<DemandGuide>,
+    guidance: finite_proof::Guidance<'a>,
     move_order: Option<MoveOrder<'a>>,
-    proof_order: Option<MoveOrder<'a>>,
     board_examples: Option<BoardExamples>,
     move_targets: Option<move_targets::MoveTargets>,
 }
@@ -788,11 +773,7 @@ impl<'a> Search<'a> {
         use_board_proofs: bool,
     ) -> Self {
         Self {
-            grid,
-            remaining,
-            rule_states: 0,
-            attack_states: 0,
-            end: HashMap::new(),
+            board: BoardContext::new(grid, remaining),
             alpha_beta,
             reply_history: reply_history::ReplyHistory::default(),
             move_hints: HashMap::new(),
@@ -803,10 +784,6 @@ impl<'a> Search<'a> {
             eye_order: None,
             similar_order: None,
             threat_order: false,
-            full_trace: false,
-            board_states: 0,
-            generated_moves: std::cell::Cell::new(0),
-            board_layouts: 0,
             initial_progress: Vec::new(),
             record_initial_values: false,
             #[cfg(target_arch = "wasm32")]
@@ -814,9 +791,8 @@ impl<'a> Search<'a> {
             board_graph: BoardGraph::default(),
             pending_graph: None,
             demand_traversal: None,
-            demand_guide: None,
+            guidance: finite_proof::Guidance::default(),
             move_order: None,
-            proof_order: None,
             board_examples: None,
             move_targets: None,
         }
@@ -829,20 +805,20 @@ impl<'a> Search<'a> {
         samples: usize,
     ) {
         if model.is_some() || samples != 0 {
-            self.move_order = Some(MoveOrder::new(&self.grid, model, minimum, samples));
+            self.move_order = Some(MoveOrder::new(&self.board.grid, model, minimum, samples));
         }
     }
 
     pub(super) fn configure_shared_proof(&mut self, model: Option<&'a MoveRanker>, minimum: usize) {
-        self.proof_order = Some(MoveOrder::new(&self.grid, model, minimum, 0));
+        self.guidance.order = Some(MoveOrder::new(&self.board.grid, model, minimum, 0));
     }
 
     pub(super) fn enable_similar_order(&mut self) {
-        self.similar_order = Some(similar_order::SimilarOrder::new(self.grid.region));
+        self.similar_order = Some(similar_order::SimilarOrder::new(self.board.grid.region));
     }
 
     pub(super) fn enable_eye_order(&mut self, origin: [usize; 2], size: usize) {
-        self.eye_order = Some(eye_order::EyeOrder::new(&self.grid, origin, [size; 2]));
+        self.eye_order = Some(eye_order::EyeOrder::new(&self.board.grid, origin, [size; 2]));
     }
 
     pub(super) fn configure_on_demand(&mut self) {
@@ -856,7 +832,7 @@ impl<'a> Search<'a> {
     pub(super) fn enable_move_targets(&mut self, root: Config, values_only: bool) -> Result<()> {
         self.move_targets = Some(move_targets::MoveTargets::new(values_only));
         let root = Position::root(root);
-        let mut reference = Self::new(self.grid.clone(), 2_048, true, false);
+        let mut reference = Self::new(self.board.grid.clone(), 2_048, true, false);
         if !matches!(optional_work(reference.inspect(root, &Epoch::default()))?, Some(Inspection::Choose)) {
             return Ok(());
         }
@@ -874,62 +850,53 @@ impl<'a> Search<'a> {
     }
 
     pub(super) fn prove_board_terminal(&mut self, root: Config) -> Result<Option<Value>> {
-        finite_proof::prove(self, root).map(|winner| winner.map(board_result))
+        finite_proof::prove(&mut self.board, root, self.move_order.as_mut()).map(|winner| winner.map(board_result))
     }
 
     pub(super) fn collect_proof_costs(&mut self, root: Config, budget: u64) {
-        let measured: Vec<_> = self.generate_children(root, true).filter_map(|child| {
+        let measured: Vec<_> = self.board.generate_children(root, true).filter_map(|child| {
             let Move::Play(point) = child.movement else { return None; };
             // Each candidate gets a fresh, unranked reference search with the
             // same cap. Only a completed board proof supplies a label.
-            let mut reference = Search::new(self.grid.clone(), budget, true, true);
+            let mut reference = Search::new(self.board.grid.clone(), budget, true, true);
             let winner = match reference.inspect(Position::root(child.config), &Epoch::default()).ok()? {
                 Inspection::Finish(Ending::Board(Value::Alive)) => Side::Defense,
                 Inspection::Finish(Ending::Board(Value::Dead)) => Side::Attack,
                 Inspection::Choose => reference.prepare_board_proofs(child.config, true).ok()??,
                 _ => return None,
             };
-            let work = reference.rule_states + reference.attack_states + reference.board_states;
+            let work = reference.metrics().evaluations();
             Some((point, (winner != root.turn, work)))
         }).collect();
         if let Some(ranker) = &mut self.move_order {
-            ranker.record_proof_costs(Position::root(root), &measured, self.grid.region);
+            ranker.record_proof_costs(Position::root(root), &measured, self.board.grid.region);
         }
     }
 
-    fn charge(&mut self) -> Result<()> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            let stop = MEMORY_STOP_PAGES.get();
-            if stop != 0 && core::arch::wasm32::memory_size::<0>() >= stop {
-                return Err("work limit reached");
-            }
-        }
-        self.remaining = self.remaining.checked_sub(1).ok_or("work limit reached")?;
-        Ok(())
+    pub(super) fn metrics(&self) -> &board_context::Metrics {
+        &self.board.metrics
     }
 
     fn inspect(&mut self, p: Position, epoch: &Epoch) -> Result<Inspection> {
-        self.charge()?;
-        self.rule_states += 1;
+        self.board.charge_rule()?;
         let winner = match p.node {
-            Some(id) => match &self.pending_graph {
+            Some(id) => match &mut self.pending_graph {
                 // Expansion already recorded this board as nonterminal. Only
                 // terminal discoveries can change the pending root proof.
                 Some(graph) if graph.expanded_nonterminal(id as usize) => None,
-                Some(_) => self.with_pending_graph(|search, graph| {
-                    let winner = graph.terminal(search, id as usize)?;
+                Some(graph) => {
+                    let winner = graph.terminal(&mut self.board, id as usize)?;
                     if let Some(winner) = winner {
                         graph.prove_terminal(id as usize, winner)?;
-                        if search.demand_traversal.is_some() && graph.root_winner().is_some() {
+                        if self.demand_traversal.is_some() && graph.root_winner().is_some() {
                             return Err(DEMAND_ROOT_PROVEN);
                         }
                     }
-                    Ok(winner)
-                })?,
+                    winner
+                }
                 None => self.board_graph.nodes[id as usize].terminal(),
             },
-            None => self.board_end(p.config, true)?,
+            None => self.board.terminal(p.config, true)?,
         };
         if let Some(winner) = winner {
             return Ok(Inspection::Finish(Ending::Board(board_result(winner))));
@@ -940,69 +907,33 @@ impl<'a> Search<'a> {
         })
     }
 
-    fn with_pending_graph<T>(
-        &mut self,
-        read: impl FnOnce(&mut Self, &mut BoardBuilder) -> Result<T>,
-    ) -> Result<T> {
-        let mut graph = self.pending_graph.take().expect("on-demand board graph");
-        let result = read(self, &mut graph);
-        self.pending_graph = Some(graph);
-        result
-    }
-
-    fn advance_demand_guide(&mut self, graph: &mut BoardBuilder) -> Result<()> {
-        let Some(mut guide) = self.demand_guide.take() else {
-            return Ok(());
-        };
-        let result = if graph.root_winner().is_none()
-            && guide.work <= self.board_states + self.attack_states
-        {
-            let mut order = self.proof_order.take();
-            let before = self.remaining;
-            let outcome = guide.probe.advance(self, graph, order.as_mut());
-            self.proof_order = order;
-            guide.work += (before - self.remaining).max(1);
-            outcome.map(|winner| guide.winner = winner)
-        } else {
-            Ok(())
-        };
-        self.demand_guide = Some(guide);
-        result
-    }
-
-    fn demand_winner(&self, graph: &BoardBuilder) -> Option<Side> {
-        graph.root_winner().or_else(|| self.demand_guide.as_ref().and_then(|guide| guide.winner))
-    }
-
     fn ensure_demand_edges(&mut self, id: usize) -> Result<()> {
-        let Some(graph) = self.pending_graph.as_ref() else {
+        let Some(graph) = self.pending_graph.as_mut() else {
             return Ok(());
         };
         if !graph.nodes[id].expanded() {
-            return self.with_pending_graph(|search, graph| {
-                graph.expand(search, id)?;
-                search.advance_demand_guide(graph)?;
-                if search.demand_traversal.is_some() && search.demand_winner(graph).is_some() {
-                    return Err(DEMAND_ROOT_PROVEN);
-                }
-                Ok(())
-            });
+            graph.expand(&mut self.board, id)?;
+            self.guidance.advance(&mut self.board, graph)?;
+            if self.demand_traversal.is_some() && self.guidance.winner(graph).is_some() {
+                return Err(DEMAND_ROOT_PROVEN);
+            }
+            return Ok(());
         }
         if let Some(traversal) = &mut self.demand_traversal {
             if !graph.region_closed(id) {
                 traversal.rechecks += 1;
                 // When rechecks outpace new expansions, complete just this
                 // region and resume the exact search at the same position.
-                if traversal.rechecks > self.board_states - traversal.work_at_closure {
+                if traversal.rechecks > self.board.metrics.board_states - traversal.work_at_closure {
                     if traversal.trace {
                         return Err(DEMAND_COMPLETE_GRAPH);
                     }
-                    if self.with_pending_graph(|search, graph| graph.complete_region(search, id))?.is_some() {
+                    if graph.complete_region(&mut self.board, &mut self.guidance, id)?.is_some() {
                         return Err(DEMAND_ROOT_PROVEN);
                     }
                     self.demand_traversal = Some(DemandTraversal {
                         rechecks: 0,
-                        work_at_closure: self.board_states,
+                        work_at_closure: self.board.metrics.board_states,
                         trace: false,
                     });
                 }
@@ -1015,7 +946,7 @@ impl<'a> Search<'a> {
         if children.len() < 2 {
             return 0;
         }
-        let threats = self.opponent_terminal_points(config, children.iter().fold(0, |bits, child| {
+        let threats = self.board.opponent_terminal_points(config, children.iter().fold(0, |bits, child| {
             match child.movement {
                 Move::Play(point) => bits | (1 << point),
                 Move::Pass => bits,
@@ -1035,32 +966,32 @@ impl<'a> Search<'a> {
             graph.stop_phase_proofs();
             *graph
         } else {
-            BoardBuilder::new(self, root, value_only)?
+            BoardBuilder::new(&mut self.board, root, value_only)?
         };
-        let mut guide = if value_only { self.proof_order.take() } else { None };
+        let mut guide = if value_only { self.guidance.order.take() } else { None };
         let mut probe = guide.as_ref().map(|_| finite_proof::Probe::new(root.turn));
         let (mut proof_work, mut breadth_work) = (0, 0);
         while let Some(next) = graph.fifo_next() {
-            let before = self.remaining;
+            let before = self.board.remaining;
             // Wider roots leave proportionally more work to breadth-first
             // coverage. Both schedules use the same actual remaining budget.
             let root_choices = u64::from(graph.nodes[0].legal_count(true).max(1));
             if let Some(probe) = probe.as_mut().filter(|_| proof_work <= breadth_work / root_choices) {
-                if let Some(winner) = probe.advance(self, &mut graph, guide.as_mut())? {
+                if let Some(winner) = probe.advance(&mut self.board, &mut graph, guide.as_mut())? {
                     return Ok(Some(winner));
                 }
                 // A cached answer uses no evaluation budget but still yields
                 // time to breadth-first expansion under the shared schedule.
-                proof_work += (before - self.remaining).max(1);
+                proof_work += (before - self.board.remaining).max(1);
             } else {
-                match graph.expand(self, next) {
+                match graph.expand(&mut self.board, next) {
                     Err("work limit reached") if !value_only => {
                         // A partial graph can already prove a value for this trace request.
                         return graph.root_board_proof().map(Some).ok_or("work limit reached");
                     }
                     other => other?,
                 }
-                breadth_work += before - self.remaining;
+                breadth_work += before - self.board.remaining;
             }
             if let Some(winner) = graph.root_winner().filter(|_| value_only) {
                 return Ok(Some(winner));
@@ -1068,7 +999,7 @@ impl<'a> Search<'a> {
         }
         drop(probe);
         drop(guide);
-        self.end = HashMap::new();
+        self.board.life_cache = HashMap::new();
         self.board_graph = graph.finish();
         self.graph_hints.resize(self.board_graph.nodes.len(), [None; 4]);
         Ok(None)
@@ -1128,13 +1059,13 @@ impl<'a> Search<'a> {
     // Only the shared initial-values search can discard a one-ply witness.
     // Full traces and the graph completion path need all concrete edges.
     fn expand_initial_reply(&mut self, p: Position) -> Result<Option<Move>> {
-        let (Some(id), Some(graph)) = (p.node, &self.pending_graph) else {
+        let (Some(id), Some(graph)) = (p.node, &mut self.pending_graph) else {
             return Ok(None);
         };
         if !graph.can_shortcut(id as usize) {
             return Ok(None);
         }
-        self.with_pending_graph(|search, graph| graph.expand_or_win(search, id as usize, true))
+        graph.expand_or_win(&mut self.board, id as usize, true)
     }
 
     fn record_immediate_win(&mut self, p: Position, replies: &mut ReplyOrder, movement: Move) -> Value {
@@ -1150,28 +1081,26 @@ impl<'a> Search<'a> {
         if let Some(child) = children.iter().find(|child| child.priority == 0) {
             return Ok(Some(child.movement));
         }
-        if self.pending_graph.is_none() {
+        let Some(graph) = self.pending_graph.as_mut() else {
             return Ok(None);
-        }
+        };
         // The completed graph already has every terminal. The unfinished
         // graph can inspect an edge's board without entering its history.
-        self.with_pending_graph(|search, graph| {
-            for child in children {
-                // Existing nodes still get the full early terminal check.
-                // A deferred placement has already been ruled out as a one-ply win.
-                let Some(id) = child.node.map(|node| node as usize) else { continue };
-                let Some(winner) = graph.inspect_child_terminal(search, id)? else {
-                    continue;
-                };
-                if search.demand_traversal.is_some() && graph.root_winner().is_some() {
-                    return Err(DEMAND_ROOT_PROVEN);
-                }
-                if winner == mover {
-                    return Ok(Some(child.movement));
-                }
+        for child in children {
+            // Existing nodes still get the full early terminal check.
+            // A deferred placement has already been ruled out as a one-ply win.
+            let Some(id) = child.node.map(|node| node as usize) else { continue };
+            let Some(winner) = graph.inspect_child_terminal(&mut self.board, id)? else {
+                continue;
+            };
+            if self.demand_traversal.is_some() && graph.root_winner().is_some() {
+                return Err(DEMAND_ROOT_PROVEN);
             }
-            Ok(None)
-        })
+            if winner == mover {
+                return Ok(Some(child.movement));
+            }
+        }
+        Ok(None)
     }
 
     // Use the same history check for both sides' proofs. Proven losses can
@@ -1242,7 +1171,7 @@ impl<'a> Search<'a> {
         {
             // Resolve before looking up a value, checking a revisit or entering a new epoch.
             next.node = Some(graph.materialize(
-                parent_id, child.movement, next.config, &mut self.board_layouts,
+                parent_id, child.movement, next.config, &mut self.board.metrics.board_layouts,
             )?);
         }
         if child.resets_history(epoch) {
@@ -1320,7 +1249,7 @@ impl<'a> Search<'a> {
         // Filling a single attacking chain's own eye can turn a winning
         // capturing race into seki. Keep the play, but read other plays first.
         if let (Side::Attack, Move::Play(q)) = (config.turn, movement) {
-            if attack_order::fills_own_eye(&self.grid, config.board, q) {
+            if attack_order::fills_own_eye(&self.board.grid, config.board, q) {
                 return CandidateOrder::FillOwnEye;
             }
         }
@@ -1341,7 +1270,7 @@ impl<'a> Search<'a> {
         }
         let Move::Play(point) = movement else { return CandidateOrder::Pass };
         if config.turn == Side::Defense {
-            let neighbors = self.grid.edges[point];
+            let neighbors = self.board.grid.edges[point];
             if neighbors & config.board.stones(Side::Defense) == 0
                 && (neighbors & !child.config.board.occupied()).is_power_of_two()
             {
@@ -1378,12 +1307,12 @@ impl<'a> Search<'a> {
         let values_only = self.move_targets.as_ref().unwrap().values_only();
         let mut seen = self.reference_history(past);
         let parent = Position { node: None, ..p };
-        let board = board_order::BoardInput::new(&self.grid, parent, self.grid.region);
+        let board = board_order::BoardInput::new(&self.board.grid, parent, self.board.grid.region);
         let mut parent_value = None;
         if !values_only {
             // A direct reference search of the parent starts before its own visit.
             let parent_visit = seen.remove(&p.config);
-            let mut reference = Self::new(self.grid.clone(), REFERENCE_WORK, true, false);
+            let mut reference = Self::new(self.board.grid.clone(), REFERENCE_WORK, true, false);
             parent_value = optional_work(reference.value(
                 parent, &mut Epoch::from_seen(seen.clone()),
                 &mut ReplyOrder::default(), None, None,
@@ -1400,14 +1329,14 @@ impl<'a> Search<'a> {
             let Move::Play(point) = child.movement else { unreachable!() };
             let child = Child { node: None, ..*child };
             let previous = if child.resets_history(past) { HashMap::new() } else { seen.clone() };
-            let mut exact = Self::new(self.grid.clone(), REFERENCE_WORK, true, false);
+            let mut exact = Self::new(self.board.grid.clone(), REFERENCE_WORK, true, false);
             let next = parent.child(&child);
             let Some(value) = optional_work(exact.value(
                 next, &mut Epoch::from_seen(previous.clone()),
                 &mut ReplyOrder::default(), None, None,
             ))? else { continue };
             if values_only {
-                let after = board_order::BoardInput::new(&self.grid, next, self.grid.region);
+                let after = board_order::BoardInput::new(&self.board.grid, next, self.board.grid.region);
                 self.move_targets.as_mut().unwrap().record_value(board, after, p.history.ply, point, value);
                 continue;
             }
@@ -1416,7 +1345,7 @@ impl<'a> Search<'a> {
                     return Err("winning move contradicts the reference parent value");
                 }
                 parent_value = Some(win);
-                let mut proof = Self::new(self.grid.clone(), PROOF_WORK, true, false);
+                let mut proof = Self::new(self.board.grid.clone(), PROOF_WORK, true, false);
                 match optional_work(move_targets::minimum_winning_proof(
                     &mut proof, next, &mut Epoch::from_seen(previous), p.config.turn,
                 ))? {
@@ -1427,7 +1356,7 @@ impl<'a> Search<'a> {
             } else {
                 None
             };
-            measured.push((point, value, size, REFERENCE_WORK - exact.remaining));
+            measured.push((point, value, size, REFERENCE_WORK - exact.board.remaining));
         }
         for (point, value, size, work) in measured {
             self.move_targets.as_mut().unwrap().record(
@@ -1459,17 +1388,17 @@ impl<'a> Search<'a> {
         for i in 0..count {
             let child = &children[i * (children.len() - 1) / (count - 1)];
             let child = Child { node: None, ..*child };
-            let mut reference = Self::new(self.grid.clone(), PROBE_WORK, true, false);
+            let mut reference = Self::new(self.board.grid.clone(), PROBE_WORK, true, false);
             let mut past = Epoch::from_seen(seen.clone());
             if let Ok(value) = reference.child_value(
                 parent, &child, &mut past, &mut ReplyOrder::default(), alpha, beta,
             ) {
-                let work = PROBE_WORK - reference.remaining;
+                let work = PROBE_WORK - reference.board.remaining;
                 observations.extend(board_order::Observation::new(child.movement, value, alpha, beta, work));
             }
         }
         self.board_examples.as_mut().unwrap().record(
-            board_order::BoardInput::new(&self.grid, p, self.grid.region),
+            board_order::BoardInput::new(&self.board.grid, p, self.board.grid.region),
             p, &observations, Some((alpha, beta)),
         );
     }
@@ -1491,7 +1420,7 @@ impl<'a> Search<'a> {
         // A preceding pass can change the value of the same bent four.
         // Only skip the value search at the start of a fresh revisit interval.
         if self.alpha_beta && epoch.graph_seen.is_empty() && epoch.seen.is_empty()
-            && self.grid.x2_bent_four_dead(p.config)
+            && self.board.grid.x2_bent_four_dead(p.config)
         {
             return Ok(Value::Dead);
         }
@@ -1531,7 +1460,7 @@ impl<'a> Search<'a> {
             let hint = self.hint(p);
             let rank_moves = self.move_order.as_ref().is_some_and(MoveOrder::ranks_moves);
             let dame = if p.config.turn == Side::Defense {
-                defense_order::dame_regions(&self.grid, p.config.board)
+                defense_order::dame_regions(&self.board.grid, p.config.board)
             } else {
                 0
             };
@@ -1557,14 +1486,14 @@ impl<'a> Search<'a> {
                         || Some(movement) == hint
                         || p.config.turn != Side::Attack
                         || !rank_moves
-                        || !child.can_be_captured_in_reply(&self.grid, p.resources)
+                        || !child.can_be_captured_in_reply(&self.board.grid, p.resources)
                 });
                 let mut priority = self.candidate_order(p.config, child, hint, reply, dame);
                 // A capturable defending chain can turn a useful reply on a
                 // sibling board into a wasted move here.
                 if p.config.turn == Side::Defense
                     && matches!(priority, CandidateOrder::SiblingReply | CandidateOrder::Capture | CandidateOrder::Ordinary | CandidateOrder::DameRegion)
-                    && child.can_be_captured_in_reply(&self.grid, p.resources)
+                    && child.can_be_captured_in_reply(&self.board.grid, p.resources)
                 {
                     priority = CandidateOrder::CapturableDefense;
                 }
@@ -1602,7 +1531,7 @@ impl<'a> Search<'a> {
                     }
                     if promoted == 0 && std::mem::take(&mut similar_pending)
                         && self.similar_order.as_ref().is_some_and(|order| {
-                            order.prefer(&self.grid, p, candidates, &losses)
+                            order.prefer(&self.board.grid, p, candidates, &losses)
                         })
                     {
                         promoted = 1;
@@ -1612,10 +1541,10 @@ impl<'a> Search<'a> {
                         order_at = (index + promoted < end).then_some(index + promoted);
                     } else {
                         if let Some(order) = self.move_order.as_mut().filter(|_| rank_moves) {
-                            if !order.rank(p, candidates, self.grid.region) || order.uses_tactical_correction() {
+                            if !order.rank(p, candidates, self.board.grid.region) || order.uses_tactical_correction() {
                                 match p.config.turn {
-                                    Side::Attack => attack_order::prefer_supported_attacks(&self.grid, p.config, candidates),
-                                    Side::Defense => defense_order::prefer_defensive_progress(&self.grid, candidates),
+                                    Side::Attack => attack_order::prefer_supported_attacks(&self.board.grid, p.config, candidates),
+                                    Side::Defense => defense_order::prefer_defensive_progress(&self.board.grid, candidates),
                                 }
                             }
                         }
@@ -1623,14 +1552,14 @@ impl<'a> Search<'a> {
                             self.reply_history.order(p.config.turn, replies.previous, candidates);
                         }
                         if let Some(order) = &self.eye_order {
-                            order.prefer(&self.grid, p.config, candidates);
+                            order.prefer(&self.board.grid, p.config, candidates);
                         }
                     }
                 }
                 let child = &children[index];
                 let m = child.movement;
-                let before = self.rule_states;
-                let boards_before = self.board_states;
+                let before = self.board.metrics.rule_states;
+                let boards_before = self.board.metrics.board_states;
                 let mut child_replies = ReplyOrder { suggested: sibling_reply, ..ReplyOrder::default() };
                 let val = if losses[move_slot(m)] {
                     board_result(p.config.turn.other())
@@ -1640,7 +1569,7 @@ impl<'a> Search<'a> {
                     )?
                 };
                 if rank_moves {
-                    reply_costs[index] = (self.rule_states - before + 1).ilog2() as u8;
+                    reply_costs[index] = (self.board.metrics.rule_states - before + 1).ilog2() as u8;
                 }
                 if let Some(observations) = &mut observations {
                     if tier(child) == CandidateOrder::Ordinary {
@@ -1667,13 +1596,13 @@ impl<'a> Search<'a> {
                     // Across first moves, a warm graph can produce the same
                     // cutoff repeatedly. Only count the reply when searching
                     // its branch actually expanded a new position.
-                    if rank_moves && (!self.record_initial_values || self.board_states != boards_before) {
+                    if rank_moves && (!self.record_initial_values || self.board.metrics.board_states != boards_before) {
                         self.reply_history.record(
                             p.config.turn, replies.previous, &children[..=index], &reply_costs[..=index],
                         );
                     }
                     if let Some(order) = &mut self.move_order {
-                        order.record(p, &children[..=index], self.grid.region, hint, suggested_reply);
+                        order.record(p, &children[..=index], self.board.grid.region, hint, suggested_reply);
                     }
                     if best == board_result(p.config.turn) {
                         replies.record(m);
@@ -1683,7 +1612,7 @@ impl<'a> Search<'a> {
             }
             if let Some((examples, observations)) = self.board_examples.as_mut().zip(observations) {
                 examples.record(
-                    board_order::BoardInput::new(&self.grid, p, self.grid.region),
+                    board_order::BoardInput::new(&self.board.grid, p, self.board.grid.region),
                     p, &observations, None,
                 );
             }
@@ -1797,7 +1726,7 @@ impl<'a> Search<'a> {
     }
 
     pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
-        self.full_trace = mode == OutputMode::FullTrace;
+        self.board.full_trace = mode == OutputMode::FullTrace;
         self.record_initial_values = mode == OutputMode::InitialValues;
         self.solve_position(Position::root(root), mode)
     }
@@ -1805,7 +1734,7 @@ impl<'a> Search<'a> {
     pub(super) fn continuation(
         &mut self, root: Config, moves: &[Move], mode: Option<OutputMode>,
     ) -> Result<(Config, Vec<Move>, Option<Result<Output>>)> {
-        self.full_trace = mode == Some(OutputMode::FullTrace);
+        self.board.full_trace = mode == Some(OutputMode::FullTrace);
         self.record_initial_values = mode == Some(OutputMode::InitialValues);
         let mut p = Position::root(root);
         let mut epoch = Epoch::default();
@@ -1824,13 +1753,13 @@ impl<'a> Search<'a> {
                     return Ok((p.config, Vec::new(), Some(Ok(output))));
                 }
                 Inspection::Choose => {
-                    let children = self.generate_legal_children_in(
-                        p.config, p.resources.ko, self.grid.region,
+                    let children = self.board.generate_legal_children_in(
+                        p.config, p.resources.ko, self.board.grid.region,
                     );
                     if let Some(movement) = remaining.next() {
                         let child = children.into_iter().find(|child| child.movement == *movement)
                             .ok_or("illegal continuation move")?;
-                        let child = self.generated_child(p.config, child, None);
+                        let child = self.board.generated_child(p.config, child, None);
                         if child.resets_history(&epoch) {
                             epoch = Epoch::default();
                         } else {
@@ -1864,7 +1793,7 @@ impl<'a> Search<'a> {
         let mut visits: Vec<_> = epoch.seen.drain().collect();
         visits.sort_unstable_by_key(|(_, visit)| visit.ply);
         for (config, visit) in visits {
-            let id = graph.register_position(config, &mut self.board_layouts)?;
+            let id = graph.register_position(config, &mut self.board.metrics.board_layouts)?;
             epoch.graph_seen.push((id, visit));
         }
         Ok(())
@@ -1875,10 +1804,10 @@ impl<'a> Search<'a> {
     ) -> Result<Output> {
         // The replayed positions and the continuation share IDs for revisit
         // detection and for checking whether a board proof crosses the prefix.
-        let mut graph = BoardBuilder::new(self, root, false)?;
+        let mut graph = BoardBuilder::new(&mut self.board, root, false)?;
         graph.enable_phase_proofs(false);
         self.register_prefix(&mut graph, &mut epoch)?;
-        p.node = Some(graph.register_position(p.config, &mut self.board_layouts)?);
+        p.node = Some(graph.register_position(p.config, &mut self.board.metrics.board_layouts)?);
         self.pending_graph = Some(Box::new(graph));
 
         Self::value_with_endpoint_checks(p.config.turn, |alpha, beta| {
@@ -1923,26 +1852,24 @@ impl<'a> Search<'a> {
             if mode == OutputMode::InitialValues {
                 return self.initial_in_history(p, Epoch::default());
             }
-            let mut graph = BoardBuilder::new(self, root, !mode.includes_initial())?;
+            let mut graph = BoardBuilder::new(&mut self.board, root, !mode.includes_initial())?;
             graph.enable_phase_proofs(true);
             self.pending_graph = Some(Box::new(graph));
             p.node = Some(0);
             self.demand_traversal = Some(DemandTraversal { rechecks: 0, work_at_closure: 0, trace });
-            self.demand_guide = self.proof_order.as_ref().map(|_| DemandGuide {
-                probe: finite_proof::Probe::new(root.turn), work: 0, winner: None,
-            });
+            self.guidance.start(root.turn);
             let value = self.value(p, &mut Epoch::default(), &mut ReplyOrder::default(), None, None);
             self.demand_traversal = None;
             match value {
                 Err(DEMAND_COMPLETE_GRAPH) => {}
                 Err(DEMAND_ROOT_PROVEN) => {
                     let graph = self.pending_graph.as_ref().expect("on-demand graph");
-                    let winner = self.demand_winner(graph).expect("on-demand root proof");
-                    self.demand_guide = None;
+                    let winner = self.guidance.winner(graph).expect("on-demand root proof");
+                    self.guidance.stop();
                     return self.report_value(p, board_result(winner), mode);
                 }
                 value => {
-                    self.demand_guide = None;
+                    self.guidance.stop();
                     return self.report_value(p, value?, mode);
                 }
             }

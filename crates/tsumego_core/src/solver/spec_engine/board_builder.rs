@@ -3,7 +3,7 @@ use super::{
     board_graph::{
         board_proofs, BoardEdge, BoardGraph, BoardIndex, BoardNodes, BoardProof, Parents, RootProofs,
     },
-    BoardMove, Config, Move, Result, Search, Side,
+    BoardContext, BoardMove, Config, Move, Result, Side,
 };
 mod closed_region;
 
@@ -27,16 +27,16 @@ pub(super) struct BoardBuilder {
 mod tests;
 
 impl BoardBuilder {
-    pub(super) fn new(search: &mut Search<'_>, root: Config, value_only: bool) -> Result<Self> {
-        let mut index = BoardIndex::new(&search.grid, root);
+    pub(super) fn new(ctx: &mut BoardContext, root: Config, value_only: bool) -> Result<Self> {
+        let mut index = BoardIndex::new(&ctx.grid, root);
         let mut nodes = BoardNodes::default();
         index.node(root, &mut nodes)?;
-        search.board_layouts += index.layouts.len() as u64;
-        let key = search.grid.terminal_key(root);
-        index.terminals[0] = if search.grid.terminal_area.is_some() {
-            search.end.get(&key).copied()
+        ctx.metrics.board_layouts += index.layouts.len() as u64;
+        let key = ctx.grid.terminal_key(root);
+        index.terminals[0] = if ctx.grid.terminal_area.is_some() {
+            ctx.life_cache.get(&key).copied()
         } else {
-            search.end.remove(&key)
+            ctx.life_cache.remove(&key)
         };
         Ok(Self {
             index,
@@ -53,10 +53,10 @@ impl BoardBuilder {
         })
     }
 
-    pub(super) fn for_initial_values(search: &mut Search<'_>, root: &super::Position) -> Result<Self> {
-        let mut graph = Self::new(search, root.config, false)?;
+    pub(super) fn for_initial_values(ctx: &mut BoardContext, root: &super::Position, defer_placements: bool) -> Result<Self> {
+        let mut graph = Self::new(ctx, root.config, false)?;
         graph.enable_phase_proofs(!root.resources.ko);
-        graph.defer_placements = search.alpha_beta;
+        graph.defer_placements = defer_placements;
         Ok(graph)
     }
 
@@ -113,36 +113,35 @@ impl BoardBuilder {
 
     pub(super) fn inspect_child_terminal(
         &mut self,
-        search: &mut Search<'_>,
+        ctx: &mut BoardContext,
         id: usize,
     ) -> Result<Option<Side>> {
         match self.known_terminal(id) {
             Some(None) => return Ok(None),
             Some(Some(_)) => {}
             None => {
-                search.charge()?;
-                search.rule_states += 1;
+                ctx.charge_rule()?;
             }
         }
-        let winner = self.terminal(search, id)?;
+        let winner = self.terminal(ctx, id)?;
         if let Some(winner) = winner {
             self.prove_terminal(id, winner)?;
         }
         Ok(winner)
     }
 
-    pub(super) fn terminal(&mut self, search: &mut Search<'_>, id: usize) -> Result<Option<Side>> {
+    pub(super) fn terminal(&mut self, ctx: &mut BoardContext, id: usize) -> Result<Option<Side>> {
         let node = &mut self.nodes[id];
         let saved = &mut self.index.terminals[node.board_id as usize];
         let terminal = if let Some(winner) = *saved {
             winner
         } else {
             let config = node.config(&self.index.layouts);
-            let local = search.grid.terminal_area.is_some();
+            let local = ctx.grid.terminal_area.is_some();
             let winner = if node.checked_death() {
-                search.board_life(config, local)?
+                ctx.life(config, local)?
             } else {
-                search.board_end(config, local)?
+                ctx.terminal(config, local)?
             };
             *saved = Some(winner);
             winner
@@ -158,35 +157,34 @@ impl BoardBuilder {
         Ok(())
     }
 
-    pub(super) fn expand(&mut self, search: &mut Search<'_>, id: usize) -> Result<()> {
-        self.expand_or_win(search, id, false).map(|_| ())
+    pub(super) fn expand(&mut self, ctx: &mut BoardContext, id: usize) -> Result<()> {
+        self.expand_or_win(ctx, id, false).map(|_| ())
     }
 
     pub(super) fn expand_or_win(
         &mut self,
-        search: &mut Search<'_>,
+        ctx: &mut BoardContext,
         id: usize,
         shortcut: bool,
     ) -> Result<Option<Move>> {
         if self.nodes[id].expanded() {
             return Ok(None);
         }
-        search.charge()?;
-        search.board_states += 1;
-        let terminal = self.terminal(search, id)?;
+        ctx.charge_expansion()?;
+        let terminal = self.terminal(ctx, id)?;
         let config = self.config(id);
         let board_id = self.nodes[id].board_id;
         let before_layouts = self.layout_count();
         // Check enclosure before interning siblings. Only an unpaid win
         // can replace all edges, since this list also serves ko-off searches.
         // The root and full traces retain all their original choices.
-        let check_death = id != 0 && !search.full_trace && config.turn == Side::Attack;
+        let check_death = id != 0 && !ctx.full_trace && config.turn == Side::Attack;
         if terminal.is_none() {
             // A free winning terminal suffices in either ko phase. Keep
             // all first moves at the root and earlier ties for full traces.
             let cut_on_win = self.value_only || id != 0;
-            let discard_siblings = self.value_only || !search.full_trace;
-            for child in search.graph_children(config, true, check_death) {
+            let discard_siblings = self.value_only || !ctx.full_trace;
+            for child in ctx.graph_children(config, true, check_death) {
                 if cut_on_win
                     && child.terminal == Some(config.turn)
                     && !matches!(child.movement, Move::Play(q) if config.ban == Some(q as u8))
@@ -256,7 +254,7 @@ impl BoardBuilder {
             self.edges.push(edge);
             self.nodes[id].add_edge(paid);
         }
-        search.board_layouts += (self.layout_count() - before_layouts) as u64;
+        ctx.metrics.board_layouts += (self.layout_count() - before_layouts) as u64;
         if let Some(proofs) = &mut self.root_proofs {
             proofs.expanded(id, &self.nodes, &self.edges, true)?;
         }
