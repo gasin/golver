@@ -26,3 +26,5 @@ cargo run --release --locked -p tsumego_cli -- solve --sgf fixtures/sgf/cases/on
 `XQ` のある問題の通常探索では、CLIとブラウザ版でGoTools学習済みの位置保持CNNを使う。CLIは `solve --model <重みファイル>` で差し替え、`solve --no-cnn` で無効化できる。`XQ` のない問題は従来の互換解析を使う。 [重みと学習元](models/README.md) · [学習と計測](docs/VERIFICATION.md#現行仕様のcnn)
 
 探索の改善は公開固定21題と、ローカルの GoTools 固定セットで比較する。 [現行ソルバの探索仕様](docs/SPEC_SEARCH.md) · [性能基準](docs/benchmarks/README.md) · [計測と比較の手順](docs/VERIFICATION.md#ネイティブ)
+
+[詰碁の自動生成と選別](docs/GENERATION.md)

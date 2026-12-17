@@ -1,4 +1,6 @@
 //! First-revisit adjudication and exact resource evaluation from tsumego-spec.
+mod forced_line;
+pub use forced_line::{ForcedLine, ForcedStep, Refutation};
 use super::spec_engine as engine;
 use crate::{Board, Color, Point, Stone};
 
@@ -469,6 +471,15 @@ impl Game {
         sample_limit: usize,
         mode: SearchMode,
     ) -> Result<(Report, OrderExamples), &'static str> {
+        let mut search = self.configured_search(work, output_mode, model, minimum, sample_limit, mode)?;
+        let output = search.solve(self.root, output_mode);
+        Ok((self.report(&search, output)?, search.take_order_examples()))
+    }
+
+    fn configured_search<'a>(
+        &'a self, work: u64, output_mode: OutputMode, model: Option<&'a MoveRanker>,
+        minimum: usize, sample_limit: usize, mode: SearchMode,
+    ) -> Result<engine::Search<'a>, &'static str> {
         let mut search = self.new_search(work);
         let order_model = match mode {
             SearchMode::BreadthFirst => model,
@@ -504,8 +515,7 @@ impl Game {
         if matches!(mode, SearchMode::CollectMoveTargets | SearchMode::CollectMoveValues) {
             search.enable_move_targets(self.root, matches!(mode, SearchMode::CollectMoveValues))?;
         }
-        let output = search.solve(self.root, output_mode);
-        Ok((self.report(&search, output)?, search.take_order_examples()))
+        Ok(search)
     }
 
     fn report(&self, search: &engine::Search<'_>, output: Result<engine::Output, &'static str>)
@@ -569,7 +579,36 @@ impl Game {
 mod tests {
     use super::*;
 
-    fn small_ko() -> Game {
+    #[test]
+    fn forced_line_preserves_ko_history_and_charges_all_positions() {
+        let game = small_ko();
+        let line = game.forced_line(1000).unwrap().unwrap();
+        assert!(matches!(line.value, Value::Ko(_)));
+        assert_eq!(line.score, 2);
+        assert_eq!(line.steps.iter().map(|s| s.play.unwrap().to_sgf()).collect::<Vec<_>>(),
+                   ["ba", "ca", "ba", "ca"]);
+        assert!(line.stop_moves.is_empty());
+        assert!(game.forced_line(line.work - 1).unwrap().is_none());
+        assert!(game.forced_line(line.work).unwrap().is_some());
+    }
+
+    #[test]
+    fn wrong_move_keeps_its_history_and_swaps_the_counted_side() {
+        let game = small_ko();
+        let result = game.score_puzzle(1000, true).unwrap().unwrap();
+        assert_eq!(result.score, 2);
+        assert_eq!(result.refutations.len(), 1);
+        let r = &result.refutations[0];
+        assert_eq!(r.mistake.to_sgf(), "ca");
+        assert_eq!(r.value, Value::Alive);
+        assert_eq!(r.replies.len(), 4);
+        assert_eq!(r.score, 1);
+        assert_eq!(r.steps[0].play.unwrap().to_sgf(), "ba");
+        assert!(game.score_puzzle(result.work - 1, true).unwrap().is_none());
+        assert!(game.forced_line(result.work - 1).unwrap().is_some());
+    }
+
+    pub(super) fn small_ko() -> Game {
         let point = |s: &str| Point::new(s.as_bytes()[0] - b'a', s.as_bytes()[1] - b'a');
         let mut board = Board::new(4);
         for (color, names) in [

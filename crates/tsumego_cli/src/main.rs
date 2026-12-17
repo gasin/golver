@@ -56,6 +56,16 @@ struct SgfArgs {
 
 #[derive(Parser)]
 enum Cmd {
+    /// Longest run of unique optimal decisions by the starting player (XQ only).
+    ForcedLine {
+        #[command(flatten)]
+        args: SgfArgs,
+        #[arg(long, default_value_t = 1_000_000)]
+        budget: u64,
+        /// Also score unique punishments of incorrect first board plays.
+        #[arg(long)]
+        refutations: bool,
+    },
     /// Load SGF and run `validate_v1` (region derivation). Exits 0 only if both succeed.
     Validate {
         #[command(flatten)]
@@ -233,6 +243,50 @@ fn print_spec(report: tsumego_spec::Report, output: OutputMode) {
 fn main() {
     let cli = Cli::parse();
     match cli.cmd {
+        Cmd::ForcedLine { args, budget, refutations } => {
+            let run = || -> Result<(), String> {
+                let Setup { problem, targets, move_points } =
+                    load_setup(&args.sgf, args.max_region_points).map_err(|e| e.to_string())?;
+                let points = move_points.ok_or("forced-line requires XQ")?;
+                let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, &points)?;
+                let Some(line) = game.score_puzzle(budget, refutations)? else {
+                    println!("Unknown");
+                    return Ok(());
+                };
+                let coord = |m: Option<tsumego_core::Point>| {
+                    m.map_or_else(|| "pass".to_owned(), |p| p.to_sgf())
+                };
+                println!("value={} score={} work={}", line.value, line.score, line.work);
+                let print_path = |steps: Vec<tsumego_spec::ForcedStep>, stop: Vec<Option<tsumego_core::Point>>| {
+                    for step in steps {
+                        let choices = step.alternatives.into_iter()
+                            .map(|(m, n)| format!("{}={n}", coord(m)))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        println!("play {} {} {choices}", coord(step.play), step.legal);
+                    }
+                    if stop.is_empty() {
+                        println!("terminal");
+                    } else {
+                        let moves = stop.into_iter().map(coord).collect::<Vec<_>>();
+                        println!("choice {}", moves.join(" "));
+                    }
+                };
+                print_path(line.steps, line.stop_moves);
+                for r in line.refutations {
+                    let replies = r.replies.into_iter()
+                        .map(|(m, v)| format!("{}={v}", coord(m)))
+                        .collect::<Vec<_>>().join(" ");
+                    println!("mistake {} value={} score={} {replies}", r.mistake.to_sgf(), r.value, r.score);
+                    print_path(r.steps, r.stop_moves);
+                }
+                Ok(())
+            };
+            if let Err(e) = run() {
+                eprintln!("ForcedLineError: {e}");
+                std::process::exit(1);
+            }
+        }
         Cmd::Validate { args } => {
             let SgfArgs {
                 sgf,
