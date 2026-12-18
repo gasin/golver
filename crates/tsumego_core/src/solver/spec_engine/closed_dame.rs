@@ -328,9 +328,23 @@ impl Grid {
         let attack = board.stones(Side::Attack);
         let mut available = empty & area & self.region;
         let bridges = available & self.adjacent(wall) & !self.adjacent(self.on_board & !attack);
+        // A single-chain bridge can spend the liberty needed to protect
+        // several chains at once. Keep point order within each group.
+        let mut shared = 0;
+        if bridges & bridges.wrapping_sub(1) != 0 {
+            for p in points(bridges) {
+                let neighbors = self.edges[p] & !wall;
+                if neighbors.count_ones() > 1 {
+                    let first = self.block(neighbors.trailing_zeros() as usize, attack);
+                    if neighbors & !first != 0 {
+                        shared |= 1u128 << p;
+                    }
+                }
+            }
+        }
         let mut protected = 0;
         let mut reserved = 0;
-        'bridge: for p in points(bridges) {
+        'bridge: for p in points(shared).chain(points(bridges & !shared)) {
             let mut chains = self.edges[p] & !wall;
             let mut required = 1u128 << p;
             if chains == 0 || chains & protected != 0 || required & reserved != 0 {
@@ -533,9 +547,30 @@ mod tests {
         assert!(grid.has_enough_eyes(target, area & !target, grid.adjacent(wall), false));
         assert!(grid.enclosed_target_is_dead(board, goal));
 
-        let moves = points(grid.region & empty).filter_map(|p| grid.place(board, Side::Defense, p));
+        check_bridge_replies(&grid, board, 2, added);
+    }
+
+    #[test]
+    fn shared_suicide_bridge_precedes_a_competing_single_chain_bridge() {
+        let (grid, board, goal) = corner(["T.X.", ".X.X", "..XX", "...X"]);
+        let wall = grid.current_walls(board)[0];
+        let empty = grid.on_board & !board.occupied();
+        let area = grid.connected(goal, grid.region & !wall);
+        // Choosing da first protects only ca and spends ba. Instead cb
+        // connects both ca and bb, using ba and ab as distinct spares.
+        let (added, reserved) = grid.reserve_suicide_bridges(board, empty, area, wall);
+        assert_eq!(added, (1 << 2) | (1 << 7));
+        assert_eq!(reserved, (1 << 8) | (1 << 1) | (1 << 6));
+        assert!(grid.enclosed_target_is_dead(board, goal));
+
+        check_bridge_replies(&grid, board, 8, added);
+    }
+
+    fn check_bridge_replies(grid: &Grid, board: Board, bridge: usize, added: Bits) {
+        let moves = points(grid.region & !board.occupied())
+            .filter_map(|p| grid.place(board, Side::Defense, p));
         for reply in std::iter::once(board).chain(moves) {
-            let after = grid.place(reply, Side::Attack, 2).expect("ca must connect both chains");
+            let after = grid.place(reply, Side::Attack, bridge).expect("bridge must be legal");
             assert_eq!(grid.current_walls(after)[0] & added, added);
         }
     }

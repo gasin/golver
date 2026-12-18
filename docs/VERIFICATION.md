@@ -21,7 +21,7 @@ bash web/build-static-preview.sh target/release/tsumego_cli
 
 K2・K3 の[仮編入テスト](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs)では、同じ段と異なる段で接続点を重複して使えないことを確認する。二連が同じ連を経由する形と三段の形では、パスを含む守りの全応手に対し、攻めが予約した点でつなぐ手順を実際に打つ。対象の捕獲か、実際の外壁での眼候補不足までを検査する。接続開始前の再訪履歴は含めない。
 
-K4 は `cargo test --release --locked -p tsumego_core --lib suicide_bridge -- --nocapture` で検査する。共通の接続点への一手で二連を守れる形、守りが石を取れる形、予備の呼吸点が重複する形を区別する。
+K4 は `cargo test --release --locked -p tsumego_core --lib suicide_bridge -- --nocapture` で検査する。一連と二連の接続が競合する場合は二連を優先し、守りの全応手に対して一手で両方をつなげることを確認する。守りが接続点で石を取れる形や、予備の呼吸点が重複する形は除く。
 
 さらに右と下を攻めの外壁で囲んだ 3×3・4×3 の隅で、各点を空点・攻め石・守り石とした全配置を生成する。合法な配置の各守りの連を一つずつ対象とし、K4 の予約が可能で死にと判定したものを検査する。従来の規則でも死にとなる形を含む。
 
