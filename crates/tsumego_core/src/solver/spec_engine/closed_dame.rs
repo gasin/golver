@@ -137,11 +137,14 @@ impl Grid {
         let mut outside = 0;
         let mut pocket = 0;
         while let Some(point) = points(remaining).next() {
-            let area = self.block(point, interior);
-            if area & !self.region != 0 {
+            // Any path out of the region has a first exterior point.
+            // Check the seed and the border instead of filling beyond it.
+            let area = self.block(point, interior & self.region);
+            let border = self.adjacent(area) & !(area | target);
+            if (area | (border & interior)) & !self.region != 0 {
                 return None;
             }
-            if self.adjacent(area) & !(area | target) == 0 {
+            if border == 0 {
                 if pocket != 0 || area & detached_defenders != 0 || area.count_ones() > MAX_POCKET {
                     return None;
                 }
@@ -331,7 +334,19 @@ impl Grid {
                 return false;
             }
             let keep = !(1 << point);
-            neighbors & !self.connected(first & keep, reachable & keep) == 0
+            // Once every neighbor is reached, adding more stones
+            // cannot change the answer for this eye.
+            let mut filled = first & keep;
+            loop {
+                let next = filled | (self.adjacent(filled) & reachable & keep);
+                if neighbors & !next == 0 {
+                    return true;
+                }
+                if next == filled {
+                    return false;
+                }
+                filled = next;
+            }
         })
     }
 
@@ -608,6 +623,21 @@ mod tests {
         grid.validate(config.board, goal).unwrap();
         grid.anchor_walls(config.board, goal);
         assert!(!grid.enclosed_target_is_dead(config.board, goal));
+    }
+
+    #[test]
+    fn a_path_leaving_the_move_region_is_not_an_enclosed_room() {
+        // T . . .    Only the first empty point touches the target.
+        // A A A A    Walls may lie outside the move region.
+        let target = 1;
+        let wall = 0xf0;
+        let board = Board([wall, target]);
+        let room = 0b1110;
+        for region in 0..=room {
+            let grid = Grid::new(4, 2, region).unwrap();
+            let expected = (region & room == room).then_some((room, false));
+            assert_eq!(grid.enclosure_shape(board, target, room, 2, wall), expected);
+        }
     }
 
     #[test]

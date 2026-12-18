@@ -297,10 +297,13 @@ impl Grid {
         if self.on_board <= u64::MAX as Bits {
             return Bits::from(self.neighbors64(block as u64) & self.on_board as u64);
         }
+        // Grid::new caps the width at 26. Tell the compiler the shift
+        // cannot move a full 64-bit word, even on a two-word board.
+        let stride = self.width & 63;
         ((block & self.has_west) >> 1)
             | ((block & self.has_east) << 1)
-            | (block >> self.width)
-            | ((block << self.width) & self.on_board)
+            | (block >> stride)
+            | ((block << stride) & self.on_board)
     }
 
     // The caller masks out the row below the board.
@@ -318,9 +321,9 @@ impl Grid {
 
     #[inline]
     fn connected(&self, mut block: Bits, side: Bits) -> Bits {
-        // Most cropped problems fit in one word. Avoid multiword shifts
-        // in each flood-fill step, particularly on wasm32.
-        if self.on_board <= u64::MAX as Bits {
+        // Even on a larger board, if both the seeds and the permitted
+        // points fit in the low word, the fill cannot enter the high word.
+        if (block | side) <= u64::MAX as Bits {
             let mut reached = block as u64;
             let allowed = (side & self.on_board) as u64;
             loop {
