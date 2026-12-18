@@ -131,14 +131,14 @@ impl BoardContext {
             return 0;
         }
 
-        // Every target dame touches a permanent attack stone. Its placement
-        // is legal, but the current ko ban may price it differently.
-        let ban = c.ban.map_or(0, |point| 1 << point);
-        let free = region & !c.board.occupied() & !ban;
-        if free == 0 || free.is_power_of_two() {
+        // A ko recapture point cannot touch an attacking stone: the
+        // preceding capture removed a single stone. Every target dame
+        // touches the attack wall, so keep just the first one.
+        let empty = region & !c.board.occupied();
+        if empty == 0 || empty.is_power_of_two() {
             return 0;
         }
-        let dame = free & defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
+        let dame = empty & defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
         dame & dame.saturating_sub(1)
     }
 

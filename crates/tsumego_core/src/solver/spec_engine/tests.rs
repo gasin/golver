@@ -693,15 +693,11 @@ fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
     let first = Move::Play(10);
     let second = Move::Play(11);
     let search = Search::new(grid.clone(), 100_000, true, true);
-    let moves = |config, ko| search.board.generate_children(config, ko)
-        .map(|child| child.movement).collect::<Vec<_>>();
-    let regular = moves(root, true);
-    assert!(regular.contains(&first) && !regular.contains(&second));
-    let with_ban = Config { ban: Some(10), ..root };
-    let paid = moves(with_ban, true);
-    assert!(paid.contains(&first) && paid.contains(&second));
-    let no_ko = moves(with_ban, false);
-    assert!(!no_ko.contains(&first) && no_ko.contains(&second));
+    for ko_enabled in [false, true] {
+        let moves = search.board.generate_children(root, ko_enabled)
+            .map(|child| child.movement).collect::<Vec<_>>();
+        assert!(moves.contains(&first) && !moves.contains(&second));
+    }
 
     let before_pass = Config { turn: Side::Defense, ..root };
     for (initial, replay) in [(root, &[][..]), (before_pass, &[Move::Pass][..])] {
@@ -713,6 +709,39 @@ fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
         assert!(legal.contains(&first) && legal.contains(&second));
         assert_eq!(values.len(), legal.len());
         assert!(legal.iter().all(|movement| values.iter().any(|(m, _)| m == movement)));
+    }
+}
+
+#[test]
+fn attack_dame_reduction_preserves_a_separate_ko_recapture() {
+    // X attacks. O takes the ko at 22, leaving a ban at 14.
+    // Only points 0 and 1 are outside the move domain.
+    // ......O.
+    // XXOO.OXO
+    // ..OO.X.X
+    // OOOO..X.
+    // ........
+    let root = Config {
+        board: Board([
+            (0b11 << 8) | (1 << 14) | (1 << 21) | (1 << 23) | (1 << 30),
+            (1 << 6) | (0b11 << 10) | (1 << 13) | (1 << 15) | (0b11 << 18) | (0b1111 << 24),
+        ]),
+        turn: Side::Defense,
+        goals: 1 << 10,
+        ban: None,
+    };
+    let mut grid = Grid::new(8, 5, ((1 << 40) - 1) & !0b11).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let ctx = BoardContext::new(grid, 1000);
+    let attack = ctx.generate_children(root, true)
+        .find(|child| child.movement == Move::Play(22)).unwrap().config;
+    assert_eq!(attack.ban, Some(14));
+    for ko_enabled in [false, true] {
+        let moves = ctx.generate_children(attack, ko_enabled)
+            .map(|child| child.movement).collect::<Vec<_>>();
+        assert!(moves.contains(&Move::Play(16)));
+        assert!(!moves.contains(&Move::Play(17)));
+        assert_eq!(moves.contains(&Move::Play(14)), ko_enabled);
     }
 }
 
