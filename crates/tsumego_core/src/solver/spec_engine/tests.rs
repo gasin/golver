@@ -155,6 +155,41 @@ fn captures_rank_between_hints_and_ordinary_moves() {
 }
 
 #[test]
+fn preemption_only_reorders_untried_peers_and_never_removes_a_move() {
+    let grid = Grid::new(4, 4, 0xffff).unwrap();
+    let mut search = Search::new(grid, 100, true, false);
+    let root = Position::root(Config {
+        board: Board([0, 1 << 15]),
+        goals: 1 << 15,
+        turn: Side::Attack,
+        ban: None,
+    });
+    let mut candidates = search.children(root).unwrap();
+    let moves = |cs: &[Child]| cs.iter().map(|c| c.movement).collect::<Vec<_>>();
+    let mut expected = moves(&candidates);
+    let reply = expected[3];
+    let slot = move_slot(reply);
+    let mut groups = [CandidateOrder::Ordinary; 129];
+    let mut losses = [false; 129];
+
+    groups[slot] = CandidateOrder::LargeAtari;
+    preempt_reply(&mut candidates[1..], reply, &groups, &losses);
+    assert_eq!(moves(&candidates), expected);
+    groups[slot] = CandidateOrder::Ordinary;
+    losses[slot] = true;
+    preempt_reply(&mut candidates[1..], reply, &groups, &losses);
+    assert_eq!(moves(&candidates), expected);
+
+    losses[slot] = false;
+    preempt_reply(&mut candidates[1..], reply, &groups, &losses);
+    expected[1..=3].rotate_right(1);
+    assert_eq!(moves(&candidates), expected);
+    preempt_reply(&mut candidates[2..], reply, &groups, &losses);
+    preempt_reply(&mut candidates[2..], Move::Pass, &groups, &losses);
+    assert_eq!(moves(&candidates), expected);
+}
+
+#[test]
 fn a_capture_creating_a_ko_keeps_its_usual_order() {
     let grid = Grid::new(5, 5, (1 << 25) - 1).unwrap();
     let mut search = Search::new(grid, 100, true, false);

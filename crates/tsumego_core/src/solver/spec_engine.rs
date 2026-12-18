@@ -612,6 +612,9 @@ struct ReplyOrder {
     suggested: Option<Move>,
     // Set when this search establishes the side to move's best possible value.
     winning: Option<Move>,
+    // A cutoff may suffice to suggest occupying this point at the parent
+    // even when the reply did not establish an outright win.
+    cutoff: Option<Move>,
 }
 
 impl ReplyOrder {
@@ -619,6 +622,29 @@ impl ReplyOrder {
         if matches!(movement, Move::Play(_)) {
             self.winning = Some(movement);
         }
+    }
+}
+
+// The previous candidate let the opponent play here. Try taking the
+// point ourselves, preserving the priority groups and all other moves.
+fn preempt_reply(
+    remaining: &mut [Child],
+    reply: Move,
+    priorities: &[CandidateOrder; 129],
+    losses: &[bool; 129],
+) {
+    let Move::Play(slot) = reply else { return };
+    let Some(first) = remaining.first() else { return };
+    let group = priorities[slot];
+    if first.movement == reply
+        || losses[slot]
+        || group > CandidateOrder::Ordinary
+        || group != priorities[move_slot(first.movement)]
+    {
+        return;
+    }
+    if let Some(i) = remaining.iter().position(|child| child.movement == reply) {
+        remaining[..=i].rotate_right(1);
     }
 }
 
@@ -1405,6 +1431,7 @@ impl<'a> Search<'a> {
             }
             let mut best_move = None;
             let mut sibling_reply = None;
+            let mut preempt = None;
             let collect = self.board_examples.as_ref().is_some_and(|samples| samples.wants_observations(p));
             let mut observations = collect.then(Vec::new);
             if self.board_examples.is_some() {
@@ -1450,6 +1477,9 @@ impl<'a> Search<'a> {
                         }
                     }
                 }
+                if let Some(reply) = preempt {
+                    preempt_reply(&mut children[index..], reply, &priorities, &losses);
+                }
                 let child = &children[index];
                 let m = child.movement;
                 let before = self.board.metrics.rule_states;
@@ -1463,6 +1493,7 @@ impl<'a> Search<'a> {
                     )?
                 };
                 if rank_moves {
+                    preempt = child_replies.winning.or(child_replies.cutoff);
                     reply_costs[index] = (self.board.metrics.rule_states - before + 1).ilog2() as u8;
                 }
                 if let Some(observations) = &mut observations {
@@ -1500,6 +1531,8 @@ impl<'a> Search<'a> {
                     }
                     if best == board_result(p.config.turn) {
                         replies.record(m);
+                    } else if matches!(m, Move::Play(_)) {
+                        replies.cutoff = Some(m);
                     }
                     break;
                 }
