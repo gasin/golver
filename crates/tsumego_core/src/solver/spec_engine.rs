@@ -297,13 +297,19 @@ impl Grid {
         if self.on_board <= u64::MAX as Bits {
             return Bits::from(self.neighbors64(block as u64) & self.on_board as u64);
         }
+        self.neighbors128(block) & self.on_board
+    }
+
+    // Like neighbors64, leave masking the last row to the caller.
+    #[inline]
+    fn neighbors128(&self, block: Bits) -> Bits {
         // Grid::new caps the width at 26. Tell the compiler the shift
         // cannot move a full 64-bit word, even on a two-word board.
         let stride = self.width & 63;
         ((block & self.has_west) >> 1)
             | ((block & self.has_east) << 1)
             | (block >> stride)
-            | ((block << stride) & self.on_board)
+            | (block << stride)
     }
 
     // The caller masks out the row below the board.
@@ -316,28 +322,39 @@ impl Grid {
     }
 
     fn block(&self, p: usize, side: Bits) -> Bits {
-        self.connected(1 << p, side)
+        // The neighbor table gives the first expansion for a single seed.
+        let seed = 1 << p;
+        let neighbors = self.edges[p] & side;
+        if neighbors == 0 {
+            return seed;
+        }
+        self.connected(seed | neighbors, side)
     }
 
     #[inline]
-    fn connected(&self, mut block: Bits, side: Bits) -> Bits {
-        // Even on a larger board, if both the seeds and the permitted
-        // points fit in the low word, the fill cannot enter the high word.
-        if (block | side) <= u64::MAX as Bits {
+    fn connected(&self, block: Bits, side: Bits) -> Bits {
+        self.fill_until(block, side, 0)
+    }
+
+    // A nonzero goal permits an early return once all requested points
+    // are reached. With no goal the caller needs the entire component.
+    #[inline(always)]
+    fn fill_until(&self, mut block: Bits, side: Bits, goal: Bits) -> Bits {
+        let allowed = side & self.on_board;
+        if (block | allowed | goal) <= u64::MAX as Bits {
             let mut reached = block as u64;
-            let allowed = (side & self.on_board) as u64;
             loop {
-                let next = reached | (self.neighbors64(reached) & allowed);
-                if next == reached {
-                    return Bits::from(reached);
+                let next = reached | (self.neighbors64(reached) & allowed as u64);
+                if next == reached || (goal != 0 && goal as u64 & !next == 0) {
+                    return Bits::from(next);
                 }
                 reached = next;
             }
         }
         loop {
-            let next = block | (self.adjacent(block) & side);
-            if next == block {
-                return block;
+            let next = block | (self.neighbors128(block) & allowed);
+            if next == block || (goal != 0 && goal & !next == 0) {
+                return next;
             }
             block = next;
         }

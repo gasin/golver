@@ -801,6 +801,12 @@ fn flood_fill_matches_the_neighbor_table_across_word_boundaries() {
                     reached = next;
                 }
                 assert_eq!(grid.connected(1 << seed, side), reached);
+                assert_eq!(grid.block(seed, side), reached);
+                for goal in [grid.edges[seed], 1 << (width * height - 1), 1 | (1 << 64)] {
+                    let partial = grid.fill_until(1 << seed, side, goal);
+                    assert_eq!(partial & !reached, 0);
+                    assert!(goal & !partial == 0 || partial == reached);
+                }
             }
         }
     }

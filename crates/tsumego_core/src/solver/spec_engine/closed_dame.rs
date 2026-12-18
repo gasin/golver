@@ -334,19 +334,8 @@ impl Grid {
                 return false;
             }
             let keep = !(1 << point);
-            // Once every neighbor is reached, adding more stones
-            // cannot change the answer for this eye.
-            let mut filled = first & keep;
-            loop {
-                let next = filled | (self.adjacent(filled) & reachable & keep);
-                if neighbors & !next == 0 {
-                    return true;
-                }
-                if next == filled {
-                    return false;
-                }
-                filled = next;
-            }
+            let filled = self.fill_until(first & keep, reachable & keep, neighbors);
+            neighbors & !filled == 0
         })
     }
 
