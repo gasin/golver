@@ -447,19 +447,20 @@ fn x2_bent_four_excludes_other_liberties_and_other_plays() {
 // defending. Check each defending chain in turn, for both starting turns.
 // The capture oracle does not use virtual walls or eye estimates.
 #[test]
-fn suicide_bridge_deaths_allow_capture_in_small_corners() {
+fn suicide_bridge_and_shared_defender_deaths_allow_capture_in_small_corners() {
     for width in [3, 4] {
-        check_bridge_corner(width);
+        check_enclosed_corner(width);
     }
 }
 
-fn check_bridge_corner(width: usize) {
+fn check_enclosed_corner(width: usize) {
     let rect = |w, h| (0..h).fold(0u128, |bits, _| (bits << 6) | ((1u128 << w) - 1));
     let region = rect(width, 3);
     let wall = rect(width + 1, 4) ^ region;
     let mut grid = Grid::new(6, 5, region).unwrap();
     let mut checked = 0;
     let mut beyond_geometry = 0;
+    let mut retained = 0;
     for mut code in 0..3usize.pow(region.count_ones()) {
         let mut board = Board([wall, 0]);
         for p in points(region) {
@@ -482,12 +483,23 @@ fn check_bridge_corner(width: usize) {
             let real = grid.current_walls(board)[0];
             let area = grid.connected(target, region & !real);
             let (protected, _) = grid.reserve_suicide_bridges(board, empty, area, real);
-            if protected == 0 || !grid.enclosed_target_is_dead(board, goal) {
+            // Isolate new deaths where treating all detached defenders
+            // as empty would have left at least two eye candidates.
+            let liberties = grid.adjacent(target) & empty;
+            let shared = matches!(
+                grid.enclosure_shape(board, target, empty, liberties, real),
+                Some((room, false)) if room & !empty != 0
+                    && grid.has_enough_eyes(target, room, grid.adjacent(real), false)
+            );
+            if (protected == 0 && !shared) || !grid.enclosed_target_is_dead(board, goal) {
                 continue;
             }
-            checked += 1;
-            if grid.has_enough_eyes(target, area & !target, grid.adjacent(real), false) {
-                beyond_geometry += 1;
+            retained += usize::from(shared);
+            if protected != 0 {
+                checked += 1;
+                if grid.has_enough_eyes(target, area & !target, grid.adjacent(real), false) {
+                    beyond_geometry += 1;
+                }
             }
             // First give defense free recaptures. Only if this stronger
             // opponent resists do we need the resource and revisit rules.
@@ -511,5 +523,6 @@ fn check_bridge_corner(width: usize) {
         }
     }
     eprintln!("{width}x3 suicide bridge deaths: {checked}, beyond geometric check: {beyond_geometry}");
-    assert!(beyond_geometry > 0);
+    eprintln!("{width}x3 additional deaths from shared defenders: {retained}");
+    assert!(beyond_geometry > 0 && retained > 0);
 }
