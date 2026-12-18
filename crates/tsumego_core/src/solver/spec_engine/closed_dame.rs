@@ -49,7 +49,7 @@ impl Grid {
             // remove an outside eye nor reserve a new wall connection.
             let detached = outside & !empty;
             let retained = if !has_inner_eye && detached != 0 {
-                self.retained_defenders(detached, liberties)
+                self.retained_defenders(outside, detached, liberties, wall_neighbors)
             } else {
                 0
             };
@@ -117,12 +117,27 @@ impl Grid {
             && !self.has_enough_eyes(target, area & !target, self.adjacent(wall), false)
     }
 
-    // In a room bounded by the real wall with no removable attacker,
-    // the target cannot gain a new liberty before extending. Any extension
-    // joins every chain sharing all its liberties. Capturing one before
-    // that would also capture the target. Keep these stones traversable
-    // when connecting around an eye, but never count them as eye points.
-    fn retained_defenders(&self, detached: Bits, liberties: Bits) -> Bits {
+    // Only used in a closed outer room with real walls and no removable
+    // attackers. A component consisting entirely of target liberties next
+    // to the wall is independent target dame. Attack can fill it first.
+    fn non_dame_liberties(&self, room: Bits, liberties: Bits, wall_neighbors: Bits) -> Bits {
+        let possible_dame = liberties & wall_neighbors;
+        if possible_dame == 0 {
+            return liberties;
+        }
+        // Keep the whole component if even one point fails the dame test.
+        liberties & self.connected(room & !possible_dame, room)
+    }
+
+    // A target extension outside the dame joins every chain found here.
+    // Keep these stones traversable, but never count them as eye points.
+    fn retained_defenders(
+        &self, room: Bits, detached: Bits, liberties: Bits, wall_neighbors: Bits,
+    ) -> Bits {
+        let liberties = self.non_dame_liberties(room, liberties, wall_neighbors);
+        if liberties == 0 {
+            return 0;
+        }
         let mut adjacent = self.edges[liberties.trailing_zeros() as usize] & detached;
         let mut retained = 0;
         while let Some(p) = points(adjacent).next() {
@@ -533,12 +548,33 @@ mod tests {
         let liberties = grid.adjacent(goal) & empty;
         let (room, inner) = grid.enclosure_shape(board, goal, empty, liberties, wall).unwrap();
         assert!(!inner);
-        let retained = grid.retained_defenders(room & !empty, liberties);
+        let retained = grid.retained_defenders(room, room & !empty, liberties, grid.adjacent(wall));
         assert_eq!(retained, board.stones(Side::Defense) & !goal);
         let excluded = grid.adjacent(wall);
         assert!(grid.has_enough_eyes(goal, room, excluded, false));
         // The five stones remain available to surround ab via bc.
         assert!(grid.eye_candidates(goal, room, excluded | retained).eq([6]));
+        assert!(grid.enclosed_target_is_dead(board, goal));
+    }
+
+    #[test]
+    fn independent_target_dame_does_not_prevent_retaining_a_chain() {
+        // The lower chain shares ab, bb, cb with the upper one. Only dc
+        // can be filled independently, by extending the real wall.
+        let (grid, board, goal) = corner(["OOOX", "...X", "TOO.", "XXXX"]);
+        let target = grid.connected(goal, board.stones(Side::Defense));
+        let wall = grid.current_walls(board)[0];
+        let empty = grid.on_board & !board.occupied();
+        let liberties = grid.adjacent(target) & empty;
+        let (room, inner) = grid.enclosure_shape(board, target, empty, liberties, wall).unwrap();
+        assert!(!inner);
+        let neighbors = grid.adjacent(wall);
+        let shared = (1 << 6) | (1 << 7) | (1 << 8);
+        assert_eq!(liberties, shared | (1 << 15));
+        assert_eq!(grid.non_dame_liberties(room, liberties, neighbors), shared);
+        let retained = grid.retained_defenders(room, room & !empty, liberties, neighbors);
+        assert_eq!(retained, board.stones(Side::Defense) & !target);
+        assert!(grid.has_enough_eyes(target, room, neighbors, false));
         assert!(grid.enclosed_target_is_dead(board, goal));
     }
 
@@ -552,9 +588,11 @@ mod tests {
         let eyes = grid.eye_candidates(goal, room, grid.adjacent(wall))
             .fold(0, |mask, p| mask | (1 << p));
         assert_eq!(liberties & eyes, 1 << 1);
+        // ab is next to the wall, but reaches the other chain through bb and cb.
+        assert_eq!(grid.non_dame_liberties(room, liberties, grid.adjacent(wall)), liberties);
         // ca-da shares ba, but not ab. Attack can play ba and then cb
         // after a pass, capturing ca-da while the target still has ab.
-        assert_eq!(grid.retained_defenders(room & !empty, liberties), 0);
+        assert_eq!(grid.retained_defenders(room, room & !empty, liberties, grid.adjacent(wall)), 0);
         let after = grid.place(board, Side::Attack, 1).unwrap();
         let after = grid.place(after, Side::Attack, 8).unwrap();
         assert_eq!(after.stones(Side::Defense), goal);

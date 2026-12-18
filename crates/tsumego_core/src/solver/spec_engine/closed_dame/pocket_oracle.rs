@@ -1,4 +1,5 @@
 use super::*;
+use crate::solver::spec_engine::defense_order::target_dame_regions;
 use crate::solver::spec_engine::{Epoch, Inspection, Move, Position, ReplyOrder, Search, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -486,11 +487,17 @@ fn check_enclosed_corner(width: usize) {
             // Isolate new deaths where treating all detached defenders
             // as empty would have left at least two eye candidates.
             let liberties = grid.adjacent(target) & empty;
-            let shared = matches!(
-                grid.enclosure_shape(board, target, empty, liberties, real),
-                Some((room, false)) if room & !empty != 0
-                    && grid.has_enough_eyes(target, room, grid.adjacent(real), false)
-            );
+            let shared = match grid.enclosure_shape(board, target, empty, liberties, real) {
+                Some((room, false)) => {
+                    // Compare the closed-room shortcut against the move
+                    // generator's independent empty-region classification.
+                    let neighbors = grid.adjacent(real);
+                    let dame = target_dame_regions(&grid, board, goal, real);
+                    assert_eq!(grid.non_dame_liberties(room, liberties, neighbors), liberties & !dame);
+                    room & !empty != 0 && grid.has_enough_eyes(target, room, neighbors, false)
+                }
+                _ => false,
+            };
             if (protected == 0 && !shared) || !grid.enclosed_target_is_dead(board, goal) {
                 continue;
             }
