@@ -17,24 +17,12 @@ pub(super) struct AttackRoom {
 impl Grid {
     /// The attacker can kill the enclosed target, even if the defender plays first.
     pub(super) fn enclosed_target_is_dead(&self, board: Board, goals: Bits) -> bool {
-        self.enclosed_target_captures(board, goals, true)
-    }
-
-    fn enclosed_target_captures(&self, board: Board, goals: Bits, verify_connections: bool) -> bool {
-        let empty = self.on_board & !board.occupied();
-        let wall = self.external_stones(board, empty, Side::Attack);
-        self.enclosed_with_wall(board, goals, wall, verify_connections, wall, &mut AttackRoom::default())
+        let wall = self.external_stones(board, self.on_board & !board.occupied(), Side::Attack);
+        self.attack_encloses(board, goals, wall, wall, &mut AttackRoom::default())
     }
 
     pub(super) fn attack_encloses(
-        &self, board: Board, goals: Bits, wall: Bits, original: Bits, room: &mut AttackRoom,
-    ) -> bool {
-        self.enclosed_with_wall(board, goals, wall, true, original, room)
-    }
-
-    fn enclosed_with_wall(
-        &self, board: Board, goals: Bits, wall: Bits, verify_connections: bool,
-        original: Bits, cache: &mut AttackRoom,
+        &self, board: Board, goals: Bits, wall: Bits, original: Bits, cache: &mut AttackRoom,
     ) -> bool {
         if goals == 0 {
             return false;
@@ -79,39 +67,41 @@ impl Grid {
             return true;
         }
 
-        let (protected, reserved) =
-            self.reserve_wall_connections(board, empty, reachable, wall);
-        if protected == 0 {
-            return false;
-        }
-        let wider_wall = wall | protected;
-        let original_room = reachable & !protected;
-        let connected = self.connected(target, reachable & self.region & !wider_wall);
-        let room = connected & !target;
-        let wider_wall_neighbors = self.adjacent(wider_wall);
-        if !self.target_is_enclosed(target, connected, wider_wall)
-            || self.has_enough_eyes(target, room, wider_wall_neighbors, false)
-        {
-            return false;
-        }
+        // Both links must lead to a strictly earlier round. If the defender
+        // occupies either link, its mate still connects the chain. Remove both
+        // from the pool even if the chain leaves the target component.
+        let mut available = empty;
+        let mut area = reachable;
+        let mut wall = wall;
+        loop {
+            let (added, links) = self.reserve_wall_connections(board, available, area, wall);
+            if added == 0 {
+                break;
+            }
+            wall |= added;
+            available &= !links;
+            area = self.connected(target, area & self.region & !wall);
 
-        // Both links of every pair are in the target's room and touch the
-        // permanent wall. When the defender plays one, extend through the
-        // other. If the only available extension touches a protected chain,
-        // extend through its link first. Both actions fill points in the
-        // same room, and before the final capture every protected chain
-        // has become part of the permanent wall.
-        if original_room == connected
-            && reserved & !room == 0
-            && room & !self.adjacent(target) == 0
-            && (room & wider_wall_neighbors & empty).count_ones() >= 2
-        {
-            return true;
+            // If the room was open, keep only the original one-round shortcut.
+            // Later rounds cannot be used to rule out an escape to the outside.
+            if !enclosed {
+                let room = area & !target;
+                let neighbors = self.adjacent(wall);
+                return area == reachable & !added
+                    && links & !room == 0
+                    && room & !self.adjacent(target) == 0
+                    && (room & neighbors & empty).count_ones() >= 2
+                    && self.target_is_enclosed(target, area, wall)
+                    && !self.has_enough_eyes(target, room, neighbors, false);
+            }
+            if area & board.stones(Side::Attack) == 0 || (area & available).count_ones() < 2 {
+                break;
+            }
         }
-
-        // Prove the capture on the actual position after connecting, before
-        // treating a protected chain as an external wall.
-        verify_connections && enclosed && self.wall_connection_captures(board, target, empty, reserved)
+        // A closed room only shrinks. Check the final wall once, without
+        // searching defensive replies or changing the actual board.
+        available != empty
+            && !self.has_enough_eyes(target, area & !target, self.adjacent(wall), false)
     }
 
     fn enclosure_shape(
@@ -276,27 +266,6 @@ impl Grid {
             .is_ok_and(|i| POCKET_TABLE[i].1 & (1u64 << stones) != 0)
     }
 
-    fn wall_connection_captures(&self, board: Board, target: Bits, empty: Bits, links: Bits) -> bool {
-        let config = Config { board, goals: target, turn: Side::Defense, ban: None };
-        let defense_moves = self.search_region(config) & empty;
-        // Include passes and paid defending recaptures. Each attacking link
-        // joins the permanent wall, so it cannot be a simple ko recapture.
-        std::iter::once(board)
-            .chain(points(defense_moves).filter_map(|point| {
-                self.place_with_liberties(board, Side::Defense, point).map(|p| p.board)
-            }))
-            .all(|board| {
-                let attack = Config { board, turn: Side::Attack, ..config };
-                let playable_links = links & self.search_region(attack) & !board.occupied();
-                points(playable_links).any(|link| {
-                    self.place_with_liberties(board, Side::Attack, link).is_some_and(|p| {
-                        target & p.board.stones(Side::Defense) == 0
-                            || self.enclosed_target_captures(p.board, target, false)
-                    })
-                })
-            })
-    }
-
     fn target_is_enclosed(&self, target: Bits, reachable: Bits, attack_wall: Bits) -> bool {
         // A path to a permanent defending chain would also reach an outside
         // liberty, or leave the move region before getting there.
@@ -440,6 +409,133 @@ mod tests {
         assert!(visited.len() > 1);
     }
 
+    // Four-by-four corner with a permanent attacking wall to the right
+    // and below. X is an attacker, O a defender, T the defending target.
+    fn corner(rows: [&str; 4]) -> (Grid, Board, Bits) {
+        let mut region = 0;
+        let mut board = Board([0, 0]);
+        let mut goals = 0;
+        for (y, row) in rows.iter().enumerate() {
+            assert_eq!(row.len(), 4);
+            for (x, cell) in row.bytes().enumerate() {
+                let bit = 1 << (6 * y + x);
+                region |= bit;
+                match cell {
+                    b'X' => board.0[0] |= bit,
+                    b'O' => board.0[1] |= bit,
+                    b'T' => {
+                        goals |= bit;
+                        board.0[1] |= bit;
+                    }
+                    b'.' => {}
+                    _ => panic!("invalid test cell"),
+                }
+            }
+            board.0[0] |= (1 << (6 * y + 4)) | (1 << (24 + y));
+        }
+        let mut grid = Grid::new(6, 6, region).unwrap();
+        grid.validate(board, goals).unwrap();
+        grid.anchor_walls(board, goals);
+        (grid, board, goals)
+    }
+
+    // Replay the pairing strategy on the real board. No virtual wall or
+    // recursive dead shortcut is used to check that the strategy succeeds.
+    fn check_pairs(grid: &Grid, board: Board, goal: Bits, protected: Bits, pairs: &[Bits]) {
+        if board.stones(Side::Defense) & goal == 0 {
+            return;
+        }
+        let mut ctx = BoardContext::new(grid.clone(), u64::MAX);
+        assert_eq!(ctx.evaluate_board_life(board, goal), Ok(None));
+        let wall = grid.current_walls(board)[0];
+        assert_eq!(protected & !board.stones(Side::Attack), 0);
+        if protected & !wall == 0 {
+            let target = grid.connected(goal, board.stones(Side::Defense));
+            let area = grid.connected(target, grid.region & !wall);
+            assert!(grid.target_is_enclosed(target, area, wall));
+            assert!(!grid.has_enough_eyes(target, area & !target, grid.adjacent(wall), false));
+            return;
+        }
+        let plays = points(grid.region & !board.occupied())
+            .filter_map(|p| grid.place(board, Side::Defense, p));
+        for reply in std::iter::once(board).chain(plays) {
+            assert_eq!(ctx.evaluate_board_life(reply, goal), Ok(None));
+            assert_eq!(protected & !reply.stones(Side::Attack), 0);
+            let mut pending = pairs.to_vec();
+            let index = pairs.iter().position(|pair| pair & reply.occupied() != 0).unwrap_or(0);
+            let free = pending.remove(index) & !reply.occupied();
+            let point = points(free).next().expect("there must be a free bridge");
+            let after = grid.place(reply, Side::Attack, point).expect("bridge must be legal");
+            check_pairs(grid, after, goal, protected | (1 << point), &pending);
+        }
+    }
+
+    #[test]
+    fn a_third_round_can_close_the_target_room() {
+        let (grid, board, goal) = corner(["..X.", ".X..", "..X.", ".T.X"]);
+        let empty = grid.on_board & !board.occupied();
+        let mut wall = grid.external_stones(board, empty, Side::Attack);
+        let mut used = 0;
+        let mut pairs = Vec::new();
+        // cc via dc/cd, ca via da/cb, then bb via ba/bc.
+        for (chain, a, b) in [(14, 15, 20), (2, 3, 8), (7, 1, 13)] {
+            let area = grid.connected(goal, grid.region & !wall);
+            let pair = grid.reserve_wall_connections(board, empty & !used, area, wall);
+            assert_eq!(pair, (1 << chain, (1 << a) | (1 << b)));
+            wall |= pair.0;
+            used |= pair.1;
+            pairs.push(pair.1);
+            let room = grid.connected(goal, grid.region & !wall) & !goal;
+            assert_eq!(grid.has_enough_eyes(goal, room, grid.adjacent(wall), false), chain != 7);
+        }
+        check_pairs(&grid, board, goal, wall, &pairs);
+        assert!(grid.enclosed_target_is_dead(board, goal));
+        assert!(grid.attack_encloses(
+            board, goal, grid.current_walls(board)[0], grid.current_walls(board)[0],
+            &mut AttackRoom::default(),
+        ));
+    }
+
+    #[test]
+    fn later_rounds_cannot_borrow_an_earlier_connection() {
+        let (grid, board, goal) = corner([".X..", ".X..", "X.TX", ".X.."]);
+        let empty = grid.on_board & !board.occupied();
+        let wall = grid.external_stones(board, empty, Side::Attack);
+        let area = grid.connected(goal, grid.region & !wall);
+        let (first, links) = grid.reserve_wall_connections(board, empty, area, wall);
+        assert_eq!(first, 1 << 12);
+        let connected = grid.connected(goal, area & !first);
+        // bc can connect either ac or ba–bb, but not both.
+        let (_, reused) = grid.reserve_wall_connections(board, empty, connected, wall | first);
+        assert_eq!(reused & links, 1 << 13);
+        assert_eq!(
+            grid.reserve_wall_connections(board, empty & !links, connected, wall | first),
+            (0, 0),
+        );
+        assert!(!grid.enclosed_target_is_dead(board, goal));
+    }
+
+    #[test]
+    fn two_chains_can_connect_through_the_same_predecessor() {
+        let (grid, board, goal) = corner(["..X.", "TO.O", "X.X.", "...."]);
+        let target = grid.connected(goal, board.stones(Side::Defense));
+        let empty = grid.on_board & !board.occupied();
+        let wall = grid.external_stones(board, empty, Side::Attack);
+        let area = grid.connected(target, grid.region & !wall);
+        let (a, links) = grid.reserve_wall_connections(board, empty, area, wall);
+        let next = grid.connected(target, area & !a);
+        let (b, more) = grid.reserve_wall_connections(board, empty & !links, next, wall | a);
+        // cc connects directly. Both ca and ac depend on cc, through
+        // different pairs. One exchange alone need not settle the shape.
+        assert_eq!(a, 1 << 14);
+        assert_eq!(b, (1 << 2) | (1 << 12));
+        let ca = (1 << 3) | (1 << 8);
+        let ac = (1 << 13) | (1 << 18);
+        assert_eq!(more, ca | ac);
+        check_pairs(&grid, board, goal, a | b, &[links, ca, ac]);
+        assert!(grid.enclosed_target_is_dead(board, goal));
+    }
+
     #[test]
     fn two_chains_cannot_reserve_the_same_connection_points() {
         let links = (1 << 6) | (1 << 9);
@@ -483,7 +579,6 @@ mod tests {
         assert_eq!(grid.reserve_wall_connections(board, empty, reachable, wall), (protected, links));
         let after_split = grid.connected(target, grid.region & !(wall | protected));
         assert_eq!(reachable & !protected & !after_split, connections);
-        assert!(!grid.enclosed_target_captures(board, goals, false));
         assert!(grid.enclosed_target_is_dead(board, goals));
     }
 

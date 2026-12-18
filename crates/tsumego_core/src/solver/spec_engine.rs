@@ -248,10 +248,6 @@ impl Grid {
         [Side::Attack, Side::Defense].map(|side| self.external_stones(board, empty, side))
     }
 
-    fn search_region(&self, config: Config) -> Bits {
-        self.region_with_walls(config, self.current_walls(config.board))
-    }
-
     fn region_with_walls(&self, config: Config, walls: [Bits; 2]) -> Bits {
         let outside = self.on_board & !config.board.occupied() & !self.region;
         if outside == 0 {
