@@ -67,12 +67,19 @@ impl Grid {
             return true;
         }
 
-        // Both links must lead to a strictly earlier round. If the defender
-        // occupies either link, its mate still connects the chain. Remove both
-        // from the pool even if the chain leaves the target component.
+        // Reserve direct, unplayable bridges before the ordinary pairs.
+        // Keep every reservation, even for chains outside the reduced room.
         let mut available = empty;
         let mut area = reachable;
         let mut wall = wall;
+        if enclosed {
+            let (added, reserved) = self.reserve_suicide_bridges(board, empty, area, wall);
+            if added != 0 {
+                wall |= added;
+                available &= !reserved;
+                area = self.connected(target, area & self.region & !wall);
+            }
+        }
         loop {
             let (added, links) = self.reserve_wall_connections(board, available, area, wall);
             if added == 0 {
@@ -308,6 +315,47 @@ impl Grid {
         })
     }
 
+    // A bridge to the real wall surrounded by attackers is suicidal for
+    // defense while each neighboring chain has a spare liberty. Answer
+    // the first play on any reserved spare at the bridge, joining them all.
+    fn reserve_suicide_bridges(
+        &self,
+        board: Board,
+        empty: Bits,
+        area: Bits,
+        wall: Bits,
+    ) -> (Bits, Bits) {
+        let attack = board.stones(Side::Attack);
+        let mut available = empty & area & self.region;
+        let bridges = available & self.adjacent(wall) & !self.adjacent(self.on_board & !attack);
+        let mut protected = 0;
+        let mut reserved = 0;
+        'bridge: for p in points(bridges) {
+            let mut chains = self.edges[p] & !wall;
+            let mut required = 1u128 << p;
+            if chains == 0 || chains & protected != 0 || required & reserved != 0 {
+                continue;
+            }
+            let mut added = 0;
+            while let Some(q) = points(chains).next() {
+                let chain = self.block(q, attack);
+                let spare = self.adjacent(chain) & available & !required;
+                if spare == 0 {
+                    continue 'bridge;
+                }
+                required |= spare & spare.wrapping_neg();
+                added |= chain;
+                chains &= !chain;
+            }
+            // Commit only after every chain has a distinct spare. Neither
+            // the bridge nor the spares can then be used by a later pair.
+            protected |= added;
+            reserved |= required;
+            available &= !required;
+        }
+        (protected, reserved)
+    }
+
     fn reserve_wall_connections(
         &self,
         board: Board,
@@ -467,6 +515,45 @@ mod tests {
             let point = points(free).next().expect("there must be a free bridge");
             let after = grid.place(reply, Side::Attack, point).expect("bridge must be legal");
             check_pairs(grid, after, goal, protected | (1 << point), &pending);
+        }
+    }
+
+    #[test]
+    fn suicide_bridge_protects_two_chains_with_one_reply() {
+        let (grid, board, goal) = corner(["XX.X", "..XT", "O.XO", "O..O"]);
+        let wall = grid.current_walls(board)[0];
+        let empty = grid.on_board & !board.occupied();
+        let target = grid.connected(goal, board.stones(Side::Defense));
+        let area = grid.connected(target, grid.region & !wall);
+        let (added, reserved) = grid.reserve_suicide_bridges(board, empty, area, wall);
+        // ca connects aa-ba and cb-cc. Keep ab and bb as distinct spares.
+        assert_eq!(added, (1 << 0) | (1 << 1) | (1 << 8) | (1 << 14));
+        assert_eq!(reserved, (1 << 2) | (1 << 6) | (1 << 7));
+        assert!(grid.place(board, Side::Defense, 2).is_none());
+        assert!(grid.has_enough_eyes(target, area & !target, grid.adjacent(wall), false));
+        assert!(grid.enclosed_target_is_dead(board, goal));
+
+        let moves = points(grid.region & empty).filter_map(|p| grid.place(board, Side::Defense, p));
+        for reply in std::iter::once(board).chain(moves) {
+            let after = grid.place(reply, Side::Attack, 2).expect("ca must connect both chains");
+            assert_eq!(grid.current_walls(after)[0] & added, added);
+        }
+    }
+
+    #[test]
+    fn suicide_bridge_rejects_capture_and_double_booking() {
+        for (rows, captures) in [
+            (["XX.X", "OOXT", "O.XO", "O..O"], true),
+            (["XX.X", "O.XT", "OOXO", "..OO"], false),
+        ] {
+            let (grid, board, goal) = corner(rows);
+            let wall = grid.current_walls(board)[0];
+            let empty = grid.on_board & !board.occupied();
+            let area = grid.connected(goal, grid.region & !wall);
+            // In the first shape ca captures aa-ba. In the second it is
+            // suicidal but bb is the only spare for both chains.
+            assert_eq!(grid.place(board, Side::Defense, 2).is_some(), captures);
+            assert_eq!(grid.reserve_suicide_bridges(board, empty, area, wall), (0, 0));
         }
     }
 

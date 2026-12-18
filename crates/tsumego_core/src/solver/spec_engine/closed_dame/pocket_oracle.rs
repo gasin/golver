@@ -314,8 +314,11 @@ fn x2_uses_the_same_exterior_eye_test_as_smaller_pockets() {
 
 // Verify the corner shortcut without board terminals, X2, graph proofs
 // or move omissions. Require actual capture against every legal defense.
-// While ko is active, attack can only pass or capture the target.
-fn corner_capture(search: &Search<'_>, p: Position, epoch: &mut Epoch, left: usize) -> bool {
+// With ko active X2 only needs passes or target captures. For K4 also
+// allow attack to connect to the actual wall. No virtual wall is used.
+fn corner_capture<const CONNECT: bool>(
+    search: &Search<'_>, p: Position, epoch: &mut Epoch, left: usize,
+) -> bool {
     if p.config.goals == 0 {
         return true;
     }
@@ -324,7 +327,7 @@ fn corner_capture(search: &Search<'_>, p: Position, epoch: &mut Epoch, left: usi
     }
     if let Some(&before) = epoch.earlier(p) {
         return match p.revisit(before) {
-            Inspection::Retire(next) => corner_capture(search, next, &mut Epoch::default(), left),
+            Inspection::Retire(next) => corner_capture::<CONNECT>(search, next, &mut Epoch::default(), left),
             _ => false,
         };
     }
@@ -333,12 +336,14 @@ fn corner_capture(search: &Search<'_>, p: Position, epoch: &mut Epoch, left: usi
     let mut moves = search.board.generate_legal_children_in(p.config, p.resources.ko, search.board.grid.region);
     let mut wins = |mv| {
         let child = search.board.generated_child(p.config, mv, None);
-        corner_capture(search, p.child(&child), epoch, left - 1)
+        corner_capture::<CONNECT>(search, p.child(&child), epoch, left - 1)
     };
     let result = match p.config.turn {
         Side::Defense => moves.all(wins),
         Side::Attack => moves.any(|mv| {
-            (mv.config.goals == 0 || mv.movement == Move::Pass || !p.resources.ko)
+            let connects = CONNECT && matches!(mv.movement, Move::Play(q)
+                if search.board.grid.edges[q] & search.board.grid.current_walls(p.config.board)[0] != 0);
+            (mv.config.goals == 0 || mv.movement == Move::Pass || !p.resources.ko || connects)
                 && wins(mv)
         }),
     };
@@ -391,7 +396,7 @@ fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
                         p.resources.ko = ko;
                         p.resources.pass = pass;
                         let search = Search::new(grid.clone(), 10_000, false, false);
-                        assert!(corner_capture(&search, p, &mut Epoch::default(), 32),
+                        assert!(corner_capture::<false>(&search, p, &mut Epoch::default(), 32),
                             "area={area:x} free={free:x} turn={turn:?} pass={pass} ko={ko}");
                     }
                 }
@@ -436,4 +441,75 @@ fn x2_bent_four_excludes_other_liberties_and_other_plays() {
     assert!(!grid.x2_bent_four_dead(c));
     let grid = Grid::new(6, 6, area).unwrap();
     assert!(!grid.x2_bent_four_dead(c));
+}
+
+// Each point of a 3x3 or 4x3 corner can be empty, attacking or
+// defending. Check each defending chain in turn, for both starting turns.
+// The capture oracle does not use virtual walls or eye estimates.
+#[test]
+fn suicide_bridge_deaths_allow_capture_in_small_corners() {
+    for width in [3, 4] {
+        check_bridge_corner(width);
+    }
+}
+
+fn check_bridge_corner(width: usize) {
+    let rect = |w, h| (0..h).fold(0u128, |bits, _| (bits << 6) | ((1u128 << w) - 1));
+    let region = rect(width, 3);
+    let wall = rect(width + 1, 4) ^ region;
+    let mut grid = Grid::new(6, 5, region).unwrap();
+    let mut checked = 0;
+    let mut beyond_geometry = 0;
+    for mut code in 0..3usize.pow(region.count_ones()) {
+        let mut board = Board([wall, 0]);
+        for p in points(region) {
+            let cell = code % 3;
+            code /= 3;
+            if cell != 0 {
+                board.0[cell - 1] |= 1 << p;
+            }
+        }
+        let mut defenders = board.stones(Side::Defense);
+        let empty = grid.on_board & !board.occupied();
+        while defenders != 0 {
+            let goal = defenders & defenders.wrapping_neg();
+            let target = grid.connected(goal, defenders);
+            defenders &= !target;
+            if grid.validate(board, goal).is_err() {
+                break;
+            }
+            grid.anchor_walls(board, goal);
+            let real = grid.current_walls(board)[0];
+            let area = grid.connected(target, region & !real);
+            let (protected, _) = grid.reserve_suicide_bridges(board, empty, area, real);
+            if protected == 0 || !grid.enclosed_target_is_dead(board, goal) {
+                continue;
+            }
+            checked += 1;
+            if grid.has_enough_eyes(target, area & !target, grid.adjacent(real), false) {
+                beyond_geometry += 1;
+            }
+            // First give defense free recaptures. Only if this stronger
+            // opponent resists do we need the resource and revisit rules.
+            let mut memo = HashMap::new();
+            for turn in [Side::Defense, Side::Attack] {
+                if forced(&grid, board, goal, turn, true, &mut memo) {
+                    continue;
+                }
+                let search = Search::new(grid.clone(), 10_000, false, false);
+                let config = Config { board, goals: goal, turn, ban: None };
+                for (pass, ko) in [(true, true), (false, true), (false, false)] {
+                    let mut p = Position::root(config);
+                    p.resources.pass = pass;
+                    p.resources.ko = ko;
+                    assert!(
+                        corner_capture::<true>(&search, p, &mut Epoch::default(), 26),
+                        "board={:?} goal={goal:x} turn={turn:?} pass={pass} ko={ko}", board.0,
+                    );
+                }
+            }
+        }
+    }
+    eprintln!("{width}x3 suicide bridge deaths: {checked}, beyond geometric check: {beyond_geometry}");
+    assert!(beyond_geometry > 0);
 }
