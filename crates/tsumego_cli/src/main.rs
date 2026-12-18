@@ -108,23 +108,23 @@ enum Cmd {
         collect_cnn: Option<PathBuf>,
         /// Collect whole-board comparisons for an experimental ordering model.
         #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "finite_proof",
-              "shared_proof", "on_demand", "breadth_first", "show_trace"])]
+              "shared_proof", "on_demand", "breadth_first", "legacy_trace"])]
         collect_board_order: Option<PathBuf>,
         /// Record exact results and minimum proof-tree sizes for individual moves.
         #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
-              "finite_proof", "shared_proof", "on_demand", "breadth_first", "show_trace"])]
+              "finite_proof", "shared_proof", "on_demand", "breadth_first", "legacy_trace"])]
         collect_move_targets: Option<PathBuf>,
         /// Record each labeled move's exact value and its before/after board.
         #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
-              "collect_move_targets", "finite_proof", "shared_proof", "on_demand", "breadth_first", "show_trace"])]
+              "collect_move_targets", "finite_proof", "shared_proof", "on_demand", "breadth_first", "legacy_trace"])]
         collect_move_values: Option<PathBuf>,
         /// Experimentally look for a finite board win. May return Unknown for any other result.
-        #[arg(long, conflicts_with = "show_trace")]
+        #[arg(long, conflicts_with = "legacy_trace")]
         finite_proof: bool,
         /// Interleave finite proofs and the exact solver on one board graph (experimental).
-        #[arg(long, conflicts_with_all = ["finite_proof", "show_trace", "collect_cnn"])]
+        #[arg(long, conflicts_with_all = ["finite_proof", "legacy_trace", "collect_cnn"])]
         shared_proof: bool,
-        /// Use on-demand expansion even when requesting a complete trace.
+        /// Explicitly select the default on-demand expansion.
         #[arg(long, conflicts_with_all = ["finite_proof", "shared_proof", "collect_cnn"])]
         on_demand: bool,
         /// Expand the board graph first, including when requesting only the value.
@@ -142,20 +142,20 @@ enum Cmd {
         /// 置換表のキーから残り深さを除く（高速化の試行用。答えが非健全になることがある）。
         #[arg(long, default_value_t = false)]
         tt_omit_moves_left: bool,
-        /// 選ばれた手順（principal variation）を表示する。
+        /// XQ を持たない旧形式の問題で選ばれた手順を表示する。
         #[arg(long, default_value_t = false)]
-        show_trace: bool,
+        legacy_trace: bool,
         /// Print the exact value and one value-preserving line without optimizing its length (XQ only).
-        #[arg(long, conflicts_with_all = ["show_trace", "breadth_first", "finite_proof",
+        #[arg(long, conflicts_with_all = ["legacy_trace", "breadth_first", "finite_proof",
               "shared_proof", "collect_cnn", "collect_board_order", "collect_move_targets",
               "collect_move_values"])]
         show_value_line: bool,
         /// Print the exact value of each legal first move without building a line (XQ only).
-        #[arg(long, conflicts_with_all = ["show_trace", "show_value_line", "breadth_first",
+        #[arg(long, conflicts_with_all = ["legacy_trace", "show_value_line", "breadth_first",
               "finite_proof", "shared_proof", "collect_cnn", "collect_board_order",
               "collect_move_targets", "collect_move_values"])]
         show_initial_values: bool,
-        /// 指定手数（0始まり）で候補手の評価値一覧を表示（traceと併用推奨）。
+        /// 指定手数（0始まり）で候補手の評価値一覧を表示（旧形式の --legacy-trace 用）。
         #[arg(long)]
         show_trace_candidates_at: Option<usize>,
         /// 指定手順の先で候補手の評価値一覧を表示（例: pass,2:0,3:0,2:2）。
@@ -335,7 +335,7 @@ fn main() {
             move_budget,
             full_board_moves,
             tt_omit_moves_left,
-            show_trace,
+            legacy_trace,
             show_value_line,
             show_initial_values,
             show_trace_candidates_at,
@@ -356,7 +356,7 @@ fn main() {
                 Ok(p) => p,
             };
             if let Some(points) = move_points {
-                if full_board_moves || tt_omit_moves_left || show_trace_candidates_at.is_some()
+                if legacy_trace || full_board_moves || tt_omit_moves_left || show_trace_candidates_at.is_some()
                     || show_branch_after.is_some() || show_branch_debug || show_cache || show_all_debug
                 {
                     eprintln!("Legacy debug flags are unavailable for SGF with an XQ move domain");
@@ -406,7 +406,7 @@ fn main() {
                 } else if show_initial_values {
                     OutputMode::InitialValues
                 } else {
-                    show_trace.into()
+                    OutputMode::Value
                 };
                 let report = if collect_move_values.is_some() {
                     game.collect_move_values(work, ranker, minimum)
@@ -424,7 +424,7 @@ fn main() {
                 } else if on_demand {
                     game.solve_on_demand(work, output, ranker, minimum).map(|report| (report, None))
                 } else if breadth_first {
-                    game.solve_breadth_first(work, show_trace, ranker, minimum).map(|report| (report, None))
+                    game.solve_breadth_first(work, ranker, minimum).map(|report| (report, None))
                 } else {
                     game.solve_with_order(work, output, ranker, minimum,
                         if collect_cnn.is_some() { 512 } else { 0 })
@@ -487,7 +487,7 @@ fn main() {
                 restrict_moves_to_derived_region: !full_board_moves,
                 transposition_cache_omit_moves_left: tt_omit_moves_left,
             };
-            if show_trace {
+            if legacy_trace {
                 match analyze_target_life_with_config_trace(&problem, cfg) {
                     Err(e) => {
                         eprintln!("ValidationError: {}", e);

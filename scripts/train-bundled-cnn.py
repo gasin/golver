@@ -68,8 +68,8 @@ def collect(solver, unranked, directory, budget, job, proof_cost=False):
     path = directory / f"{index}.sgf"
     output = directory / f"{index}.pairs"
     path.write_text(sgf, encoding="ascii")
-    mode = "--finite-proof" if proof_cost else "--show-trace"
-    command = [str(solver), "solve", "--sgf", str(path), mode,
+    mode = ["--finite-proof"] if proof_cost else []
+    command = [str(solver), "solve", "--sgf", str(path), *mode,
                "--move-budget", str(budget), "--collect-cnn", str(output), *unranked]
     subprocess.run(command, check=True, capture_output=True)
     blob = output.read_bytes()

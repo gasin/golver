@@ -69,13 +69,6 @@ impl BoardBuilder {
         self.no_ko_proofs = include_ko_disabled.then(RootProofs::default);
     }
 
-    pub(super) fn stop_phase_proofs(&mut self) {
-        self.no_ko_proofs = None;
-        if !self.value_only {
-            self.root_proofs = None;
-        }
-    }
-
     pub(super) fn fifo_next(&mut self) -> Option<usize> {
         while let Some(node) = self.nodes.get(self.next) {
             if !node.expanded() {
@@ -177,13 +170,11 @@ impl BoardBuilder {
         let before_layouts = self.layout_count();
         // Check enclosure before interning siblings. Only an unpaid win
         // can replace all edges, since this list also serves ko-off searches.
-        // The root and full traces retain all their original choices.
-        let check_death = id != 0 && !ctx.full_trace && config.turn == Side::Attack;
+        // Retain every choice at a displayed root.
+        let check_death = id != 0 && config.turn == Side::Attack;
         if terminal.is_none() {
-            // A free winning terminal suffices in either ko phase. Keep
-            // all first moves at the root and earlier ties for full traces.
+            // A free winning terminal suffices in either ko phase.
             let cut_on_win = self.value_only || id != 0;
-            let discard_siblings = self.value_only || !ctx.full_trace;
             for child in ctx.graph_children(config, true, check_death) {
                 if cut_on_win
                     && child.terminal == Some(config.turn)
@@ -199,9 +190,7 @@ impl BoardBuilder {
                         }
                         return Ok(Some(child.movement));
                     }
-                    if discard_siblings {
-                        self.moves.clear();
-                    }
+                    self.moves.clear();
                     self.moves.push(child);
                     break;
                 }
@@ -314,11 +303,6 @@ impl BoardBuilder {
         } else {
             self.no_ko_proofs.as_ref()?.proof(id)
         }
-    }
-
-    pub(super) fn root_board_proof(&self) -> Option<Side> {
-        let parents = Parents::new(&self.nodes, &self.edges);
-        board_proofs(&self.nodes, &parents, true)[0].map(|proof| proof.winner)
     }
 
     pub(super) fn finish(self) -> BoardGraph {

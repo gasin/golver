@@ -127,7 +127,7 @@ impl BoardContext {
             return defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack)
                 | defense_order::small_target_eyes(&self.grid, c.board, c.goals);
         }
-        if self.full_trace || !c.goals.is_power_of_two() {
+        if !c.goals.is_power_of_two() {
             return 0;
         }
 

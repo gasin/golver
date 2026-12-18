@@ -13,11 +13,10 @@ cargo run --release --locked -p tsumego_cli -- solve --sgf fixtures/sgf/cases/on
 | `solve` | 局面全体の値 |
 | `--show-value-line` | 最善値と、双方が最善値を保つ手順を1例 |
 | `--show-initial-values` | パスを含む各合法初手の最善値 |
-| `--show-trace` | 手数も最適化した手順と、各合法初手の最善値 |
 
 コウ値の四成分はパスの長期平均、コウ材の長期平均、パスの一次補正、コウ材の一次補正の順。 [手順と探索予算](docs/SPEC_SEARCH.md#手順初手別の値探索予算)
 
-ブラウザ版では、スマホでも盤面の編集、SGFの入出力、手順の再生ができる。 [golver 詰碁プレビュー](https://golver-sgf-preview.fuzzywhale19.chatgpt.site) · [Webの使い方](web/README.md)
+ブラウザ版は盤面を編集したり試し打ちしたりすると、各合法初手の最善値を自動で計算する。 [golver](https://golver.pages.dev/) · [Webの使い方](web/README.md)
 
 ## 開発する
 

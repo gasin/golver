@@ -22,7 +22,7 @@ for (const fixture of fixtures) {
   // One untimed calculation warms up the same code path before measuring it.
   for (let run = 0; run <= runs; run++) {
     const start = performance.now();
-    const actual = JSON.parse(wasm.preview_setup(input, true));
+    const actual = JSON.parse(wasm.preview_initial_values(input));
     const elapsed = performance.now() - start;
     assert.equal(actual.result, fixture.result, fixture.url);
     assert.deepEqual(actual.ko, fixture.ko, fixture.url);

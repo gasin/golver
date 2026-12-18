@@ -1035,15 +1035,9 @@ mod tests {
         // A three-point eye with one outside liberty. Occupying its
         // center kills by enclosure, without capturing the target yet.
         let (grid, defense) = target_with_eye(10, 0b111 << 33, 0);
-        for (root, trace, ban) in [
-            (false, false, None),
-            (true, false, None),
-            (false, true, None),
-            (false, false, Some(34)),
-        ] {
+        for (root, ban) in [(false, None), (true, None), (false, Some(34))] {
             let attack = Config { turn: Side::Attack, ban, ..defense };
             let mut ctx = BoardContext::new(grid.clone(), 10_000);
-            ctx.full_trace = trace;
             let mut graph = BoardBuilder::new(
                 &mut ctx, if root { attack } else { defense }, false,
             ).unwrap();
@@ -1052,7 +1046,7 @@ mod tests {
             graph.expand(&mut ctx, id).unwrap();
             let edges = &graph.edges[graph.nodes[id].edges()];
             assert!(edges.iter().any(|edge| edge.movement() == Move::Play(34)));
-            if !root && !trace && ban.is_none() {
+            if !root && ban.is_none() {
                 assert_eq!(edges.len(), 1);
                 assert_eq!(graph.layout_count(), before + 1);
                 let child = edges[0].child() as usize;

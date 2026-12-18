@@ -283,7 +283,7 @@ pub fn preview_sgf(
     compute_preview(
         sgf,
         move_points.as_deref(),
-        calculate.then_some(OutputMode::FullTrace),
+        calculate.then_some(OutputMode::Value),
         work_budget(None),
         calculate.then(MoveRanker::bundled),
     )
@@ -302,7 +302,7 @@ pub fn solve_ranked_sgf(
     compute_preview(
         sgf,
         None,
-        Some(OutputMode::FullTrace),
+        Some(OutputMode::Value),
         work_budget(work),
         ranker.as_ref(),
     ).map_err(|error| JsValue::from_str(&error))
@@ -312,7 +312,7 @@ pub fn solve_ranked_sgf(
 pub fn preview_setup(input: &str, calculate: bool, work: Option<u32>) -> Result<String, JsValue> {
     compute_setup(
         input,
-        calculate.then_some(OutputMode::FullTrace),
+        calculate.then_some(OutputMode::Value),
         work_budget(work), None,
     )
     .map_err(|error| JsValue::from_str(&error))
@@ -462,8 +462,7 @@ impl Preview {
             if let Value::Ko(values) = solution.value {
                 self.ko = Some(values.map(|v| v.to_string()));
             }
-            let show_initial = output == OutputMode::FullTrace
-                || (output == OutputMode::InitialValues && solution.initial_complete);
+            let show_initial = output == OutputMode::InitialValues && solution.initial_complete;
             self.initial = show_initial.then(|| {
                 solution.initial.sort_by(|(_, a), (_, b)| {
                     if turn == defender { b.cmp(a) } else { a.cmp(b) }

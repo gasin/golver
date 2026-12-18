@@ -20,7 +20,6 @@ impl Metrics {
 
 pub(super) struct BoardContext {
     pub grid: Grid,
-    pub full_trace: bool,
     pub metrics: Metrics,
     pub remaining: u64,
     // Only the life check uses a possibly cropped board key.
@@ -32,7 +31,6 @@ impl BoardContext {
         Self {
             grid,
             remaining,
-            full_trace: false,
             metrics: Metrics::default(),
             life_cache: HashMap::new(),
         }

@@ -25,7 +25,6 @@ BUNDLED_PROOF_MODEL = ROOT / "crates/tsumego_core/src/solver/spec_engine/bundled
 WORK = ("rule_states", "attack_states", "board_states")
 COUNTS = ("generated_moves", "board_layouts")
 DETAIL_FLAGS = {
-    "trace": "--show-trace",
     "value-line": "--show-value-line",
     "initial-values": "--show-initial-values",
 }
@@ -169,11 +168,7 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
                 key, field_value = line.split("=", 1)
                 fields[key] = field_value
         full_line = fields.get("pv", "Unknown") != "Unknown"
-        if mode == "initial-values":
-            has_initial = value != "Unknown" and fields.get("initial") != "Unknown"
-        else:
-            has_initial = mode == "trace" and (initial or fields.get("pv") == "[]")
-        if has_initial:
+        if mode == "initial-values" and value != "Unknown" and fields.get("initial") != "Unknown":
             row["initial"] = initial
             row["best_moves"] = sorted(move for move in initial if initial[move] == value)
         if full_line:
@@ -193,7 +188,7 @@ def measure_suite(args, cases, *, warmup=True):
         command.append("--on-demand")
     if args.breadth_first:
         command.append("--breadth-first")
-    modes = ("value", "trace") if args.mode == "both" else (args.mode,)
+    modes = ("value", *DETAIL_FLAGS) if args.mode == "all" else (args.mode,)
     private_suite = args.gotools is not None
     with TemporaryDirectory(dir=args.gotools, prefix="golver-spec-benchmark-") as temporary:
         path = Path(temporary)
@@ -465,7 +460,7 @@ def main():
     run.add_argument("--solver", type=Path, default=ROOT / "target/release/tsumego_cli")
     run.add_argument("--output", type=Path)
     run.add_argument("--spec-revision", help="spec Git revision for this solver")
-    run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "both"), default="both")
+    run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "all"), default="all")
     strategy = run.add_mutually_exclusive_group()
     strategy.add_argument("--finite-proof", action="store_true", help="run the finite board-proof experiment")
     strategy.add_argument("--shared-proof", action="store_true", help="interleave finite proofs and exact search")
@@ -491,7 +486,7 @@ def main():
             raise ValueError("--cnn-min-candidates requires CNN move ordering")
         if (args.finite_proof or args.shared_proof) and args.mode != "value":
             raise ValueError("proof strategies require --mode value")
-        if args.breadth_first and args.mode in ("value-line", "initial-values"):
+        if args.breadth_first and args.mode != "value":
             raise ValueError(f"--mode {args.mode} uses on-demand expansion")
         if args.cnn_min_candidates is None:
             args.cnn_min_candidates = 4

@@ -48,7 +48,7 @@ def collect(solver, prepared, output, budget, task):
     name, row = task
     path = private_path(output, name, row["case"] + ".pairs")
     command = [
-        solver, "solve", "--sgf", private_path(prepared, row["sgf"]), "--show-trace",
+        solver, "solve", "--sgf", private_path(prepared, row["sgf"]),
         "--move-budget", str(budget), "--no-cnn", "--collect-cnn", path,
     ]
     try:

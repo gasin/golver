@@ -43,7 +43,7 @@ for (const fixture of fixtures) {
   const sgf = fixture.sgf ?? await readFile(fixture.source, 'utf8');
   const canonical = JSON.parse(wasm.preview_sgf(sgf, undefined, false));
   const setup = JSON.stringify(editorSetup(canonical));
-  const full = JSON.parse(wasm.preview_setup(setup, true));
+  const valueOnly = JSON.parse(wasm.preview_setup(setup, true));
   const valueLine = JSON.parse(wasm.preview_value_line(setup));
   const notifiedMoves = [];
   const initialValues = JSON.parse(wasm.preview_initial_values(setup, undefined, progress => {
@@ -55,20 +55,19 @@ for (const fixture of fixtures) {
   assert.deepEqual(Object.fromEntries(notifiedMoves), expectedMoves, `${id} initial value notifications`);
   const url = `./examples/${id}.sgf`;
   const path = resolve(output, url);
-  await writeFile(path, full.sgf + '\n');
+  await writeFile(path, initialValues.sgf + '\n');
   published.add(`${id}.sgf`);
-  const fullFile = `${id}.solution.json`;
   const lineFile = `${id}.value-line.solution.json`;
   const initialFile = `${id}.initial-values.solution.json`;
   for (const [verified, file, flag] of [
-    [full, fullFile, '--show-trace'],
+    [valueOnly, null, null],
     [valueLine, lineFile, '--show-value-line'],
     [initialValues, initialFile, '--show-initial-values'],
   ]) {
-    const label = `${id} ${flag}`;
+    const label = `${id} ${flag ?? 'value'}`;
     const { trace, search_work } = verified;
-    const allMoves = flag !== '--show-value-line';
-    const hasTrace = flag !== '--show-initial-values';
+    const allMoves = flag === '--show-initial-values';
+    const hasTrace = flag === '--show-value-line';
     assert.equal(verified.result, Array.isArray(value) ? 'Ko' : value, label);
     assert.deepEqual(verified.ko, Array.isArray(value) ? value : null, label);
     if (allMoves) assert.deepEqual(Object.fromEntries(verified.initial), expectedMoves, label);
@@ -83,9 +82,10 @@ for (const fixture of fixtures) {
     }
     if (native) {
       const result = execFileSync(native,
-        ['solve', '--bundled-cnn', '--sgf', path, flag, '--move-budget', String(search_work.limit)],
+        ['solve', '--bundled-cnn', '--sgf', path, ...(flag ? [flag] : []), '--move-budget', String(search_work.limit)],
         { encoding: 'utf8' });
-      assert.ok(result.includes(`value=${displayValue(value)}\n`), label);
+      if (flag) assert.ok(result.includes(`value=${displayValue(value)}\n`), label);
+      else assert.equal(result.trim(), verified.result, label);
       assert.deepEqual(Object.fromEntries([...result.matchAll(/^move (\w+) (\S+)$/gm)].map(match => match.slice(1))),
         allMoves ? expectedMoves : {}, label);
       if (hasTrace) {
@@ -97,16 +97,17 @@ for (const fixture of fixtures) {
         assert.doesNotMatch(result, /^(pv=|initial=Unknown$)/m, label);
       }
     }
-    await writeFile(resolve(examples, file), JSON.stringify(verified) + '\n');
-    published.add(file);
+    if (file) {
+      await writeFile(resolve(examples, file), JSON.stringify(verified) + '\n');
+      published.add(file);
+    }
   }
-  const { result, ko, search_work } = full;
+  const { result, ko, search_work } = initialValues;
   const target = canonical.target;
   const [x, y] = [...target].map(c => c.charCodeAt(0) - 97);
   const entry = {
     title, url, turn: canonical.turn, target, target_color: canonical.board[y * canonical.size + x].color,
     result, ko, search_work,
-    solution: { url: `./examples/${fullFile}`, result, ko },
     value_line: { url: `./examples/${lineFile}` },
     initial_values: { url: `./examples/${initialFile}` },
   };

@@ -16,7 +16,6 @@ mod entry_cache;
 mod epoch;
 mod eye_order;
 mod finite_proof;
-mod finish;
 mod history;
 mod initial_values;
 mod move_generation;
@@ -33,7 +32,6 @@ use move_hints::MoveHints;
 use cnn_order::MoveOrder;
 use entry_cache::EntryCache;
 use epoch::Epoch;
-use finish::FinishSearch;
 use board_order::BoardExamples;
 pub use cnn_order::{MoveRanker, OrderExamples, DEFAULT_CNN_MIN_CANDIDATES};
 pub use history::{Rat, Value};
@@ -665,8 +663,6 @@ fn board_result(winner: Side) -> Value {
 }
 
 const DEMAND_ROOT_PROVEN: &str = "on-demand root proven";
-const DEMAND_COMPLETE_GRAPH: &str = "finish graph for on-demand trace";
-
 /// Detail to compute in addition to the minimax value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OutputMode {
@@ -675,30 +671,11 @@ pub enum OutputMode {
     ValueLine,
     /// The minimax value after each legal first move.
     InitialValues,
-    /// The first-move values and a representative line with optimal length for Alive or Dead.
-    FullTrace,
-}
-
-impl OutputMode {
-    fn includes_line(self) -> bool {
-        matches!(self, Self::ValueLine | Self::FullTrace)
-    }
-
-    fn includes_initial(self) -> bool {
-        matches!(self, Self::InitialValues | Self::FullTrace)
-    }
-}
-
-impl From<bool> for OutputMode {
-    fn from(trace: bool) -> Self {
-        if trace { Self::FullTrace } else { Self::Value }
-    }
 }
 
 struct DemandTraversal {
     rechecks: u64,
     work_at_closure: u64,
-    trace: bool,
 }
 
 pub(super) struct Search<'a> {
@@ -823,7 +800,7 @@ impl<'a> Search<'a> {
             let winner = match reference.inspect(Position::root(child.config), &Epoch::default()).ok()? {
                 Inspection::Finish(Ending::Board(Value::Alive)) => Side::Defense,
                 Inspection::Finish(Ending::Board(Value::Dead)) => Side::Attack,
-                Inspection::Choose => reference.prepare_board_proofs(child.config, true).ok()??,
+                Inspection::Choose => reference.prepare_board_proofs(child.config).ok()??,
                 _ => return None,
             };
             let work = reference.metrics().evaluations();
@@ -886,16 +863,12 @@ impl<'a> Search<'a> {
                 // When rechecks outpace new expansions, complete just this
                 // region and resume the exact search at the same position.
                 if traversal.rechecks > self.board.metrics.board_states - traversal.work_at_closure {
-                    if traversal.trace {
-                        return Err(DEMAND_COMPLETE_GRAPH);
-                    }
                     if graph.complete_region(&mut self.board, &mut self.guidance, id)?.is_some() {
                         return Err(DEMAND_ROOT_PROVEN);
                     }
                     self.demand_traversal = Some(DemandTraversal {
                         rechecks: 0,
                         work_at_closure: self.board.metrics.board_states,
-                        trace: false,
                     });
                 }
             }
@@ -922,14 +895,9 @@ impl<'a> Search<'a> {
         threats.count_ones() as usize
     }
 
-    fn prepare_board_proofs(&mut self, root: Config, value_only: bool) -> Result<Option<Side>> {
-        let mut graph = if let Some(mut graph) = self.pending_graph.take() {
-            graph.stop_phase_proofs();
-            *graph
-        } else {
-            BoardBuilder::new(&mut self.board, root, value_only)?
-        };
-        let mut guide = if value_only { self.guidance.order.take() } else { None };
+    fn prepare_board_proofs(&mut self, root: Config) -> Result<Option<Side>> {
+        let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
+        let mut guide = self.guidance.order.take();
         let mut probe = guide.as_ref().map(|_| finite_proof::Probe::new(root.turn));
         let (mut proof_work, mut breadth_work) = (0, 0);
         while let Some(next) = graph.fifo_next() {
@@ -945,16 +913,10 @@ impl<'a> Search<'a> {
                 // time to breadth-first expansion under the shared schedule.
                 proof_work += (before - self.board.remaining).max(1);
             } else {
-                match graph.expand(&mut self.board, next) {
-                    Err("work limit reached") if !value_only => {
-                        // A partial graph can already prove a value for this trace request.
-                        return graph.root_board_proof().map(Some).ok_or("work limit reached");
-                    }
-                    other => other?,
-                }
+                graph.expand(&mut self.board, next)?;
                 breadth_work += before - self.board.remaining;
             }
-            if let Some(winner) = graph.root_winner().filter(|_| value_only) {
+            if let Some(winner) = graph.root_winner() {
                 return Ok(Some(winner));
             }
         }
@@ -986,7 +948,7 @@ impl<'a> Search<'a> {
     }
 
     // Only the shared initial-values search can discard a one-ply witness.
-    // Full traces and the graph completion path need all concrete edges.
+    // Line reconstruction and graph completion need concrete edges.
     fn expand_initial_reply(&mut self, p: Position) -> Result<Option<Move>> {
         let (Some(id), Some(graph)) = (p.node, &mut self.pending_graph) else {
             return Ok(None);
@@ -1563,32 +1525,14 @@ impl<'a> Search<'a> {
         result
     }
 
-    #[cfg(test)]
-    fn principal_line(&mut self, p: Position, target: Value, mode: OutputMode) -> Result<Line> {
-        self.line_in_history(p, target, mode, Epoch::default())
-    }
-
-    fn line_in_history(&mut self, mut p: Position, target: Value, mode: OutputMode, mut epoch: Epoch) -> Result<Line> {
+    fn line_in_history(&mut self, mut p: Position, target: Value, mut epoch: Epoch) -> Result<Line> {
         let start_ply = p.history.ply;
-        let winner = match (mode, target) {
-            (OutputMode::FullTrace, Value::Alive) => Some(Side::Defense),
-            (OutputMode::FullTrace, Value::Dead) => Some(Side::Attack),
-            _ => None,
-        };
-        let mut finish = if let Some(winner) = winner {
-            let mut search = FinishSearch::new(winner);
-            let distance = search.distance(self, p)?;
-            Some((search, distance))
-        } else {
-            None
-        };
         let mut steps = Vec::new();
         let mut deactivations = Vec::new();
         loop {
             match self.inspect(p, &epoch)? {
                 Inspection::Finish(end) => {
                     assert_eq!(end.value(), target);
-                    debug_assert!(finish.as_ref().is_none_or(|(_, distance)| *distance == 0));
                     return Ok(Line { steps, deactivations, end });
                 }
                 Inspection::Retire(next) => {
@@ -1599,33 +1543,16 @@ impl<'a> Search<'a> {
                 Inspection::Choose => {
                     epoch.push(p, self.proof(p));
                     let mut children = self.children(p)?;
-                    if mode == OutputMode::ValueLine {
-                        let hint = self.hints.get(p);
-                        children.sort_by_key(|child| (child.priority != 0, Some(child.movement) != hint));
-                    }
+                    let hint = self.hints.get(p);
+                    children.sort_by_key(|child| (child.priority != 0, Some(child.movement) != hint));
                     let mut chosen = None;
                     for successor in children {
-                        let child = p.child(&successor);
-                        let matches = match &mut finish {
-                            Some((search, distance)) => {
-                                search.follows(self, p, &successor, &mut epoch, *distance)?
-                            }
-                            None if mode == OutputMode::ValueLine => {
-                                self.preserves_value(p, &successor, &mut epoch, target)?
-                            }
-                            None => self.child_value(
-                                p, &successor, &mut epoch,
-                                &mut ReplyOrder::default(), None, None,
-                            )? == target,
-                        };
-                        if matches {
+                        if self.preserves_value(p, &successor, &mut epoch, target)? {
+                            let child = p.child(&successor);
                             if successor.resets_history(&epoch) {
                                 epoch = Epoch::default();
                             }
                             steps.push(Step::new(p, successor.movement, child));
-                            if let Some((_, distance)) = &mut finish {
-                                *distance -= 1;
-                            }
                             chosen = Some(child);
                             break;
                         }
@@ -1653,7 +1580,6 @@ impl<'a> Search<'a> {
     }
 
     pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
-        self.board.full_trace = mode == OutputMode::FullTrace;
         self.record_initial_values = mode == OutputMode::InitialValues;
         self.solve_position(Position::root(root), mode)
     }
@@ -1661,7 +1587,6 @@ impl<'a> Search<'a> {
     pub(super) fn continuation(
         &mut self, root: Config, moves: &[Move], mode: Option<OutputMode>,
     ) -> Result<(Config, Vec<Move>, Option<Result<Output>>)> {
-        self.board.full_trace = mode == Some(OutputMode::FullTrace);
         self.record_initial_values = mode == Some(OutputMode::InitialValues);
         let mut p = Position::root(root);
         let mut epoch = Epoch::default();
@@ -1753,7 +1678,6 @@ impl<'a> Search<'a> {
     fn solve_position(&mut self, mut p: Position, mode: OutputMode) -> Result<Output> {
         // MAX_WORK bounds the number of placements on a line and keeps the
         // moments and exact rational comparisons within i128.
-        let trace = mode == OutputMode::FullTrace;
         let root = p.config;
         if let Inspection::Finish(end) = self.inspect(p, &Epoch::default())? {
             return Ok(Output::terminal(end, mode));
@@ -1767,30 +1691,26 @@ impl<'a> Search<'a> {
             if mode == OutputMode::InitialValues {
                 return self.initial_in_history(p, Epoch::default());
             }
-            let mut graph = BoardBuilder::new(&mut self.board, root, !mode.includes_initial())?;
+            let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
             graph.enable_phase_proofs(true);
             self.pending_graph = Some(Box::new(graph));
             p.node = Some(0);
-            self.demand_traversal = Some(DemandTraversal { rechecks: 0, work_at_closure: 0, trace });
+            self.demand_traversal = Some(DemandTraversal { rechecks: 0, work_at_closure: 0 });
             self.guidance.start(root.turn);
             let value = self.value(p, &mut Epoch::default(), &mut ReplyOrder::default(), None, None);
             self.demand_traversal = None;
-            match value {
-                Err(DEMAND_COMPLETE_GRAPH) => {}
+            let value = match value {
                 Err(DEMAND_ROOT_PROVEN) => {
                     let graph = self.pending_graph.as_ref().expect("on-demand graph");
-                    let winner = self.guidance.winner(graph).expect("on-demand root proof");
-                    self.guidance.stop();
-                    return self.report_value(p, board_result(winner), mode);
+                    Ok(board_result(self.guidance.winner(graph).expect("on-demand root proof")))
                 }
-                value => {
-                    self.guidance.stop();
-                    return self.report_value(p, value?, mode);
-                }
-            }
+                other => other,
+            };
+            self.guidance.stop();
+            return self.report_value(p, value?, mode);
         }
 
-        if let Some(winner) = self.prepare_board_proofs(root, !trace)? {
+        if let Some(winner) = self.prepare_board_proofs(root)? {
             return Ok(Output::value_only(board_result(winner)));
         }
         p.node = Some(0);
@@ -1813,11 +1733,8 @@ impl<'a> Search<'a> {
             return self.initial_from_graph_value(p, value, epoch);
         }
         let mut output = Output::value_only(value);
-        if mode.includes_line() {
-            output.line = optional_work(self.line_in_history(p, value, mode, epoch.clone()))?;
-        }
-        if mode.includes_initial() {
-            output.initial = optional_work(self.initial_values(p, Some(value), epoch))?;
+        if mode == OutputMode::ValueLine {
+            output.line = optional_work(self.line_in_history(p, value, epoch))?;
         }
         Ok(output)
     }
@@ -1833,8 +1750,8 @@ impl Output {
     fn terminal(end: Ending, mode: OutputMode) -> Self {
         Self {
             value: end.value(),
-            initial: mode.includes_initial().then(Vec::new),
-            line: mode.includes_line().then(|| Line {
+            initial: (mode == OutputMode::InitialValues).then(Vec::new),
+            line: (mode == OutputMode::ValueLine).then(|| Line {
                 steps: Vec::new(),
                 deactivations: Vec::new(),
                 end,

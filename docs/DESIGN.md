@@ -8,7 +8,7 @@ CLI と Axum は `XQ` を省いた入力を、着手範囲を導出する互換�
 
 ## 現行の探索
 
-値だけを求める場合は、必要になった局面から展開する。手順つきでは、既定で幅優先に展開してから比較し、値、代表手順、全合法初手の値を順に求める。 [現行ソルバの探索仕様](SPEC_SEARCH.md) · [データ構造](SEARCH_DATA.md)
+既定では必要になった局面から展開する。代表手順は値を確定した後で復元する。全初手の計算では、各合法初手を評価し、その結果から局面の値を求める。 [現行ソルバの探索仕様](SPEC_SEARCH.md) · [データ構造](SEARCH_DATA.md)
 
 ## 履歴と結果を再利用する条件
 
@@ -23,6 +23,5 @@ CLI と Axum は `XQ` を省いた入力を、着手範囲を導出する互換�
 | [board_graph.rs](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs)・[board_builder.rs](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | 盤面と局面の索引、展開、強連結成分、盤面終端の証明。 |
 | [entry_cache.rs](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | 再訪履歴が空の入口で使う上下界と確定値。 |
 | [finite_proof.rs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs)・[cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | 手数を限った有限証明と候補手の順位付け。 |
-| [finish.rs](../crates/tsumego_core/src/solver/spec_engine/finish.rs) | 生き・死にの手順で、決着までの手数を求める。 |
 
-探索の改善は、値のみと手順つきを分けて、確定値・初手別の値・手順を照合する。ルール評価、盤面終端の評価、局面展開を個別に比べると、改善対象を絞れる。 [検証手順](VERIFICATION.md) · [性能基準](benchmarks/README.md) · [Web の構成](../web/README.md)
+探索の改善は、値のみ・代表手順・全初手を分けて、確定値・初手別の値・手順を照合する。ルール評価、盤面終端の評価、局面展開を個別に比べると、改善対象を絞れる。 [検証手順](VERIFICATION.md) · [性能基準](benchmarks/README.md) · [Web の構成](../web/README.md)

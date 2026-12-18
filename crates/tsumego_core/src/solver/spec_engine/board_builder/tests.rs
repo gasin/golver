@@ -121,7 +121,7 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
 }
 
 #[test]
-fn a_winning_child_needs_no_sibling_layouts_without_trace_ties() {
+fn a_winning_child_needs_no_sibling_layouts() {
     let grid = Grid::new(3, 3, 0x1ff).unwrap();
     let attack = Config {
         board: Board([1 << 5, 1 << 8]),
@@ -130,23 +130,18 @@ fn a_winning_child_needs_no_sibling_layouts_without_trace_ties() {
         ban: None,
     };
     let root = Config { turn: Side::Defense, ..attack };
-    for full_trace in [false, true] {
-        let mut ctx = BoardContext::new(grid.clone(), 1000);
-        ctx.full_trace = full_trace;
-        let mut graph = BoardBuilder::new(&mut ctx, root, false).unwrap();
-        let id = graph.register_position(attack, &mut ctx.metrics.board_layouts).unwrap() as usize;
-        graph.index.terminals[0] = Some(None);
-        let first = ctx.generate_children(attack, true).next().unwrap();
-        assert_ne!(first.movement, Move::Play(7));
-        graph.expand(&mut ctx, id).unwrap();
+    let mut ctx = BoardContext::new(grid.clone(), 1000);
+    let mut graph = BoardBuilder::new(&mut ctx, root, false).unwrap();
+    let id = graph.register_position(attack, &mut ctx.metrics.board_layouts).unwrap() as usize;
+    graph.index.terminals[0] = Some(None);
+    let first = ctx.generate_children(attack, true).next().unwrap();
+    assert_ne!(first.movement, Move::Play(7));
+    graph.expand(&mut ctx, id).unwrap();
 
-        let edges = &graph.edges[graph.nodes[id].edges()];
-        assert_eq!(edges.last().unwrap().movement(), Move::Play(7));
-        assert_eq!(edges.len() == 1, !full_trace);
-        if !full_trace {
-            assert_eq!(graph.layout_count(), 2);
-        }
-    }
+    let edges = &graph.edges[graph.nodes[id].edges()];
+    assert_eq!(edges.last().unwrap().movement(), Move::Play(7));
+    assert_eq!(edges.len(), 1);
+    assert_eq!(graph.layout_count(), 2);
 }
 
 #[test]

@@ -9,7 +9,7 @@ cargo build --release --locked -p tsumego_cli
 bash web/build-static-preview.sh target/release/tsumego_cli
 ```
 
-静的版のビルドで、公開17例の3モードを既知の値と照合する。ネイティブ CLI を渡すと、初手別の値と手順も Wasm と比較する。ビルド後の `node web/bench-static-fixtures.mjs 5` は、Wasm の手数最適化モードを計時する。 [Webのビルド要件](../web/README.md)
+静的版のビルドで、公開17例の3モードを既知の値と照合する。ネイティブ CLI を渡すと、初手別の値と手順も Wasm と比較する。ビルド後の `node web/bench-static-fixtures.mjs 5` は、Wasm の全初手計算を計時する。 [Webのビルド要件](../web/README.md)
 
 現行仕様の形式化と証明の範囲は [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html) を参照。golver 内の Lean と抽象遷移図は互換規則の回帰テストとして `bash scripts/check-lean.sh` で確認できる。`--slow` を付けると全件を照合する。 [互換規則のフィクスチャ](../fixtures/game_model/README.md)
 
@@ -37,17 +37,17 @@ X2 は `cargo test --release --locked -p tsumego_core --lib pocket_oracle -- --n
 
 ## ネイティブ
 
-公開固定セットは [spec-v1.json](../fixtures/benchmarks/spec-v1.json)。リリース版の CLI をビルドし、値のみと手順つきを各1,000万評価の上限で測る。各測定は準備実行1回と計時3回。候補の計測値を別ファイルに保存し、保存済みの基準値と比較する。
+公開固定セットは [spec-v1.json](../fixtures/benchmarks/spec-v1.json)。リリース版の CLI をビルドし、値のみ・代表手順・全初手を各1,000万評価の上限で測る。各測定は準備実行1回と計時3回。候補の計測値を別ファイルに保存し、保存済みの基準値と比較する。
 
 ```sh
 cargo build --release --locked -p tsumego_cli
 python3 scripts/spec_benchmark.py run --output /tmp/golver-candidate.json
-python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-spatial-cnn.json /tmp/golver-candidate.json
+python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-three-modes.json /tmp/golver-candidate.json
 ```
 
 ケース別の計測差も見る場合は、比較コマンドに `--details` を付ける。従来の CNN 無効のスナップショットとの比較には、計測時に `run --no-cnn` を指定する。
 
-計測の `--mode` は `value`（値のみ）、`trace`（手数も最適化）、`value-line`（代表手順）、`initial-values`（初手別の値）から選ぶ。既定の `both` は CI と同じ `value` と `trace` を計測する。`--breadth-first` は値のみでも幅優先を使い、`--on-demand` は手数を最適化する場合にも動的展開を使う。 [探索モードの詳細](SPEC_SEARCH.md#探索の入口)
+計測の `--mode` は `value`（値のみ）、`value-line`（代表手順）、`initial-values`（初手別の値）から選ぶ。既定の `all` は CI と同じ3種類を計測する。幅優先で展開する場合は `--mode value --breadth-first` を指定する。 [探索モードの詳細](SPEC_SEARCH.md#探索の入口)
 
 | 指標 | 数えるもの |
 | --- | --- |

@@ -267,7 +267,7 @@ impl Game {
     pub fn continue_after(
         &self, prefix: &[Option<Point>], work: u64, output: Option<OutputMode>,
     ) -> Result<Continuation, &'static str> {
-        if work == 0 || work > MAX_WORK || output == Some(OutputMode::FullTrace) {
+        if work == 0 || work > MAX_WORK {
             return Err("unsupported continuation settings");
         }
         let moves: Vec<_> = prefix.iter().map(|point| match point {
@@ -311,10 +311,10 @@ impl Game {
         })
     }
 
-    pub fn solve(&self, work: u64, trace: bool) -> Result<Report, &'static str> {
+    pub fn solve(&self, work: u64, output: OutputMode) -> Result<Report, &'static str> {
         self.solve_with_order(
             work,
-            trace,
+            output,
             Some(MoveRanker::bundled()),
             DEFAULT_CNN_MIN_CANDIDATES,
             0,
@@ -326,14 +326,12 @@ impl Game {
     pub fn solve_with_order(
         &self,
         work: u64,
-        output: impl Into<OutputMode>,
+        output: OutputMode,
         model: Option<&MoveRanker>,
         minimum: usize,
         sample_limit: usize,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        let output = output.into();
         let mode = match output {
-            OutputMode::FullTrace => SearchMode::BreadthFirst,
             OutputMode::Value if sample_limit != 0 => SearchMode::BreadthFirst,
             _ => SearchMode::OnDemand,
         };
@@ -342,9 +340,9 @@ impl Game {
 
     /// Use the full graph before comparing history-dependent values.
     pub fn solve_breadth_first(
-        &self, work: u64, trace: bool, model: Option<&MoveRanker>, minimum: usize,
+        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
     ) -> Result<Report, &'static str> {
-        self.solve_configured(work, trace.into(), model, minimum, 0, SearchMode::BreadthFirst)
+        self.solve_configured(work, OutputMode::Value, model, minimum, 0, SearchMode::BreadthFirst)
             .map(|(report, _)| report)
     }
 
@@ -358,9 +356,9 @@ impl Game {
 
     /// Compare exact history-dependent values while expanding the board graph on demand.
     pub fn solve_on_demand(
-        &self, work: u64, output: impl Into<OutputMode>, model: Option<&MoveRanker>, minimum: usize,
+        &self, work: u64, output: OutputMode, model: Option<&MoveRanker>, minimum: usize,
     ) -> Result<Report, &'static str> {
-        self.solve_configured(work, output.into(), model, minimum, 0, SearchMode::OnDemand)
+        self.solve_configured(work, output, model, minimum, 0, SearchMode::OnDemand)
             .map(|(report, _)| report)
     }
 
@@ -501,7 +499,7 @@ impl Game {
             SearchMode::OnDemand | SearchMode::CollectBoardOrder | SearchMode::CollectMoveTargets
             | SearchMode::CollectMoveValues => {
                 search.configure_on_demand();
-                if model.is_some() && output_mode != OutputMode::FullTrace {
+                if model.is_some() {
                     search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), minimum);
                 }
                 model
@@ -685,35 +683,23 @@ mod tests {
     }
 
     #[test]
-    fn trace_budget_can_expire_after_the_value_is_known() {
+    fn detail_budget_can_expire_after_the_value_is_known() {
         let mut board = Board::new(3);
         let target = Point::new(0, 0);
         board.set(target, Some(Stone { color: Color::White, fixed: false }));
         board.set(Point::new(1, 0), Some(Stone { color: Color::Black, fixed: false }));
         let game = Game::new(&board, Color::Black, &[target], &[Point::new(0, 1)]).unwrap();
-        let value_only = game.solve(1_000, false).unwrap();
+        let value_only = game.solve(1_000, OutputMode::Value).unwrap();
         let work = value_only.rule_states + value_only.attack_states + value_only.board_states;
 
-        let report = game.solve(work, true).unwrap();
-        let solution = report.solution.expect("the value fits in the same budget");
-        assert_eq!(solution.value, Value::Dead);
-        assert!(solution.line.is_none());
-
-        let report = game.solve(1_000, true).unwrap();
-        let trace = report.solution.unwrap();
-        assert_eq!(trace.line.unwrap().steps.len(), 1);
-
-        let solve = |budget, output| {
-            game.solve_with_order(
-                budget, output, Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES, 0,
-            ).unwrap().0.solution.unwrap()
-        };
+        let solve = |budget, output| game.solve(budget, output).unwrap().solution.unwrap();
         let solution = solve(work, OutputMode::InitialValues);
         assert_eq!(solution.value, Value::Dead);
         assert!(!solution.initial_complete);
         let solution = solve(1_000, OutputMode::InitialValues);
         assert!(solution.initial_complete);
-        assert_eq!(solution.initial, trace.initial);
+        assert!(solution.initial.contains(&(Some(Point::new(0, 1)), Value::Dead)));
+        assert!(solution.initial.iter().any(|(point, _)| point.is_none()));
         assert!(solution.line.is_none());
 
         let solution = solve(work, OutputMode::ValueLine);
@@ -746,7 +732,7 @@ mod tests {
             }),
         );
         let game = Game::new(&board, Color::Black, &[target], &[capture]).unwrap();
-        let solved = game.solve(100, true).unwrap().solution.unwrap();
+        let solved = game.solve(100, OutputMode::ValueLine).unwrap().solution.unwrap();
         assert_eq!(solved.value, Value::Dead);
         let line = solved.line.unwrap();
         assert_eq!(line.steps[0].point, Some(capture));
@@ -768,7 +754,7 @@ mod tests {
         board.set(second, stone);
         let game = Game::new(&board, Color::Black, &[first, second], &[]).unwrap();
         assert_eq!(
-            game.solve(50, true).unwrap().solution.unwrap().value,
+            game.solve(50, OutputMode::Value).unwrap().solution.unwrap().value,
             Value::Alive
         );
         board.set(Point::new(1, 0), stone);

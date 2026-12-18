@@ -1006,7 +1006,7 @@ fn board_proof_checks_the_rank_and_ko_phase_of_prior_configurations() {
 }
 
 #[test]
-fn a_winning_move_cut_preserves_the_root_choices_and_trace() {
+fn a_winning_move_cut_preserves_the_root_choices() {
     let grid = Grid::new(3, 3, 0b111_111_111).unwrap();
     let root = Config {
         board: Board([(1 << 1) | (1 << 3) | (1 << 5), 1 << 4]),
@@ -1015,7 +1015,7 @@ fn a_winning_move_cut_preserves_the_root_choices_and_trace() {
         ban: None,
     };
     let expected = Search::new(grid.clone(), 2_000_000, true, false)
-        .solve(root, OutputMode::FullTrace)
+        .solve(root, OutputMode::InitialValues)
         .unwrap();
     let value = Search::new(grid.clone(), 2_000_000, true, true)
         .solve(root, OutputMode::Value)
@@ -1023,21 +1023,20 @@ fn a_winning_move_cut_preserves_the_root_choices_and_trace() {
         .value;
     assert_eq!(value, expected.value);
     let mut search = Search::new(grid, 2_000_000, true, true);
-    let actual = search.solve(root, OutputMode::FullTrace).unwrap();
+    search.configure_on_demand();
+    let actual = search.solve(root, OutputMode::InitialValues).unwrap();
     assert_eq!(actual.value, expected.value);
     assert_eq!(actual.initial, expected.initial);
-    let moves = |line: Line| {
-        line.steps.into_iter().map(|step| step.movement).collect::<Vec<_>>()
-    };
-    assert_eq!(moves(actual.line.unwrap()), moves(expected.line.unwrap()));
+    assert!(actual.line.is_none());
 
-    let pass = search.board_graph.edges[..search.board_graph.nodes[1].first_edge()]
+    let graph = search.pending_graph.as_ref().unwrap();
+    let pass = graph.edges[graph.nodes[0].edges()]
         .iter()
         .find(|edge| edge.movement() == Move::Pass)
         .unwrap();
     let id = pass.child() as usize;
-    let node = &search.board_graph.nodes[id];
-    let config = node.config(&search.board_graph.layouts);
+    let node = &graph.nodes[id];
+    let config = graph.config(id);
     assert!(node.edges().len() < search.board.generate_children(config, true).count());
 }
 

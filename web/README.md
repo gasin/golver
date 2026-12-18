@@ -1,6 +1,6 @@
 # golver のWeb版
 
-- [静的版](#静的版をビルドする)は、WebAssembly でブラウザ内の死活判定を行う。 [golver 詰碁プレビュー](https://golver-sgf-preview.fuzzywhale19.chatgpt.site)
+- [静的版](#静的版をビルドする)は、WebAssembly でブラウザ内の死活判定を行う。 [golver](https://golver.pages.dev/)
 - サーバー版は、Rust / Axum のフィクスチャビューアと React / Vite の編集画面を使う。
 
 ## サーバー版を開発する
@@ -82,7 +82,9 @@ bash web/build-static-preview.sh target/release/tsumego_cli
 node web/bench-static-fixtures.mjs 5
 ```
 
-ビルドでは検証用に1,000万評価を使い、各モードの代表手順や初手別の値を CLI と Wasm で照合します。公開版は [golver](https://golver.pages.dev/) で確認できます。
+Wasm の `preview_setup` と `preview_sgf` は、計算を有効にすると値のみを返します。代表手順は `preview_value_line`、画面で使う初手別の値は `preview_initial_values` で求めます。
+
+ビルドでは検証用に1,000万評価を使い、値のみ・代表手順・全初手の3種類を CLI と Wasm で照合します。公開版は [golver](https://golver.pages.dev/) で確認できます。
 
 ### サーバー版を Codespaces で使う
 
