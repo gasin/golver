@@ -5,6 +5,18 @@ use super::{
     Side, Value,
 };
 
+// Keep the same order as unrestricted legal generation, even when some
+// first moves were evaluated separately from the search graph.
+fn merge_initial_moves(values: &mut Vec<(Move, Value)>, extras: Vec<(Move, Value)>) {
+    if !extras.is_empty() {
+        values.extend(extras);
+        values.sort_unstable_by_key(|&(movement, _)| match movement {
+            Move::Play(q) => q,
+            Move::Pass => usize::MAX,
+        });
+    }
+}
+
 impl Search<'_> {
     pub(super) fn initial_in_history(&mut self, mut p: Position, mut epoch: Epoch) -> Result<Output> {
         // Only node 0 retains all siblings after a free winning terminal.
@@ -16,7 +28,7 @@ impl Search<'_> {
         let initial = self
             .initial_values(p, None, epoch.clone())
             .and_then(|mut initial| {
-                initial.extend(self.extra_initial_values(p, &mut epoch)?);
+                merge_initial_moves(&mut initial, self.extra_initial_values(p, &mut epoch)?);
                 Ok(initial)
             });
         let Some(initial) = optional_work(initial)? else {
@@ -164,7 +176,7 @@ impl Search<'_> {
         value: Value,
         mut epoch: Epoch,
     ) -> Result<Output> {
-        let Some(mut extras) = optional_work(self.extra_initial_values(p, &mut epoch))? else {
+        let Some(extras) = optional_work(self.extra_initial_values(p, &mut epoch))? else {
             return if value == board_result(p.config.turn) {
                 Ok(Output::value_only(value))
             } else {
@@ -177,7 +189,7 @@ impl Search<'_> {
         });
         let mut output = Output::value_only(best);
         output.initial = optional_work(self.initial_values(p, Some(value), epoch))?.map(|mut values| {
-            values.append(&mut extras);
+            merge_initial_moves(&mut values, extras);
             values
         });
         Ok(output)

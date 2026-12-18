@@ -119,12 +119,13 @@ impl BoardContext {
     // were omitted. Only the displayed root evaluates their complement.
     pub(super) fn candidate_region(&self, c: Config, walls: [Bits; 2]) -> Bits {
         let region = self.grid.region_with_walls(c, walls);
-        region & !self.omitted_target_dame(c, region, walls[Side::Attack as usize])
+        region & !self.omitted_plays(c, region, walls[Side::Attack as usize])
     }
 
-    fn omitted_target_dame(&self, c: Config, region: Bits, attack: Bits) -> Bits {
+    fn omitted_plays(&self, c: Config, region: Bits, attack: Bits) -> Bits {
         if c.turn == Side::Defense {
-            return defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
+            return defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack)
+                | defense_order::small_target_eyes(&self.grid, c.board, c.goals);
         }
         if self.full_trace || !c.goals.is_power_of_two() {
             return 0;
@@ -149,7 +150,7 @@ impl BoardContext {
         region: Bits,
     ) -> impl Iterator<Item = BoardMove> + '_ {
         let walls = self.grid.current_walls(c.board);
-        let omitted = self.omitted_target_dame(c, region, walls[Side::Attack as usize]);
+        let omitted = self.omitted_plays(c, region, walls[Side::Attack as usize]);
         self.plays_with_walls(c, ko_enabled, region & !omitted, walls, false)
     }
 
@@ -304,7 +305,7 @@ impl BoardContext {
         let region = liberties & candidates;
         let walls = self.grid.current_walls(config.board);
         let omitted = if opponent == Side::Defense {
-            self.omitted_target_dame(hypothetical, region, walls[0])
+            self.omitted_plays(hypothetical, region, walls[0])
         } else {
             0
         };

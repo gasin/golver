@@ -597,6 +597,55 @@ fn first_move_values_include_legal_moves_outside_the_search_region() {
 }
 
 #[test]
+fn small_target_eyes_are_pruned_only_in_defensive_search() {
+    // ..O.
+    // OOO.
+    // ....
+    let root = Config {
+        board: Board([0, (1 << 2) | (0b111 << 4)]),
+        turn: Side::Defense,
+        goals: 1 << 2,
+        ban: None,
+    };
+    let grid = Grid::new(4, 3, 0xfff).unwrap();
+    let ctx = BoardContext::new(grid.clone(), 100_000);
+    let attack = Config { turn: Side::Attack, ..root };
+    for point in [0, 1] {
+        let play = Move::Play(point);
+        assert!(!ctx.generate_children(root, true).any(|c| c.movement == play));
+        assert!(ctx.generate_children(attack, true).any(|c| c.movement == play));
+        let mut replay = Search::new(grid.clone(), 100_000, true, true);
+        let (after, _, _) = replay.continuation(root, &[play], None).unwrap();
+        assert_ne!(after.board.stones(Side::Defense) & (1 << point), 0);
+        assert!(!ctx.generate_children(Config { turn: Side::Defense, ..after }, true)
+            .any(|c| c.movement == Move::Play(1 - point)));
+    }
+    assert!(ctx.generate_children(root, true).any(|c| c.movement == Move::Pass));
+    let intruder = Move::Play(0);
+    let capture = Move::Play(1);
+    let invaded = ctx.generate_children(attack, true)
+        .find(|child| child.movement == intruder).unwrap().config;
+    assert!(!ctx.generate_children(invaded, true).any(|c| c.movement == capture));
+    let mut replay = Search::new(grid.clone(), 100_000, true, true);
+    let (after, _, _) = replay.continuation(attack, &[intruder, capture], None).unwrap();
+    assert_eq!(after.board.stones(Side::Attack), 0);
+
+    for (initial, prefix) in [
+        (root, &[][..]),
+        (attack, &[Move::Pass][..]),
+        (attack, &[intruder][..]),
+    ] {
+        let mut search = Search::new(grid.clone(), 100_000, true, true);
+        search.configure_on_demand();
+        let (_, legal, output) = search.continuation(initial, prefix, Some(OutputMode::InitialValues)).unwrap();
+        let values = output.unwrap().unwrap().initial.unwrap();
+        assert!(legal.contains(&capture) && legal.contains(&Move::Pass));
+        assert_eq!(legal.contains(&intruder), prefix != [intruder]);
+        assert!(values.iter().map(|&(m, _)| m).eq(legal));
+    }
+}
+
+#[test]
 fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
     let root = Config {
         board: Board([(1 << 5) | (1 << 6), (0b11 << 7) | (0b11 << 12) | (0b1111 << 15)]),

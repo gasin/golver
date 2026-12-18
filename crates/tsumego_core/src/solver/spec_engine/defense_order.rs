@@ -1,4 +1,4 @@
-//! Ordering rules for defending placements.
+//! Candidate restrictions and ordering rules for defending placements.
 use super::{points, Bits, Board, Child, Grid, Move, Side};
 
 pub(super) fn dame_regions(grid: &Grid, board: Board) -> Bits {
@@ -9,6 +9,44 @@ pub(super) fn dame_regions(grid: &Grid, board: Board) -> Bits {
 
 pub(super) fn target_dame_regions(grid: &Grid, board: Board, goals: Bits, wall: Bits) -> Bits {
     dame_regions_matching(grid, board, wall, |chain| chain & goals != 0)
+}
+
+/// Empty plays in a one- or two-point pocket of a single target chain.
+/// The second point may hold an attacker. Count it even for a capture.
+pub(super) fn small_target_eyes(grid: &Grid, board: Board, goals: Bits) -> Bits {
+    let defenders = board.stones(Side::Defense);
+    let empty = grid.region & !board.occupied();
+    let mut remaining = empty;
+    let mut eyes = 0;
+    while let Some(p) = points(remaining).next() {
+        let point = 1 << p;
+        remaining &= !point;
+        // Check all on-board neighbors, including those beyond the move region.
+        let neighbors = grid.edges[p];
+        let other = neighbors & !defenders;
+        let area = point | other;
+        let boundary = if other == 0 {
+            neighbors
+        } else {
+            if !other.is_power_of_two() || other & grid.region == 0 {
+                continue;
+            }
+            let border = (neighbors | grid.edges[other.trailing_zeros() as usize]) & !area;
+            if border & !defenders != 0 {
+                continue;
+            }
+            remaining &= !other;
+            border
+        };
+        if boundary == 0 {
+            continue;
+        }
+        let chain = grid.block(boundary.trailing_zeros() as usize, defenders);
+        if chain & goals != 0 && boundary & !chain == 0 {
+            eyes |= area & empty;
+        }
+    }
+    eyes
 }
 
 fn dame_regions_matching(grid: &Grid, board: Board, wall: Bits, include_chain: impl Fn(Bits) -> bool) -> Bits {
@@ -66,6 +104,43 @@ pub(super) fn prefer_defensive_progress(grid: &Grid, children: &mut [Child]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_eyes_match_full_non_defender_components() {
+        // Include split boundaries, intruders, and empty paths leaving XQ.
+        let mut grid = Grid::new(3, 3, 511).unwrap();
+        for layout in 0..3u32.pow(9) {
+            let mut board = Board([0; 2]);
+            let mut code = layout;
+            for p in 0..9 {
+                if code % 3 != 0 {
+                    board.0[(code % 3 - 1) as usize] |= 1 << p;
+                }
+                code /= 3;
+            }
+            let defenders = board.stones(Side::Defense);
+            let empty = grid.on_board & !board.occupied();
+            for goals in [defenders, defenders & defenders.wrapping_neg()] {
+                let mut rest = grid.on_board & !defenders;
+                let mut eyes = 0;
+                while let Some(p) = points(rest).next() {
+                    let area = grid.block(p, grid.on_board & !defenders);
+                    rest &= !area;
+                    let boundary = grid.adjacent(area) & !area;
+                    if area.count_ones() <= 2 && boundary != 0
+                        && points(goals).any(|q| boundary & !grid.block(q, defenders) == 0)
+                    {
+                        eyes |= area;
+                    }
+                }
+                grid.region = grid.on_board;
+                assert_eq!(small_target_eyes(&grid, board, goals), eyes & empty);
+                grid.region = 0b101_010_101;
+                let isolated = eyes & !grid.adjacent(eyes);
+                assert_eq!(small_target_eyes(&grid, board, goals), isolated & grid.region & empty);
+            }
+        }
+    }
 
     #[test]
     fn a_dame_region_requires_wall_contact_at_every_point_and_one_defending_chain() {
