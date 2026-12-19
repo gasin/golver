@@ -105,16 +105,7 @@ impl Search<'_> {
             let value = if let Some(value) = forced {
                 value
             } else if value.is_none() {
-                Self::value_with_endpoint_checks(p.config.turn.other(), |alpha, beta| {
-                    // Share just a move, never its value or the prior history.
-                    let mut replies = ReplyOrder {
-                        suggested: sibling_reply,
-                        ..ReplyOrder::default()
-                    };
-                    let score = self.child_value(p, successor, &mut epoch, &mut replies, alpha, beta)?;
-                    sibling_reply = replies.winning.or(sibling_reply);
-                    Ok(score)
-                })?
+                self.dfpn_initial(p, successor, &mut epoch, &mut sibling_reply)?
             } else {
                 self.child_value(p, successor, &mut epoch, &mut ReplyOrder::default(), None, None)?
             };
@@ -153,12 +144,13 @@ impl Search<'_> {
                     None
                 };
                 let child = self.board.generated_child(c, movement, node);
-                let mut replies = ReplyOrder::default();
-                let value = if node.is_none() && p.node.is_some() {
+                let value = if self.pending_graph.is_some() {
+                    self.dfpn_initial(p, &child, epoch, &mut None)?
+                } else if p.node.is_some() {
                     let mut past = Epoch::from_seen(self.reference_history(epoch));
-                    self.child_value(p, &child, &mut past, &mut replies, None, None)?
+                    self.child_value(p, &child, &mut past, &mut ReplyOrder::default(), None, None)?
                 } else {
-                    self.child_value(p, &child, epoch, &mut replies, None, None)?
+                    self.child_value(p, &child, epoch, &mut ReplyOrder::default(), None, None)?
                 };
                 self.record_initial_value(child.movement, value);
                 Ok((child.movement, value))

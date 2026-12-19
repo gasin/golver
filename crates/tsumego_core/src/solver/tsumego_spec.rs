@@ -625,6 +625,32 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_initial_search_only_reports_exact_moves() {
+        let game = small_ko();
+        let solve = |budget| game.solve(budget, OutputMode::InitialValues).unwrap();
+        let full = solve(100_000);
+        let work = full.rule_states + full.attack_states + full.board_states;
+        let expected = full.solution.unwrap();
+        assert!(expected.initial_complete);
+
+        let mut saw_partial = false;
+        for budget in (1..work).step_by((work / 16).max(1) as usize) {
+            let report = solve(budget);
+            if let Some(solution) = report.solution {
+                assert_eq!(solution.value, expected.value);
+                assert!(!solution.initial_complete);
+            }
+            let progress = report.initial_progress;
+            saw_partial |= !progress.is_empty();
+            for (i, &(point, value)) in progress.iter().enumerate() {
+                assert!(expected.initial.contains(&(point, value)));
+                assert!(!progress[..i].iter().any(|&(other, _)| other == point));
+            }
+        }
+        assert!(saw_partial);
+    }
+
+    #[test]
     fn replayed_ko_keeps_bans_resources_and_revisits_for_all_replies() {
         let game = small_ko();
         let ba = Some(Point::new(1, 0));
@@ -647,6 +673,8 @@ mod tests {
             result
         };
 
+        analyse(&[]);
+        analyse(&[ba]);
         let active = analyse(&[ba, ca]);
         assert_eq!(active.value.to_string(), "Ko(0,1/2,0,1/4)");
         assert_eq!(active.initial, vec![(ba, active.value), (None, Value::Alive)]);

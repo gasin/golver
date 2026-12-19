@@ -16,54 +16,59 @@ impl Search<'_> {
                 .collect());
         };
         self.ensure_demand_edges(id)?;
-        let (edges, pending) = if let Some(graph) = &self.pending_graph {
-            (&graph.edges[graph.nodes[id].edges()], Some(graph))
+        let edges = if let Some(graph) = &self.pending_graph {
+            &graph.edges[graph.nodes[id].edges()]
         } else {
-            (&self.board_graph.edges[self.board_graph.nodes[id].edges()], None)
+            &self.board_graph.edges[self.board_graph.nodes[id].edges()]
         };
         let mut children = Vec::with_capacity(edges.len());
         children.extend(edges.iter().filter_map(|edge| {
             if !ko_enabled && edge.requires_ko(c.ban) {
                 return None;
             }
-            let movement = edge.movement();
-            let (node, config, winner) = if edge.deferred() {
-                // A deferred attack only adds one stone and clears the ban.
-                debug_assert_eq!(c.turn, Side::Attack);
-                let Move::Play(q) = movement else { unreachable!() };
-                let mut config = Config {
-                    turn: Side::Defense,
-                    ban: None,
-                    ..c
-                };
-                config.board.0[Side::Attack as usize] |= 1 << q;
-                (None, config, None)
-            } else if let Some(graph) = pending {
-                let child = edge.child() as usize;
-                (
-                    Some(edge.child()),
-                    graph.config(child),
-                    graph.known_terminal(child).flatten(),
-                )
-            } else {
-                let child = &self.board_graph.nodes[edge.child() as usize];
-                (
-                    Some(edge.child()),
-                    child.config(&self.board_graph.layouts),
-                    child.terminal(),
-                )
-            };
-            Some(Child {
-                movement,
-                node,
-                config,
-                irreversible: edge.irreversible(),
-                irreversible_if_fresh: edge.irreversible_if_fresh(),
-                priority: BoardContext::move_priority(c, config, winner),
-                large_atari: edge.large_atari(),
-            })
+            Some(self.graph_child(c, edge))
         }));
         Ok(children)
+    }
+
+    #[inline]
+    pub(super) fn graph_child(&self, c: Config, edge: &super::board_graph::BoardEdge) -> Child {
+        let movement = edge.movement();
+        let (node, config, winner) = if edge.deferred() {
+            // A deferred attack only adds one stone and clears the ban.
+            debug_assert_eq!(c.turn, Side::Attack);
+            let Move::Play(q) = movement else { unreachable!() };
+            let mut config = Config {
+                turn: Side::Defense,
+                ban: None,
+                ..c
+            };
+            config.board.0[Side::Attack as usize] |= 1 << q;
+            (None, config, None)
+        } else if let Some(graph) = &self.pending_graph {
+            let child = edge.child() as usize;
+            (
+                Some(edge.child()),
+                graph.config(child),
+                graph.known_terminal(child).flatten(),
+            )
+        } else {
+            let child = &self.board_graph.nodes[edge.child() as usize];
+            (
+                Some(edge.child()),
+                child.config(&self.board_graph.layouts),
+                child.terminal(),
+            )
+        };
+        Child {
+            movement,
+            node,
+            config,
+            irreversible: edge.irreversible(),
+            irreversible_if_fresh: edge.irreversible_if_fresh(),
+            priority: BoardContext::move_priority(c, config, winner),
+            large_atari: edge.large_atari(),
+        }
     }
 }
 

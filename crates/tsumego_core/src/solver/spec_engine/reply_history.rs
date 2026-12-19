@@ -1,4 +1,4 @@
-//! Use earlier alpha-beta cutoffs as move-ordering evidence within one search.
+//! Use earlier cutoffs as move-ordering evidence within one search.
 use super::{move_slot, Child, Move, Side};
 
 // One row per side and preceding move, including a pass. The entries are
@@ -45,7 +45,14 @@ impl ReplyHistory {
         if candidates.len() < 2 || self.rows.is_empty() {
             return;
         }
-        let row = &self.rows[Self::row(side, previous)];
+        Self::order_scores(&self.rows[Self::row(side, previous)], candidates);
+    }
+
+    pub(super) fn scores(&self, side: Side, previous: Move) -> Option<&[i16; 128]> {
+        self.rows.get(Self::row(side, previous))
+    }
+
+    pub(super) fn order_scores(row: &[i16; 128], candidates: &mut [Child]) {
         // A score of 256 is worth one place in the existing order. Stable
         // insertion retains the original order on ties and needs no buffer.
         let mut keys = [0_i32; 128];

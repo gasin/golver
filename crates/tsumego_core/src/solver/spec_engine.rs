@@ -12,6 +12,7 @@ mod board_terminal;
 mod closed_dame;
 mod cnn_order;
 mod defense_order;
+mod dfpn;
 mod entry_cache;
 mod epoch;
 mod eye_order;
@@ -1012,12 +1013,23 @@ impl<'a> Search<'a> {
         let mover = p.config.turn;
         let phase = p.resources.index();
         let graph = self.pending_graph.as_deref();
+        // The on-demand all-move scheduler can discard proved losses before
+        // assigning proof numbers. Alpha-beta visits exits for cache updates.
+        let share_exits = self.record_initial_values && graph.is_some();
         let mut least_ancestor_ranks = [None; 2];
         for child in children {
             let Some(node) = child.node else { continue };
             let resets_history = child.resets_history(epoch);
-            if resets_history && self.entries.winner(node, phase) == Some(mover) {
-                return Some(child.movement);
+            if resets_history {
+                if let Some(winner) = self.entries.winner(node, phase) {
+                    if winner == mover {
+                        return Some(child.movement);
+                    }
+                    if share_exits {
+                        losses[move_slot(child.movement)] = true;
+                        continue;
+                    }
+                }
             }
             let proof = match graph {
                 Some(graph) => graph.phase_proof(node as usize, p.resources.ko),
@@ -1040,12 +1052,26 @@ impl<'a> Search<'a> {
             if proof.winner == mover {
                 return Some(child.movement);
             }
-            // Keep the entry cache lookup and bound updates on exits.
-            if !resets_history {
+            // A reset starts with no ancestors, so the phase proof
+            // already suffices. A non-reset passed the rank check above.
+            if !resets_history || share_exits {
                 losses[move_slot(child.movement)] = true;
             }
         }
         None
+    }
+
+    fn child_position(&mut self, parent: Position, child: &Child) -> Result<Position> {
+        let mut next = parent.child(child);
+        if let (None, Some(parent_id), Some(graph)) =
+            (next.node, parent.node, self.pending_graph.as_mut())
+        {
+            // Resolve before looking up a value, checking a revisit or entering a new epoch.
+            next.node = Some(graph.materialize(
+                parent_id, child.movement, next.config, &mut self.board.metrics.board_layouts,
+            )?);
+        }
+        Ok(next)
     }
 
     fn child_value(
@@ -1058,15 +1084,7 @@ impl<'a> Search<'a> {
         beta: Option<Value>,
     ) -> Result<Value> {
         replies.previous = Some(child.movement);
-        let mut next = parent.child(child);
-        if let (None, Some(parent_id), Some(graph)) =
-            (next.node, parent.node, self.pending_graph.as_mut())
-        {
-            // Resolve before looking up a value, checking a revisit or entering a new epoch.
-            next.node = Some(graph.materialize(
-                parent_id, child.movement, next.config, &mut self.board.metrics.board_layouts,
-            )?);
-        }
+        let next = self.child_position(parent, child)?;
         if child.resets_history(epoch) {
             // Past configurations cannot recur after a component exit or a
             // permanent board change. Keep the resource history at the new entry.
@@ -1296,6 +1314,80 @@ impl<'a> Search<'a> {
         );
     }
 
+    // Both engines use the same ordering. A suspended df-pn frame keeps
+    // the reply scores from the time its candidates were first generated.
+    fn rank_ordinary(
+        &mut self, p: Position, candidates: &mut [Child], previous: Option<Move>,
+        saved_scores: Option<&[i16; 128]>, rank_moves: bool,
+    ) {
+        if rank_moves {
+            if let Some(order) = &mut self.move_order {
+                if !order.rank(p, candidates, self.board.grid.region) || order.uses_tactical_correction() {
+                    match p.config.turn {
+                        Side::Attack => attack_order::prefer_supported_attacks(&self.board.grid, p.config, candidates),
+                        Side::Defense => defense_order::prefer_defensive_progress(&self.board.grid, candidates),
+                    }
+                }
+            }
+            if let Some(scores) = saved_scores {
+                reply_history::ReplyHistory::order_scores(scores, candidates);
+            } else {
+                self.reply_history.order(p.config.turn, previous, candidates);
+            }
+        }
+        if let Some(order) = &self.eye_order {
+            order.prefer(&self.board.grid, p.config, candidates);
+        }
+    }
+
+    fn candidate_priorities(
+        &self, p: Position, epoch: &Epoch, children: &[Child], hint: Option<Move>,
+        suggested_reply: Option<Move>, rank_moves: bool,
+    ) -> [CandidateOrder; 129] {
+        let dame = if p.config.turn == Side::Defense {
+            defense_order::dame_regions(&self.board.grid, p.config.board)
+        } else {
+            0
+        };
+        // The only entry in a new epoch is this mover's position.
+        let can_revisit = self.alpha_beta && epoch.has_ancestors();
+        let mut priorities = [CandidateOrder::Ordinary; 129];
+        for child in children {
+            let slot = move_slot(child.movement);
+            if can_revisit && child.priority != 0 && !child.irreversible
+                && epoch.visit(child.config, child.node).is_some_and(|&before| {
+                    matches!(p.child(child).revisit(before), Inspection::Finish(_))
+                })
+            {
+                // The normal child evaluation still checks board terminals
+                // before using this history-dependent result.
+                priorities[slot] = CandidateOrder::ImmediateRevisit;
+                continue;
+            }
+            // A reply that won against a sibling can be exposed to immediate capture
+            // on this board. In that case read it with the ordinary candidates.
+            let reply = suggested_reply.filter(|&movement| {
+                movement != child.movement
+                    || Some(movement) == hint
+                    || p.config.turn != Side::Attack
+                    || !rank_moves
+                    || !child.can_be_captured_in_reply(&self.board.grid, p.resources)
+            });
+            let mut priority = self.candidate_order(p.config, child, hint, reply, dame);
+            // A capturable defending chain can turn a useful reply on a
+            // sibling board into a wasted move here.
+            if p.config.turn == Side::Defense
+                && child.config.ban.is_none()
+                && matches!(priority, CandidateOrder::SiblingReply | CandidateOrder::Capture | CandidateOrder::Ordinary | CandidateOrder::DameRegion)
+                && child.can_be_captured_in_reply(&self.board.grid, p.resources)
+            {
+                priority = CandidateOrder::CapturableDefense;
+            }
+            priorities[slot] = priority;
+        }
+        priorities
+    }
+
     fn value(
         &mut self,
         p: Position,
@@ -1352,47 +1444,9 @@ impl<'a> Search<'a> {
             }
             let hint = self.hints.get(p);
             let rank_moves = self.move_order.as_ref().is_some_and(MoveOrder::ranks_moves);
-            let dame = if p.config.turn == Side::Defense {
-                defense_order::dame_regions(&self.board.grid, p.config.board)
-            } else {
-                0
-            };
-            // The only entry in a new epoch is this mover's position.
-            let can_revisit = self.alpha_beta && epoch.has_ancestors();
-            let mut priorities = [CandidateOrder::Ordinary; 129];
-            for child in &children {
-                let slot = move_slot(child.movement);
-                if can_revisit && child.priority != 0 && !child.irreversible
-                    && epoch.visit(child.config, child.node).is_some_and(|&before| {
-                        matches!(p.child(child).revisit(before), Inspection::Finish(_))
-                    })
-                {
-                    // The normal child evaluation still checks board terminals
-                    // before using this history-dependent result.
-                    priorities[slot] = CandidateOrder::ImmediateRevisit;
-                    continue;
-                }
-                // A reply that won against a sibling can be exposed to immediate capture
-                // on this board. In that case read it with the ordinary candidates.
-                let reply = suggested_reply.filter(|&movement| {
-                    movement != child.movement
-                        || Some(movement) == hint
-                        || p.config.turn != Side::Attack
-                        || !rank_moves
-                        || !child.can_be_captured_in_reply(&self.board.grid, p.resources)
-                });
-                let mut priority = self.candidate_order(p.config, child, hint, reply, dame);
-                // A capturable defending chain can turn a useful reply on a
-                // sibling board into a wasted move here.
-                if p.config.turn == Side::Defense
-                    && child.config.ban.is_none()
-                    && matches!(priority, CandidateOrder::SiblingReply | CandidateOrder::Capture | CandidateOrder::Ordinary | CandidateOrder::DameRegion)
-                    && child.can_be_captured_in_reply(&self.board.grid, p.resources)
-                {
-                    priority = CandidateOrder::CapturableDefense;
-                }
-                priorities[slot] = priority;
-            }
+            let priorities = self.candidate_priorities(
+                p, epoch, &children, hint, suggested_reply, rank_moves,
+            );
             let tier = |child: &Child| priorities[move_slot(child.movement)];
             children.sort_by_key(tier);
             let mut threats_pending = self.threat_order;
@@ -1435,20 +1489,7 @@ impl<'a> Search<'a> {
                         // Check urgent points and hints before running the CNN on the rest.
                         order_at = (index + promoted < end).then_some(index + promoted);
                     } else {
-                        if let Some(order) = self.move_order.as_mut().filter(|_| rank_moves) {
-                            if !order.rank(p, candidates, self.board.grid.region) || order.uses_tactical_correction() {
-                                match p.config.turn {
-                                    Side::Attack => attack_order::prefer_supported_attacks(&self.board.grid, p.config, candidates),
-                                    Side::Defense => defense_order::prefer_defensive_progress(&self.board.grid, candidates),
-                                }
-                            }
-                        }
-                        if rank_moves {
-                            self.reply_history.order(p.config.turn, replies.previous, candidates);
-                        }
-                        if let Some(order) = &self.eye_order {
-                            order.prefer(&self.board.grid, p.config, candidates);
-                        }
+                        self.rank_ordinary(p, candidates, replies.previous, None, rank_moves);
                     }
                 }
                 if let Some(reply) = preempt {

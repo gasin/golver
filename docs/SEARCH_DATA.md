@@ -10,6 +10,7 @@
 | --- | --- |
 | [BoardContext](../crates/tsumego_core/src/solver/spec_engine/board_context.rs) | 盤の設定、生きの判定表、評価予算と統計。通常探索と有限証明が同じ予算を使う。 |
 | [BoardBuilder](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | 局面、着手、展開中の終端証明。初手間で共有する。 |
+| [df-pn の Frame と Branch](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) | 初手の先の一つの比較・手順に属する。ほかの手順と証明数を共有しない。 |
 | [Epoch](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | 現在の経路の再訪区間。試し打ち後の探索では、再生中の訪問記録を着手順に局面 ID へ移す。 |
 | [EntryCache](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | 再訪区間の入口で再利用できる値と上下界。 |
 | [MoveHints](../crates/tsumego_core/src/solver/spec_engine/move_hints.rs) | 局面と資源の有効状態ごとに記録した候補手。読む順番にだけ使う。 |
@@ -49,6 +50,10 @@
 ある局面の着手は共通の配列に連続して置く。盤面終端の作業用キャッシュには、盤面ごとに未検査・継続・生き・死にを区別して記録する。外壁で領域を分けられるときは、生きの検査を対象側の石配置と残存対象で共有する。囲いによる死には盤面全体を検査する。着手生成時に囲いによる死にに該当しなかった局面では、この検査だけを省略して生きの判定を行う。局面を展開するときは、その判定を局面の記録にも移す。
 
 局所展開では展開範囲の局面 ID、範囲内での添字、閉鎖済みかどうかを作業用に持つ。強連結成分を出る着手が分かると、着手の不可逆フラグに反映する。グラフを完成させるときは盤面・局面・着手の各配列をそのまま引き継ぎ、展開に使った索引や作業領域は破棄する。 [グラフと索引](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs) · [グラフの完成処理](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) · [局所展開](../crates/tsumego_core/src/solver/spec_engine/board_builder/closed_region.rs)
+
+### df-pn で保留した読み
+
+`Frame` は未解決の候補、証明数・反証数、選択中の候補と次点の反証数、既に退けた手のうち最良の手と境界を持つ。`Branch` は親の着手配列内の位置、着点、初期の反証数、優先群、順位補正用の成績を保持する。子の読みを初めて中断したときだけ、その子の `Frame` を保存する。比較が終われば保留中の読みも破棄する。
 
 ### 全初手の探索中に登録を保留する手
 
