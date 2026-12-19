@@ -1,4 +1,4 @@
-//! Use earlier cutoffs as move-ordering evidence within one search.
+//! Use earlier cutoffs and decisive losses to order replies within one search.
 use super::{move_slot, Child, Move, Side};
 
 // One row per side and preceding move, including a pass. The entries are
@@ -14,6 +14,14 @@ impl ReplyHistory {
     }
 
     pub(super) fn record(&mut self, side: Side, previous: Option<Move>, reply: Move) {
+        self.update(side, previous, reply, 128);
+    }
+
+    pub(super) fn record_loss(&mut self, side: Side, previous: Option<Move>, reply: Move) {
+        self.update(side, previous, reply, -128);
+    }
+
+    fn update(&mut self, side: Side, previous: Option<Move>, reply: Move, delta: i16) {
         let (Some(previous), Move::Play(q)) = (previous, reply) else {
             return;
         };
@@ -21,7 +29,8 @@ impl ReplyHistory {
             self.rows.resize(2 * 129, [0; 128]);
         }
         let score = &mut self.rows[Self::row(side, previous)][q];
-        *score += 128 - *score / 8;
+        // Both updates keep the score in -1024..=1024.
+        *score += delta - *score / 8;
     }
 
     pub(super) fn order(&self, side: Side, previous: Option<Move>, candidates: &mut [Child]) {
@@ -105,6 +114,32 @@ mod tests {
             candidates.map(|c| c.movement),
             [Move::Play(127), Move::Play(0)]
         );
+    }
+
+    #[test]
+    fn repeated_losses_demote_only_the_matching_reply_and_allow_recovery() {
+        let mut history = ReplyHistory::default();
+        let previous = Move::Pass;
+        let losing = Move::Play(127);
+        let other = Move::Play(0);
+        for _ in 0..1000 {
+            history.record_loss(Side::Attack, Some(previous), losing);
+        }
+        assert_eq!(history.scores(Side::Attack, previous).unwrap()[127], -1024);
+        let first = |h: &ReplyHistory, side, prior| {
+            let mut moves = [child(losing), child(other)];
+            h.order(side, Some(prior), &mut moves);
+            moves[0].movement
+        };
+        assert_eq!(first(&history, Side::Attack, previous), other);
+        assert_eq!(first(&history, Side::Defense, previous), losing);
+        assert_eq!(first(&history, Side::Attack, other), losing);
+        history.record_loss(Side::Attack, None, other);
+        history.record_loss(Side::Attack, Some(previous), Move::Pass);
+        for _ in 0..5 {
+            history.record(Side::Attack, Some(previous), losing);
+        }
+        assert_eq!(first(&history, Side::Attack, previous), losing);
     }
 
     #[test]

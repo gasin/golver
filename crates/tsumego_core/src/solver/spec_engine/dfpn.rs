@@ -688,6 +688,11 @@ impl Search<'_> {
                     }
                     return Ok(Some(v));
                 }
+                // Losing this comparison at a ko bound does not make the
+                // reply a losing move. Only the opposite endpoint does.
+                if v == board_result(side.other()) {
+                    self.reply_history.record_loss(side, previous, m);
+                }
                 frame.refute(side, i, m, v);
                 // A sibling reply can swap two unopened moves. Materialize
                 // their original order first if the suggested point is in
