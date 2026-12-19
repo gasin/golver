@@ -129,6 +129,7 @@ function setMode(value) {
   if (editing) {
     stopCalculation();
     if (branchBase) render(branchBase);
+    clearReaderSpace();
   }
   if (editing && !problemTitle.value) {
     titleFromExample = selectedFixture();
@@ -197,11 +198,10 @@ function updateControls() {
   boardSize.disabled = toPlay.disabled = !canEdit;
   for (const input of tools) input.disabled = !canEdit;
   const hasTarget = Boolean(current?.targets.length);
-  continuationControls.hidden = editing || !branchBase;
   playPass.hidden = editing || !current || points === null;
   playPass.disabled = busy || !canPlay() || (current?.legal_moves && !current.legal_moves.includes(null));
-  undoPlay.hidden = resetPlays.hidden = !branchBase;
-  undoPlay.disabled = resetPlays.disabled = busy;
+  continuationControls.hidden = playPass.hidden;
+  undoPlay.disabled = resetPlays.disabled = busy || !branchBase;
   save.disabled = !canEdit || !hasTarget;
   save.textContent = savedId ? t('登録した問題を更新', 'Update problem') : t('登録', 'Save');
 
@@ -304,7 +304,26 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
   });
 }
 
+// When the result table shrinks mid-search, keep enough space below the
+// board that the browser cannot clamp the current scroll position.
+function reserveReaderSpace() {
+  const remaining = document.documentElement.scrollHeight - window.scrollY - window.innerHeight;
+  const height = reader.getBoundingClientRect().height;
+  reader.style.minHeight = window.scrollY > 0 ? `${Math.max(0, height - remaining)}px` : '';
+}
+
+function clearReaderSpace() {
+  reader.style.minHeight = '';
+}
+
+window.addEventListener('resize', clearReaderSpace);
+window.addEventListener('scroll', () => {
+  if (window.scrollY === 0) clearReaderSpace();
+});
+
 function render(preview, continuation = false) {
+  if (continuation || preview === branchBase) reserveReaderSpace();
+  else clearReaderSpace();
   stopCalculation();
   if (!continuation) {
     branchBase = null;

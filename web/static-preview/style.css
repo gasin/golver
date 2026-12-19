@@ -1,4 +1,5 @@
 :root {
+  scrollbar-gutter: stable;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", sans-serif;
   background: #f2f5f1;
   color: #182622;
@@ -119,7 +120,9 @@ h3 { font-size: 1rem; }
 .board-title { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .board-title input { font-size: 1.2rem; font-weight: 700; }
 .board-meta { margin-inline-start: auto; }
-.board-turn { color: var(--accent); font-size: .875rem; font-weight: 700; }
+/* Give the problem name the same space on every move. */
+#workspace[data-mode="view"] .board-meta { flex: 0 0 min(100%, 16rem); text-align: end; }
+.board-turn { font-variant-numeric: tabular-nums; color: var(--accent); font-size: .875rem; font-weight: 700; }
 .board-options { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
 .board-options label { display: inline-flex; align-items: center; gap: .35rem; font-size: .875rem; }
 .notice { overflow-wrap: anywhere; font-weight: 600; }
@@ -160,7 +163,7 @@ select {
     #fff;
 }
 .actions, .result-line { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: .7rem; }
-.result-line { justify-content: space-between; gap: .55rem; }
+.result-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .settings-button { min-width: 2.75rem; padding-inline: .4rem; font-size: 1.15rem; }
 .settings-dialog { max-width: calc(100% - 2rem); padding: 1rem; border: 1px solid var(--line); border-radius: .7rem; color: inherit; }
 .settings-dialog::backdrop { background: #18262266; }
@@ -279,7 +282,8 @@ button.point:focus-visible { outline-offset: -2px; z-index: 2; }
 [data-evaluation="loss"] { --evaluation-color: #c42d42; }
 [data-evaluation="ko"] { --evaluation-color: #218240; }
 .move-evaluation { inset: 20%; border-radius: 50%; background: var(--evaluation-color); opacity: .62; }
-#play-pass[data-evaluation]::before {
+#play-pass:not([data-evaluation])::before { visibility: hidden; }
+#play-pass::before {
   content: "";
   display: inline-block;
   width: .7em;
