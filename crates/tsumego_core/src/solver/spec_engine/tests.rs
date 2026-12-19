@@ -190,7 +190,7 @@ fn preemption_only_reorders_untried_peers_and_never_removes_a_move() {
 }
 
 #[test]
-fn a_capture_creating_a_ko_keeps_its_usual_order() {
+fn defending_ko_captures_compete_with_ordinary_moves_even_when_isolated() {
     let grid = Grid::new(5, 5, (1 << 25) - 1).unwrap();
     let mut search = Search::new(grid, 100, true, false);
     let attackers = (1 << 7) | (1 << 11) | (1 << 13) | (1 << 17);
@@ -208,8 +208,50 @@ fn a_capture_creating_a_ko_keeps_its_usual_order() {
     assert_eq!(capture.config.ban, Some(7));
     assert_eq!(
         search.candidate_order(config, capture, None, None, 0),
+        CandidateOrder::Ordinary,
+    );
+    let paid = Config { ban: Some(12), ..config };
+    let m = Some(capture.movement);
+    assert_eq!(search.candidate_order(paid, capture, None, m, 0), CandidateOrder::Ordinary);
+    assert_eq!(search.candidate_order(paid, capture, m, None, 0), CandidateOrder::CachedHint);
+
+    // Without the stone at 7, playing the same point makes an ordinary
+    // isolated atari. The resulting stones are identical, but no ban applies.
+    let open = Config { board: Board([attackers ^ (1 << 7), defenders]), ..config };
+    let isolated = search.children(Position::root(open)).unwrap().into_iter()
+        .find(|child| child.movement == Move::Play(12)).unwrap();
+    assert_eq!(isolated.config.board, capture.config.board);
+    assert_eq!(isolated.config.ban, None);
+    assert_eq!(
+        search.candidate_order(open, &isolated, None, None, 0),
         CandidateOrder::IsolatedAtari,
     );
+}
+
+#[test]
+fn attacking_ko_capture_receives_only_the_ko_penalty() {
+    let grid = Grid::new(5, 5, (1 << 25) - 1).unwrap();
+    let mut search = Search::new(grid, 100, true, false);
+    let goal = 1 << 24;
+    let config = Config {
+        board: Board([
+            (1 << 2) | (1 << 6) | (1 << 8),
+            (1 << 7) | (1 << 11) | (1 << 13) | (1 << 17) | goal,
+        ]),
+        goals: goal,
+        turn: Side::Attack,
+        ban: None,
+    };
+    search.board.grid.validate(config.board, goal).unwrap();
+    let children = search.children(Position::root(config)).unwrap();
+    let mut candidates = [12, 20, 15, 0].map(|q| {
+        let child = children.iter().find(|child| child.movement == Move::Play(q)).unwrap();
+        Child { ..*child }
+    });
+    assert_eq!(candidates[0].config.ban, Some(7));
+    // The ko costs two places in the score. It stays before 15 on a tie.
+    attack_order::prefer_supported_attacks(&search.board.grid, config, &mut candidates);
+    assert_eq!(candidates.map(|c| c.movement), [20, 12, 15, 0].map(Move::Play));
 }
 
 #[test]

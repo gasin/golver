@@ -33,9 +33,11 @@ pub(super) fn prefer_supported_attacks(grid: &Grid, parent: Config, children: &m
         let grounded = chain & wall.adjacent != 0;
         let linked = grounded || chain != placed;
         let liberties = grid.adjacent(chain) & !board.occupied();
-        let self_atari = !grounded && liberties.is_power_of_two();
         let target_liberties = (target_border & !board.occupied()).count_ones() as i32;
         let ko = parent.ban == Some(point as u8) || child.config.ban.is_some();
+        // Ko has its own penalty. An immediate reply there costs a threat,
+        // unlike a free capture of an ordinary chain in atari.
+        let self_atari = !ko && !grounded && liberties.is_power_of_two();
 
         // A connection to fixed stones provides stronger support than joining
         // a removable chain. One point of preference can move two CNN places.

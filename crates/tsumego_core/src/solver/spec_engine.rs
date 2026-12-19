@@ -1158,6 +1158,11 @@ impl<'a> Search<'a> {
         {
             return CandidateOrder::Capture;
         }
+        // A fresh ko ban prevents a free recapture. Let the normal
+        // ranking weigh this move instead of demoting it for self-atari.
+        if config.turn == Side::Defense && child.config.ban.is_some() {
+            return CandidateOrder::Ordinary;
+        }
         if reply == Some(movement) {
             return CandidateOrder::SiblingReply;
         }
@@ -1380,6 +1385,7 @@ impl<'a> Search<'a> {
                 // A capturable defending chain can turn a useful reply on a
                 // sibling board into a wasted move here.
                 if p.config.turn == Side::Defense
+                    && child.config.ban.is_none()
                     && matches!(priority, CandidateOrder::SiblingReply | CandidateOrder::Capture | CandidateOrder::Ordinary | CandidateOrder::DameRegion)
                     && child.can_be_captured_in_reply(&self.board.grid, p.resources)
                 {
