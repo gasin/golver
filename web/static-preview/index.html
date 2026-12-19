@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>golver — 詰碁の死活解析</title>
+  <title data-en="golver — Proof-based tsumego solver">golver — 詰碁の死活解析</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./preview.js"></script>
 </head>
@@ -11,9 +11,10 @@
   <header class="site-header">
     <div class="site-bar">
       <div class="brand"><h1>golver</h1></div>
-      <nav class="site-nav" aria-label="案内">
-        <a class="spec-link" href="./help.html">ソルバについて</a>
-        <a class="spec-link" href="https://gasin.github.io/tsumego-spec/introduction.html">詰碁仕様</a>
+      <nav class="site-nav" aria-label="案内" data-en-label="Navigation">
+        <a class="spec-link" href="./help.html" data-en="About">ソルバについて</a>
+        <a class="spec-link" href="https://gasin.github.io/tsumego-spec/introduction.html" data-en="Model (JA)">詰碁仕様</a>
+        <button type="button" id="language">English</button>
       </nav>
     </div>
   </header>
@@ -21,10 +22,10 @@
   <main id="workspace" data-mode="view">
     <div class="workspace-heading">
       <div id="library" class="library">
-        <label for="example">問題を選ぶ</label>
+        <label for="example"><span data-en="Problem">問題を選ぶ</span></label>
         <select id="example"></select>
       </div>
-      <button type="button" id="toggle-mode" disabled>盤面を編集</button>
+      <button type="button" id="toggle-mode" disabled data-en="Edit board">盤面を編集</button>
     </div>
 
     <p id="notice" class="notice" role="status"></p>
@@ -32,53 +33,53 @@
       <section class="panel board-panel" aria-labelledby="board-heading">
         <header class="board-header">
           <div class="board-title">
-            <h2 id="board-heading">盤面</h2>
-            <input id="problem-title" type="text" maxlength="80" aria-label="問題名" placeholder="問題名" hidden>
+            <h2 id="board-heading" data-en="Board">盤面</h2>
+            <input id="problem-title" type="text" maxlength="80" aria-label="問題名" data-en-label="Problem name" placeholder="問題名" data-en-placeholder="Problem name" hidden>
           </div>
           <div class="board-meta">
             <p id="turn" class="board-turn"></p>
             <div id="board-options" class="board-options" hidden>
-              <label>盤サイズ <select id="board-size"></select></label>
-              <label>初手 <select id="to-play"><option value="B">黒</option><option value="W">白</option></select></label>
+              <label><span data-en="Size">盤サイズ</span> <select id="board-size"></select></label>
+              <label><span data-en="First move">初手</span> <select id="to-play"><option value="B" data-en="Black">黒</option><option value="W" data-en="White">白</option></select></label>
             </div>
           </div>
         </header>
         <div id="board-tools" hidden>
-          <fieldset class="tools" aria-label="盤面の編集操作">
+          <fieldset class="tools" aria-label="盤面の編集操作" data-en-label="Board tools">
             <div class="tool-grid">
-              <label><input type="radio" name="tool" value="B">黒石</label>
-              <label><input type="radio" name="tool" value="W">白石</label>
-              <label><input type="radio" name="tool" value="erase">石を消す</label>
-              <label><input type="radio" name="tool" value="target">生存対象</label>
-              <label><input type="radio" name="tool" value="moves" checked>着手点</label>
+              <label><input type="radio" name="tool" value="B"><span data-en="Black">黒石</span></label>
+              <label><input type="radio" name="tool" value="W"><span data-en="White">白石</span></label>
+              <label><input type="radio" name="tool" value="erase"><span data-en="Erase">石を消す</span></label>
+              <label><input type="radio" name="tool" value="target"><span data-en="Target">生存対象</span></label>
+              <label><input type="radio" name="tool" value="moves" checked><span data-en="Area">着手点</span></label>
             </div>
           </fieldset>
           <p id="edit-note" class="muted" aria-live="polite"></p>
         </div>
-        <div class="board-scroll" tabindex="0" aria-label="碁盤" aria-describedby="board-description" role="region">
+        <div class="board-scroll" tabindex="0" aria-label="碁盤" data-en-label="Go board" aria-describedby="board-description" role="region">
           <div id="board-frame" class="board-frame" hidden>
             <div id="board-columns" class="board-columns" aria-hidden="true"></div>
             <div id="board-rows" class="board-rows" aria-hidden="true"></div>
             <div id="board" class="board"></div>
           </div>
-          <button type="button" id="play-pass" hidden>パス</button>
+          <button type="button" id="play-pass" hidden data-en="Pass">パス</button>
         </div>
         <div id="continuation-controls" class="actions" hidden>
-          <button type="button" id="undo-play" hidden>一手戻す</button>
-          <button type="button" id="reset-plays" hidden>問題局面に戻す</button>
+          <button type="button" id="undo-play" hidden data-en="Undo">一手戻す</button>
+          <button type="button" id="reset-plays" hidden data-en="Reset position">問題局面に戻す</button>
         </div>
         <p id="board-description" class="sr-only"></p>
-        <section id="reader" aria-label="死活判定">
+        <section id="reader" aria-label="死活判定" data-en-label="Life and death">
           <div class="result-line">
             <div class="result-status">
               <output id="result" aria-live="polite" hidden></output>
-              <span id="ko-summary" title="各組はパス、コウ材の順" hidden></span>
+              <span id="ko-summary" title="各組はパス、コウ材の順" data-en-title="Each pair lists passes, then ko threats" hidden></span>
             </div>
-            <button type="button" id="toggle-solve-settings" class="settings-button" aria-label="メモリ設定" aria-haspopup="dialog" aria-controls="solve-settings"><span aria-hidden="true">⚙︎</span></button>
+            <button type="button" id="toggle-solve-settings" class="settings-button" aria-label="メモリ設定" data-en-label="Memory settings" aria-haspopup="dialog" aria-controls="solve-settings"><span aria-hidden="true">⚙︎</span></button>
           </div>
           <dialog id="solve-settings" class="settings-dialog" aria-labelledby="memory-settings-heading">
             <form method="dialog" class="memory-settings">
-              <label id="memory-settings-heading" for="memory-limit">メモリ上限</label>
+              <label id="memory-settings-heading" for="memory-limit"><span data-en="Memory limit">メモリ上限</span></label>
               <select id="memory-limit">
                 <option value="128">128 MiB</option>
                 <option value="256" selected>256 MiB</option>
@@ -86,28 +87,28 @@
                 <option value="1024">1 GiB</option>
                 <option value="2048">2 GiB</option>
               </select>
-              <button type="submit">閉じる</button>
+              <button type="submit" data-en="Close">閉じる</button>
             </form>
           </dialog>
           <p id="solve-note" class="muted" hidden></p>
-          <table id="initial-values" aria-label="初手ごとの最善値" hidden>
-            <thead><tr><th scope="col">初手</th><th scope="col">最善値</th></tr></thead>
+          <table id="initial-values" aria-label="初手ごとの最善値" data-en-label="Outcome under optimal play by first move" hidden>
+            <thead><tr><th scope="col" data-en="First move">初手</th><th scope="col" data-en="Outcome">最善値</th></tr></thead>
             <tbody></tbody>
           </table>
           <p id="search-count" class="muted" hidden></p>
         </section>
         <div id="edit-actions" class="actions" hidden>
-          <button type="button" id="save" class="primary" disabled>登録</button>
-          <button type="button" id="new-problem">新規作成</button>
+          <button type="button" id="save" class="primary" disabled data-en="Save">登録</button>
+          <button type="button" id="new-problem" data-en="New problem">新規作成</button>
         </div>
       </section>
     </div>
   </main>
 
   <footer class="site-footer">
-    <nav aria-label="golverについて">
-      <a href="./references.html">参考資料</a>
-      <a href="./license.html">ライセンス</a>
+    <nav aria-label="golverについて" data-en-label="About golver">
+      <a href="./references.html" data-en="References">参考資料</a>
+      <a href="./license.html" data-en="License">ライセンス</a>
     </nav>
   </footer>
 </body>

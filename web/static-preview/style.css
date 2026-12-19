@@ -294,3 +294,14 @@ button.point:focus-visible { outline-offset: -2px; z-index: 2; }
   .brand { gap: .2rem; flex-direction: column; }
   .brand small { font-size: .8rem; }
 }
+
+#language {
+  background: transparent;
+  color: inherit;
+  border: 1px solid #ffffff80;
+  padding: .25rem .55rem;
+  align-self: center;
+  min-height: 2rem;
+}
+.site-bar { flex-wrap: wrap; padding-block: .35rem; }
+.library, #example { min-width: 0; max-width: 100%; }

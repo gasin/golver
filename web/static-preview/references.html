@@ -3,34 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>参考資料 — golver</title>
+  <title data-en="References — golver">参考資料 — golver</title>
   <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="site-bar">
-      <div class="brand"><h1>参考資料</h1></div>
-      <a class="spec-link" href="./">ソルバに戻る</a>
+      <div class="brand"><h1 data-en="References">参考資料</h1></div>
+      <a class="spec-link" href="./" data-en="Back to solver">ソルバに戻る</a>
     </div>
   </header>
   <main class="reference-page">
     <section aria-labelledby="papers-heading">
-      <h2 id="papers-heading">論文</h2>
+      <h2 id="papers-heading" data-en="Papers">論文</h2>
       <ul class="reference-list">
         <li>
           D. B. Benson (1976), <cite><a href="https://webdocs.cs.ualberta.ca/~games/go/seminar/2002/020717/benson.pdf">Life in the Game of Go</a></cite>
-          <p class="muted">無条件に生きている石を判定する Benson 法の原論文。</p>
+          <p class="muted" data-en="The original paper on Benson’s algorithm for detecting unconditional life.">無条件に生きている石を判定する Benson 法の原論文。</p>
         </li>
         <li>
           Thomas Wolf (2009), <cite><a href="https://library.slmath.org/books/Book56/files/26wolf.pdf">A Library of Eyes in Go, I: A Life &amp; Death Definition Consistent with Bent-4</a></cite>
-          <p class="muted">外部のコウ材と隅の曲がり四目を扱った死活の先行研究。詰碁仕様の設計背景として参照しています。</p>
+          <p class="muted" data-en="This study of external ko threats and bent four in the corner informed the tsumego model.">外部のコウ材と隅の曲がり四目を扱った死活の先行研究。詰碁仕様の設計背景として参照しています。</p>
         </li>
       </ul>
     </section>
     <section aria-labelledby="data-heading">
-      <h2 id="data-heading">学習・検証データ</h2>
-      <p>Thomas Wolf の <a href="https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs">GoTools 詰碁データベース（Extra Problems）</a>を、探索で候補手を読む順序を決めるモデルの学習と、ソルバの性能評価に使用しました。</p>
-      <p class="muted">データの入手方法と利用条件は、リンク先の原典をご確認ください。</p>
+      <h2 id="data-heading" data-en="Training and evaluation data">学習・検証データ</h2>
+      <p data-language="en" hidden>We used Thomas Wolf’s <a href="https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs">GoTools Extra Problems</a> to train the move-ordering model and benchmark the solver.</p>
+      <p data-language="ja">Thomas Wolf の <a href="https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs">GoTools 詰碁データベース（Extra Problems）</a>を、探索で候補手を読む順序を決めるモデルの学習と、ソルバの性能評価に使用しました。</p>
+      <p class="muted" data-en="See the original source for access and terms of use.">データの入手方法と利用条件は、リンク先の原典をご確認ください。</p>
     </section>
   </main>
 </body>

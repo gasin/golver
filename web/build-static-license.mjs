@@ -29,12 +29,13 @@ writeFileSync(join(output, "license.html"), `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
   <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="site-bar">
       <div class="brand"><strong>golver</strong></div>
-      <a class="spec-link" lang="ja" href="./">ソルバに戻る</a>
+      <a class="spec-link" href="./" data-en="Back to solver">ソルバに戻る</a>
     </div>
   </header>
   <main class="reference-page license-page">
