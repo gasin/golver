@@ -310,6 +310,19 @@ fn x2_uses_the_same_exterior_eye_test_as_smaller_pockets() {
             .collect::<Vec<_>>();
         assert_eq!(eyes, if open { vec![d8] } else { vec![] });
         assert_eq!(grid.enclosed_target_is_dead(board, goal), !open);
+
+        // Replace the detached defender on E8 with a removable attacker
+        // on D8. After capture, D8 can be an eye only in the open shape.
+        board.0[1] &= !(1 << 4);
+        board.0[0] |= 1 << d8;
+        grid.validate(board, goal).unwrap();
+        grid.anchor_walls(board, goal);
+        let empty = grid.on_board & !board.occupied();
+        let wall = grid.external_stones(board, empty, Side::Attack);
+        assert_eq!(wall & (1 << d8), 0);
+        let shape = grid.enclosure_shape(board, target, empty, grid.adjacent(target) & empty, wall);
+        assert_eq!(shape, (!open).then_some((outside, true)));
+        assert_eq!(grid.enclosed_target_is_dead(board, goal), !open);
     }
 }
 
@@ -462,6 +475,8 @@ fn check_enclosed_corner(width: usize) {
     let mut checked = 0;
     let mut beyond_geometry = 0;
     let mut retained = 0;
+    let mut merged = 0;
+    let mut exterior_attacks = 0;
     for mut code in 0..3usize.pow(region.count_ones()) {
         let mut board = Board([wall, 0]);
         for p in points(region) {
@@ -484,24 +499,52 @@ fn check_enclosed_corner(width: usize) {
             let real = grid.current_walls(board)[0];
             let area = grid.connected(target, region & !real);
             let (protected, _) = grid.reserve_suicide_bridges(board, empty, area, real);
-            // Isolate new deaths where treating all detached defenders
-            // as empty would have left at least two eye candidates.
+            // Independently leave each potential eye empty, fill from the
+            // real target, then collect all liberties connected to any eye.
             let liberties = grid.adjacent(target) & empty;
-            let shared = match grid.enclosure_shape(board, target, empty, liberties, real) {
-                Some((room, false)) => {
-                    // Compare the closed-room shortcut against the move
-                    // generator's independent empty-region classification.
-                    let neighbors = grid.adjacent(real);
-                    let dame = target_dame_regions(&grid, board, goal, real);
-                    assert_eq!(grid.non_dame_liberties(room, liberties, neighbors), liberties & !dame);
-                    room & !empty != 0 && grid.has_enough_eyes(target, room, neighbors, false)
+            let neighbors = grid.adjacent(real);
+            let room = grid.on_board & !(target | real);
+            let mut eyes = 0;
+            for q in points(room & !neighbors) {
+                let filled = grid.connected(target, room & !(1 << q));
+                if grid.edges[q] & !filled == 0 {
+                    eyes |= 1 << q;
                 }
-                _ => false,
-            };
-            if (protected == 0 && !shared) || !grid.enclosed_target_is_dead(board, goal) {
+            }
+            let shared = liberties & grid.connected(eyes, room);
+            assert_eq!(grid.eye_region_liberties(target, room, liberties, neighbors), shared);
+            assert_eq!(target_dame_regions(&grid, board, goal, real) & shared, 0);
+            let joined = grid.virtual_target(board, target, liberties, real, neighbors);
+            let mut expected = target;
+            let mut others = board.stones(Side::Defense) & !target;
+            while shared != 0 && others != 0 {
+                let chain = grid.block(others.trailing_zeros() as usize, others);
+                if shared & !grid.adjacent(chain) == 0 {
+                    expected |= chain;
+                }
+                others &= !chain;
+            }
+            assert_eq!(joined, expected);
+            let joined_liberties = grid.adjacent(joined) & empty;
+            let shape = grid.enclosure_shape(board, joined, empty, joined_liberties, real);
+            let exterior_attack = shape.is_some_and(|(outside, _)| {
+                outside & board.stones(Side::Attack) != 0
+            });
+            if protected == 0 && joined == target && !exterior_attack {
                 continue;
             }
-            retained += usize::from(shared);
+            if !grid.enclosed_target_is_dead(board, goal) {
+                continue;
+            }
+            if exterior_attack {
+                exterior_attacks += 1;
+            }
+            if joined != target {
+                retained += 1;
+                if shape.is_some() && grid.enclosure_shape(board, target, empty, liberties, real).is_none() {
+                    merged += 1;
+                }
+            }
             if protected != 0 {
                 checked += 1;
                 if grid.has_enough_eyes(target, area & !target, grid.adjacent(real), false) {
@@ -530,6 +573,7 @@ fn check_enclosed_corner(width: usize) {
         }
     }
     eprintln!("{width}x3 suicide bridge deaths: {checked}, beyond geometric check: {beyond_geometry}");
-    eprintln!("{width}x3 additional deaths from shared defenders: {retained}");
-    assert!(beyond_geometry > 0 && retained > 0);
+    eprintln!("{width}x3 deaths with shared defenders: {retained}, virtual shapes: {merged}");
+    eprintln!("{width}x3 deaths with removable exterior attackers: {exterior_attacks}");
+    assert!(beyond_geometry > 0 && retained > 0 && merged > 0 && exterior_attacks > 0);
 }
