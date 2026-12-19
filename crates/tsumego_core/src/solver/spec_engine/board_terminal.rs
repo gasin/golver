@@ -90,7 +90,9 @@ impl BoardContext {
                 }
                 joined.push(virtual_board);
             }
-            if !self.capturable_chain(board, target, liberties)? {
+            if !self.capturable_chain(board, target, liberties)?
+                || (liberties.count_ones() >= 2 && self.grid.sealed_life::<true>(board, target, liberties))
+            {
                 return Ok(Some(Side::Defense));
             }
             for virtual_board in joined {

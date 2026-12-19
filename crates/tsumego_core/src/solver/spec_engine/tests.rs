@@ -1119,7 +1119,11 @@ fn closing_two_separate_pockets_certifies_life_during_move_generation() {
             ban: None,
             goals: 1,
         };
-        assert_eq!(ctx.terminal(config, false), Ok(None));
+        // An empty four-point path already lives by answering at a
+        // middle point. With 8 occupied the defender has to act now.
+        let target = config.board.stones(Side::Defense);
+        assert!(!ctx.grid.has_two_sealed_pockets(config.board, target, opening & !intruder));
+        assert_eq!(ctx.terminal(config, false), Ok((intruder == 0).then_some(Side::Defense)));
 
         // Closing point 9 separates a two-point pocket from point 10.
         // The larger pocket can contain an attacker with one liberty.

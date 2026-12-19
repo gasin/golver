@@ -577,3 +577,106 @@ fn check_enclosed_corner(width: usize) {
     eprintln!("{width}x3 deaths with removable exterior attackers: {exterior_attacks}");
     assert!(beyond_geometry > 0 && retained > 0 && merged > 0 && exterior_attacks > 0);
 }
+
+// Verify L2 using full placements and captures. There are no outside
+// liberties. The defender waits on a pass, and always joins the real
+// target in reply to a local move. Each pair strictly grows the target.
+fn survives_local_attacks(grid: &Grid, board: Board, goal: Bits) -> bool {
+    let target = board.stones(Side::Defense);
+    let liberties = grid.adjacent(target) & !board.occupied();
+    if !grid.can_fill_liberties(board, liberties) {
+        return true;
+    }
+    points(grid.region & !board.occupied()).all(|attack| {
+        let Some(after) = grid.place(board, Side::Attack, attack) else {
+            return true;
+        };
+        after.stones(Side::Defense) & goal != 0
+            && points(liberties & !after.occupied()).any(|reply| {
+                grid.place(after, Side::Defense, reply)
+                    .is_some_and(|next| survives_local_attacks(grid, next, goal))
+            })
+    })
+}
+
+#[test]
+fn live_pockets_match_actual_play_in_center_on_edge_and_in_corner() {
+    let template = Grid::new(10, 10, 0).unwrap();
+    let mut accepted = [0; 3];
+    for shapes in polyominoes(&template) {
+        for shape in shapes {
+            for (i, shift) in [43, 1, 0].into_iter().enumerate() {
+                let area = shape << shift;
+                let grid = Grid::new(10, 10, area).unwrap();
+                let target = grid.on_board & !area;
+                let goal = target & target.wrapping_neg();
+                if grid.connected(goal, target) != target {
+                    continue;
+                }
+                let mut stones = area;
+                while stones != 0 {
+                    stones = (stones - 1) & area;
+                    let board = Board([stones, target]);
+                    if grid.validate(board, goal).is_err() {
+                        continue;
+                    }
+                    let found = grid.live_pocket(target, area, stones);
+                    if area & !grid.adjacent(target) != 0 {
+                        assert!(!found);
+                        continue;
+                    }
+                    assert_eq!(found, survives_local_attacks(&grid, board, goal),
+                        "room={area:x} attackers={stones:x}");
+                    if found {
+                        accepted[i] += 1;
+                        assert!(!grid.enclosed_target_is_dead(board, goal));
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("L2 real-board counts (center, edge, corner): {accepted:?}");
+    assert_eq!(accepted, [10672, 9469, 2766]);
+}
+
+#[test]
+fn live_pocket_with_three_attackers_can_wait_and_capture_four() {
+    // O O X X O    Either attack at a dot can be answered at the
+    // O . X O O    other dot. Capturing four leaves a path of four.
+    // O O . O O    Filling a dot first as defender would lose.
+    // O O O O O
+    let stones = (1 << 2) | (1 << 3) | (1 << 7);
+    let air = (1 << 6) | (1 << 12);
+    let room = stones | air;
+    let bridge = 17;
+    let grid = Grid::new(5, 4, room | (1 << bridge)).unwrap();
+    let target = grid.on_board & !room;
+    let goal = 1 << 11;
+    let board = Board([stones, target]);
+    grid.validate(board, goal).unwrap();
+    assert!(!grid.has_two_sealed_pockets(board, target, air));
+    assert!(grid.live_pocket(target, room, stones));
+    for q in points(air) {
+        let filled = grid.place(board, Side::Defense, q).unwrap();
+        let other = (air ^ (1 << q)).trailing_zeros() as usize;
+        assert_eq!(grid.place(filled, Side::Attack, other).unwrap().stones(Side::Defense), 0);
+        let attack = grid.place(board, Side::Attack, q).unwrap();
+        let reply = grid.place(attack, Side::Defense, other).unwrap();
+        assert_eq!(reply.stones(Side::Attack), 0);
+        assert!(survives_local_attacks(&grid, reply, goal));
+    }
+    let mut ctx = super::super::BoardContext::new(grid, 100);
+    for turn in [Side::Attack, Side::Defense] {
+        let c = Config { board, goals: goal, turn, ban: None };
+        assert_eq!(ctx.terminal(c, true), Ok(Some(Side::Defense)));
+    }
+    let before = Board([stones, target ^ (1 << bridge)]);
+    ctx.grid.validate(before, goal).unwrap();
+    let c = Config { board: before, goals: goal, turn: Side::Defense, ban: None };
+    let child = ctx.generate_children(c, true)
+        .find(|mv| mv.movement == Move::Play(bridge)).unwrap();
+    assert_eq!(child.terminal, Some(Side::Defense));
+    // A point occupied by an attacker may become necessary after capture.
+    let restricted = Grid::new(5, 4, room ^ (1 << 2)).unwrap();
+    assert!(!restricted.live_pocket(target, room, stones));
+}

@@ -1,4 +1,4 @@
-//! Precompute X2 on connected shapes of at most six intersections.
+//! Precompute dead (X2) and live (L2) pockets of at most six intersections.
 //! Select shapes that pass the central-board read both with and without
 //! outside dame. The resulting key only needs internal adjacency.
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,10 +100,47 @@ fn attack(g: &Graph, area: u8, stones: u8, border: u8, dame: bool) -> bool {
     })
 }
 
+// Every point touches the same defending chain. The defender can wait
+// outside. Each local attack must have a reply joining that chain, so
+// the room shrinks even if the reply captures stones.
+fn survives(g: &Graph, area: u8, stones: u8) -> bool {
+    let empty = area & !stones;
+    if empty.count_ones() < 2 {
+        return false;
+    }
+    points(empty).all(|q| {
+        let after = stones | (1 << q);
+        let air = empty ^ (1 << q);
+        if adjacent(g, reach(g, 1 << q, after)) & air == 0 {
+            return true; // Illegal suicide. The defender still has other air.
+        }
+        points(air).any(|reply| {
+            let rest = area ^ (1 << reply);
+            // A split seals two eyes. Each part has air after captures.
+            if reach(g, rest & rest.wrapping_neg(), rest) != rest {
+                return true;
+            }
+            let survivors = reach(g, after & adjacent(g, rest & !after), after);
+            survives(g, rest, survivors)
+        })
+    })
+}
+
+fn write_table(name: &str, table: BTreeMap<u32, u64>) {
+    let mut out = String::from("&[\n");
+    for (key, wins) in table {
+        writeln!(out, "    ({key}, {wins}),").unwrap();
+    }
+    out.push(']');
+    let path = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(path.join(name), out).unwrap();
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let mut shapes = BTreeSet::from([vec![(0, 0)]]);
     let mut table = BTreeMap::new();
+    let mut life = BTreeMap::new();
     for n in 1..=6 {
         if n > 1 {
             shapes = grow(shapes);
@@ -121,23 +158,26 @@ fn main() {
                 key = (key << 5) | u32::from(g[i] & ((1 << i) - 1));
             }
             let mut wins = 0u64;
+            let mut alive = 0u64;
             for stones in 0..area {
                 if defense(&g, area, stones, border, true)
                     && defense(&g, area, stones, border, false)
                 {
                     wins |= 1u64 << stones;
                 }
+                if border == area && survives(&g, area, stones) {
+                    alive |= 1u64 << stones;
+                }
+            }
+            assert_eq!(alive & wins, 0);
+            if alive != 0 {
+                assert!(life.insert(key, alive).is_none());
             }
             if wins != 0 {
                 assert!(table.insert(key, wins).is_none());
             }
         }
     }
-    let mut out = String::from("&[\n");
-    for (key, wins) in table {
-        writeln!(out, "    ({key}, {wins}),").unwrap();
-    }
-    out.push(']');
-    let path = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    std::fs::write(path.join("pocket_table.rs"), out).unwrap();
+    write_table("pocket_table.rs", table);
+    write_table("live_pocket_table.rs", life);
 }

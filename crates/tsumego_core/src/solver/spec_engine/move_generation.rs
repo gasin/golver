@@ -210,13 +210,13 @@ impl BoardContext {
                 && (external_liberty
                     || !liberties.is_power_of_two()
                         && ((liberties & !self.grid.adjacent(self.grid.on_board & !block)).count_ones() >= 2
-                            || self.grid.has_two_sealed_pockets(board, block, liberties)
+                            || self.grid.sealed_life::<true>(board, block, liberties)
                             || self
                                 .grid
                                 .shared_eye_joins(board, block, liberties)
                                 .any(|joined| self.grid.joined_chain_has_board_life(joined))))
             {
-                // An outside liberty or two sealed pockets keep the target alive.
+                // The defender has outside air, sealed life or a shared eye.
                 Some(Side::Defense)
             } else {
                 None

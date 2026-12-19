@@ -4,6 +4,7 @@ use super::{points, Bits, Board, Config, Grid, Side};
 mod pocket_oracle;
 
 const MAX_POCKET: u32 = 6;
+static LIVE_POCKETS: &[(u32, u64)] = include!(concat!(env!("OUT_DIR"), "/live_pocket_table.rs"));
 static POCKET_TABLE: &[(u32, u64)] = include!(concat!(env!("OUT_DIR"), "/pocket_table.rs"));
 
 // Local to the replies of one attacking position. A surviving target
@@ -311,6 +312,19 @@ impl Grid {
         if self.spans_opposite_edges(area) {
             return false;
         }
+        self.matches_pocket(area, attackers, POCKET_TABLE)
+    }
+
+    // Unlike X2, L2 needs a real connection to the target at every
+    // intersection, including those which can open up after capture.
+    pub(super) fn live_pocket(&self, target: Bits, area: Bits, attackers: Bits) -> bool {
+        (4..=MAX_POCKET).contains(&area.count_ones())
+            && area & !self.region == 0
+            && area & !self.adjacent(target) == 0
+            && self.matches_pocket(area, attackers, LIVE_POCKETS)
+    }
+
+    fn matches_pocket(&self, area: Bits, attackers: Bits, table: &[(u32, u64)]) -> bool {
         let mut key = 1u32;
         let mut stones = 0u32;
         let mut prior = 0;
@@ -324,8 +338,8 @@ impl Grid {
             stones |= u32::from(attackers & point != 0) << i;
             prior |= point;
         }
-        POCKET_TABLE.binary_search_by_key(&key, |&(k, _)| k)
-            .is_ok_and(|i| POCKET_TABLE[i].1 & (1u64 << stones) != 0)
+        table.binary_search_by_key(&key, |&(k, _)| k)
+            .is_ok_and(|i| table[i].1 & (1u64 << stones) != 0)
     }
 
     fn target_is_enclosed(&self, target: Bits, reachable: Bits, attack_wall: Bits) -> bool {
@@ -1167,13 +1181,22 @@ mod tests {
                 for j in i + 1..4 {
                     let pair = (1 << path[i]) | (1 << path[j]);
                     let (grid, config) = target_with_eye(10, eye, pair);
-                    let dead = (i, j) == (1, 2);
-                    assert_eq!(grid.enclosed_target_is_dead(config.board, config.goals), dead);
+                    // With attackers at both ends, either attack can be
+                    // answered at the other middle point, splitting the room.
+                    let terminal = match (i, j) {
+                        (1, 2) => Some(Side::Attack),
+                        (0, 3) => Some(Side::Defense),
+                        _ => None,
+                    };
+                    assert_eq!(
+                        grid.enclosed_target_is_dead(config.board, config.goals),
+                        terminal == Some(Side::Attack)
+                    );
                     let mut ctx = BoardContext::new(grid, 100);
                     for turn in [Side::Attack, Side::Defense] {
                         assert_eq!(
                             ctx.terminal(Config { turn, ..config }, true),
-                            Ok(dead.then_some(Side::Attack)),
+                            Ok(terminal),
                             "path={path:?}, pair=({i}, {j}), turn={turn:?}"
                         );
                     }

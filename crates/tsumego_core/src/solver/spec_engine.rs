@@ -396,6 +396,10 @@ impl Grid {
     }
 
     fn has_two_sealed_pockets(&self, board: Board, target: Bits, liberties: Bits) -> bool {
+        self.sealed_life::<false>(board, target, liberties)
+    }
+
+    fn sealed_life<const LOCAL_REPLIES: bool>(&self, board: Board, target: Bits, liberties: Bits) -> bool {
         // Each pocket is bounded entirely by the target and the board edge.
         // While the target survives, filling the last liberty in either pocket
         // leaves the attackers inside it with no liberties.
@@ -406,7 +410,9 @@ impl Grid {
             let pocket = self.block(point, inside);
             remaining &= !pocket;
             if self.adjacent(pocket) & !(pocket | target) == 0 {
-                if found {
+                if found || (LOCAL_REPLIES
+                    && self.live_pocket(target, pocket, pocket & board.stones(Side::Attack)))
+                {
                     return true;
                 }
                 found = true;
