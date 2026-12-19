@@ -1,5 +1,5 @@
 //! State shared by direct board checks, graph expansion and finite proofs.
-//! No path, search window or move-ordering state belongs here.
+//! No path, proof threshold or move-ordering state belongs here.
 use super::{Bits, Board, Grid, Result, Side};
 use std::{cell::Cell, collections::HashMap};
 

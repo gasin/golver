@@ -1,7 +1,7 @@
 //! Whole-board context and training comparisons for the move-ordering CNN.
 use std::{collections::HashSet, io};
 
-use super::{Bits, Grid, Move, Position, Side, Value};
+use super::{dfpn::Question, Bits, Grid, Move, Position, Side, Value};
 
 pub(super) const BINS: usize = 3;
 pub(super) const CELLS: usize = BINS * BINS;
@@ -54,11 +54,14 @@ pub(super) struct Observation {
 
 impl Observation {
     pub(super) fn new(
-        movement: Move, value: Value, alpha: Option<Value>, beta: Option<Value>, work: u64,
+        movement: Move, value: Value, q: &Question, work: u64,
     ) -> Option<Self> {
         let Move::Play(point) = movement else { return None };
-        let lower = if alpha.is_some_and(|a| value <= a) { Value::Dead } else { value };
-        let upper = if beta.is_some_and(|b| value >= b) { Value::Alive } else { value };
+        let (lower, upper) = if q.yes(value) {
+            (value, Value::Alive)
+        } else {
+            (Value::Dead, value)
+        };
         Some(Self { point, lower, upper, work })
     }
 
@@ -73,11 +76,8 @@ impl Observation {
         self.lower == self.upper
     }
 
-    fn cuts(self, side: Side, alpha: Option<Value>, beta: Option<Value>) -> bool {
-        match side {
-            Side::Attack => self.upper == Value::Dead || alpha.is_some_and(|a| self.upper <= a),
-            Side::Defense => self.lower == Value::Alive || beta.is_some_and(|b| self.lower >= b),
-        }
+    fn cuts(self, side: Side, q: &Question) -> bool {
+        q.wins(side, if side == Side::Defense { self.lower } else { self.upper })
     }
 }
 
@@ -129,23 +129,23 @@ impl BoardExamples {
         board: BoardInput,
         p: Position,
         observations: &[Observation],
-        window: Option<(Option<Value>, Option<Value>)>,
+        probe: Option<&Question>,
     ) {
         let bucket = depth_bucket(p.history.ply);
         let side = p.config.turn;
         for (i, &a) in observations.iter().enumerate() {
             for &b in &observations[..i] {
-                if window.is_none() && !self.wants_observations(p) {
+                if probe.is_none() && !self.wants_observations(p) {
                     return;
                 }
                 // Equal results are comparable by cost only in independent probes.
                 let pair = if a.strictly_better(b, side) {
-                    Some((a, b, u8::from(window.is_some())))
+                    Some((a, b, u8::from(probe.is_some())))
                 } else if b.strictly_better(a, side) {
-                    Some((b, a, u8::from(window.is_some())))
-                } else if let Some((alpha, beta)) = window {
+                    Some((b, a, u8::from(probe.is_some())))
+                } else if let Some(q) = probe {
                     let equal = a.exact() && b.exact() && a.lower == b.lower;
-                    if equal || (a.cuts(side, alpha, beta) && b.cuts(side, alpha, beta)) {
+                    if equal || (a.cuts(side, q) && b.cuts(side, q)) {
                         let (fast, slow) = if a.work < b.work { (a, b) } else { (b, a) };
                         let kind = if equal { EQUAL_VALUE_COST } else { EQUAL_CUTOFF_COST };
                         (fast.work.saturating_mul(2).saturating_add(8) <= slow.work)
@@ -165,7 +165,7 @@ impl BoardExamples {
                     };
                     if self.seen.insert(data) {
                         self.rows.push((data, p.history.ply.min(u16::MAX as usize) as u16));
-                        self.observed[p.resources.index()][bucket] += usize::from(window.is_none());
+                        self.observed[p.resources.index()][bucket] += usize::from(probe.is_none());
                     }
                 }
             }
@@ -194,15 +194,17 @@ mod tests {
 
     #[test]
     fn only_nonoverlapping_value_bounds_establish_a_preference() {
-        let dead = Observation::new(Move::Play(0), Value::Dead, None, None, 10).unwrap();
-        let alive = Observation::new(Move::Play(1), Value::Alive, None, None, 20).unwrap();
-        let unresolved = Observation::new(Move::Play(2), Value::Alive, Some(Value::Alive), None, 30).unwrap();
+        let q = Question::attain(Side::Defense, Value::Alive);
+        let dead = Observation::new(Move::Play(0), Value::Dead, &q, 10).unwrap();
+        let alive = Observation::new(Move::Play(1), Value::Alive, &q, 20).unwrap();
+        let ko = Value::Ko([super::super::Rat::ZERO; 4]);
+        let unresolved = Observation::new(Move::Play(2), ko, &q, 30).unwrap();
         assert!(alive.strictly_better(dead, Side::Defense));
         assert!(dead.strictly_better(alive, Side::Attack));
         assert!(!unresolved.strictly_better(dead, Side::Defense));
-        assert!(!alive.strictly_better(unresolved, Side::Defense));
-        assert!(alive.cuts(Side::Defense, None, Some(Value::Alive)));
-        assert!(!unresolved.cuts(Side::Defense, None, Some(Value::Alive)));
+        assert!(alive.strictly_better(unresolved, Side::Defense));
+        assert!(alive.cuts(Side::Defense, &q));
+        assert!(!unresolved.cuts(Side::Defense, &q));
     }
 
     #[test]
@@ -217,14 +219,17 @@ mod tests {
             ban: None,
         });
         let board = BoardInput::new(&grid, p, grid.region);
-        let fast = Observation::new(Move::Play(1), Value::Alive, None, None, 10).unwrap();
-        let slow_same_value = Observation::new(Move::Play(2), Value::Alive, None, None, 30).unwrap();
-        let slow_same_cutoff =
-            Observation::new(Move::Play(2), Value::Dead, None, Some(Value::Dead), 30).unwrap();
+        let ko = Value::Ko([super::super::Rat::ZERO; 4]);
+        let q = Question::attain(Side::Defense, ko);
+        let fast = Observation::new(Move::Play(1), Value::Alive, &q, 10).unwrap();
+        let slow_same_value = Observation::new(Move::Play(2), Value::Alive, &q, 30).unwrap();
+        let slow_same_cutoff = Observation::new(Move::Play(2), ko, &q, 30).unwrap();
 
         let mut examples = BoardExamples::default();
-        examples.record(board, p, &[fast, slow_same_value], Some((None, Some(Value::Dead))));
-        examples.record(board, p, &[fast, slow_same_cutoff], Some((None, Some(Value::Dead))));
+        examples.record(board, p, &[fast, slow_same_value], Some(&q));
+        // Two non-exact lower bounds pass the same test.
+        let fast = Observation::new(Move::Play(1), ko, &q, 10).unwrap();
+        examples.record(board, p, &[fast, slow_same_cutoff], Some(&q));
         assert_eq!(
             examples.rows.iter().map(|(pair, _)| pair.kind).collect::<Vec<_>>(),
             [EQUAL_VALUE_COST, EQUAL_CUTOFF_COST],

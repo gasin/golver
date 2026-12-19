@@ -1,6 +1,6 @@
 use super::*;
 use crate::solver::spec_engine::defense_order::target_dame_regions;
-use crate::solver::spec_engine::{Epoch, Inspection, Move, Position, ReplyOrder, Search, Value};
+use crate::solver::spec_engine::{Epoch, Inspection, Move, Position, Search, Value};
 use std::collections::{HashMap, HashSet};
 
 // Literal play, without any early life/death rules. Give defense every
@@ -409,7 +409,7 @@ fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
                         let mut p = Position::root(c);
                         p.resources.ko = ko;
                         p.resources.pass = pass;
-                        let search = Search::new(grid.clone(), 10_000, false, false);
+                        let search = Search::new(grid.clone(), 10_000, false);
                         assert!(corner_capture::<false>(&search, p, &mut Epoch::default(), 32),
                             "area={area:x} free={free:x} turn={turn:?} pass={pass} ko={ko}");
                     }
@@ -429,7 +429,7 @@ fn x2_bent_four_does_not_override_a_pass_revisit() {
     let board = Board([7, grid.on_board & !area]);
     let goals = 1 << 7;
     grid.anchor_walls(board, goals);
-    let mut search = Search::new(grid, 10_000, true, false);
+    let mut search = Search::new(grid, 10_000, false);
     let c = Config { board, goals, turn: Side::Attack, ban: None };
     let mut before = Position::root(c);
     before.resources.pass = false;
@@ -439,10 +439,10 @@ fn x2_bent_four_does_not_override_a_pass_revisit() {
     let after = before.child(&search.board.generated_child(c, pass, None));
     let mut epoch = Epoch::default();
     let before_moves = search.board.metrics.generated_moves.get();
-    assert_eq!(search.value(after, &mut epoch, &mut ReplyOrder::default(), None, None), Ok(Value::Dead));
+    assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Dead));
     assert_eq!(search.board.metrics.generated_moves.get(), before_moves);
     epoch.push(before, None);
-    assert_eq!(search.value(after, &mut epoch, &mut ReplyOrder::default(), None, None), Ok(Value::Alive));
+    assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Alive));
 }
 
 #[test]
@@ -558,7 +558,7 @@ fn check_enclosed_corner(width: usize) {
                 if forced(&grid, board, goal, turn, true, &mut memo) {
                     continue;
                 }
-                let search = Search::new(grid.clone(), 10_000, false, false);
+                let search = Search::new(grid.clone(), 10_000, false);
                 let config = Config { board, goals: goal, turn, ban: None };
                 for (pass, ko) in [(true, true), (false, true), (false, false)] {
                     let mut p = Position::root(config);

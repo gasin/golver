@@ -610,49 +610,6 @@ fn move_slot(movement: Move) -> usize {
     }
 }
 
-#[derive(Default)]
-struct ReplyOrder {
-    previous: Option<Move>,
-    // A prior sibling can suggest a legal placement to read first.
-    suggested: Option<Move>,
-    // Set when this search establishes the side to move's best possible value.
-    winning: Option<Move>,
-    // A cutoff may suffice to suggest occupying this point at the parent
-    // even when the reply did not establish an outright win.
-    cutoff: Option<Move>,
-}
-
-impl ReplyOrder {
-    fn record(&mut self, movement: Move) {
-        if matches!(movement, Move::Play(_)) {
-            self.winning = Some(movement);
-        }
-    }
-}
-
-// The previous candidate let the opponent play here. Try taking the
-// point ourselves, preserving the priority groups and all other moves.
-fn preempt_reply(
-    remaining: &mut [Child],
-    reply: Move,
-    priorities: &[CandidateOrder; 129],
-    losses: &[bool; 129],
-) {
-    let Move::Play(slot) = reply else { return };
-    let Some(first) = remaining.first() else { return };
-    let group = priorities[slot];
-    if first.movement == reply
-        || losses[slot]
-        || group > CandidateOrder::Ordinary
-        || group != priorities[move_slot(first.movement)]
-    {
-        return;
-    }
-    if let Some(i) = remaining.iter().position(|child| child.movement == reply) {
-        remaining[..=i].rotate_right(1);
-    }
-}
-
 struct BoardMove {
     movement: Move,
     config: Config,
@@ -687,7 +644,6 @@ struct DemandTraversal {
 
 pub(super) struct Search<'a> {
     board: BoardContext,
-    alpha_beta: bool,
     reply_history: reply_history::ReplyHistory,
     hints: MoveHints,
     entries: EntryCache,
@@ -697,7 +653,6 @@ pub(super) struct Search<'a> {
     similar_order: Option<similar_order::SimilarOrder>,
     pub(super) threat_order: bool,
     pub(super) initial_progress: Vec<(Move, Value)>,
-    record_initial_values: bool,
     #[cfg(target_arch = "wasm32")]
     pub(super) initial_value_observer: Option<(crate::Point, u8, &'a super::tsumego_spec::InitialValueObserver)>,
     board_graph: BoardGraph,
@@ -715,12 +670,10 @@ impl<'a> Search<'a> {
     pub(super) fn new(
         grid: Grid,
         remaining: u64,
-        alpha_beta: bool,
         use_board_proofs: bool,
     ) -> Self {
         Self {
             board: BoardContext::new(grid, remaining),
-            alpha_beta,
             reply_history: reply_history::ReplyHistory::default(),
             hints: MoveHints::default(),
             entries: EntryCache::default(),
@@ -730,7 +683,6 @@ impl<'a> Search<'a> {
             similar_order: None,
             threat_order: false,
             initial_progress: Vec::new(),
-            record_initial_values: false,
             #[cfg(target_arch = "wasm32")]
             initial_value_observer: None,
             board_graph: BoardGraph::default(),
@@ -777,7 +729,7 @@ impl<'a> Search<'a> {
     pub(super) fn enable_move_targets(&mut self, root: Config, values_only: bool) -> Result<()> {
         self.move_targets = Some(move_targets::MoveTargets::new(values_only));
         let root = Position::root(root);
-        let mut reference = Self::new(self.board.grid.clone(), 2_048, true, false);
+        let mut reference = Self::new(self.board.grid.clone(), 2_048, false);
         if !matches!(optional_work(reference.inspect(root, &Epoch::default()))?, Some(Inspection::Choose)) {
             return Ok(());
         }
@@ -803,7 +755,7 @@ impl<'a> Search<'a> {
             let Move::Play(point) = child.movement else { return None; };
             // Each candidate gets a fresh, unranked reference search with the
             // same cap. Only a completed board proof supplies a label.
-            let mut reference = Search::new(self.board.grid.clone(), budget, true, true);
+            let mut reference = Search::new(self.board.grid.clone(), budget, true);
             let winner = match reference.inspect(Position::root(child.config), &Epoch::default()).ok()? {
                 Inspection::Finish(Ending::Board(Value::Alive)) => Side::Defense,
                 Inspection::Finish(Ending::Board(Value::Dead)) => Side::Attack,
@@ -966,15 +918,6 @@ impl<'a> Search<'a> {
         graph.expand_or_win(&mut self.board, id as usize, true)
     }
 
-    fn record_immediate_win(&mut self, p: Position, replies: &mut ReplyOrder, movement: Move) -> Value {
-        self.hints.record(p, movement);
-        if let Some(order) = &mut self.similar_order {
-            order.record(p, movement);
-        }
-        replies.record(movement);
-        board_result(p.config.turn)
-    }
-
     fn immediate_board_win(&mut self, mover: Side, children: &[Child]) -> Result<Option<Move>> {
         if let Some(child) = children.iter().find(|child| child.priority == 0) {
             return Ok(Some(child.movement));
@@ -1013,9 +956,6 @@ impl<'a> Search<'a> {
         let mover = p.config.turn;
         let phase = p.resources.index();
         let graph = self.pending_graph.as_deref();
-        // The on-demand all-move scheduler can discard proved losses before
-        // assigning proof numbers. Alpha-beta visits exits for cache updates.
-        let share_exits = self.record_initial_values && graph.is_some();
         let mut least_ancestor_ranks = [None; 2];
         for child in children {
             let Some(node) = child.node else { continue };
@@ -1025,10 +965,8 @@ impl<'a> Search<'a> {
                     if winner == mover {
                         return Some(child.movement);
                     }
-                    if share_exits {
-                        losses[move_slot(child.movement)] = true;
-                        continue;
-                    }
+                    losses[move_slot(child.movement)] = true;
+                    continue;
                 }
             }
             let proof = match graph {
@@ -1054,9 +992,7 @@ impl<'a> Search<'a> {
             }
             // A reset starts with no ancestors, so the phase proof
             // already suffices. A non-reset passed the rank check above.
-            if !resets_history || share_exits {
-                losses[move_slot(child.movement)] = true;
-            }
+            losses[move_slot(child.movement)] = true;
         }
         None
     }
@@ -1072,74 +1008,6 @@ impl<'a> Search<'a> {
             )?);
         }
         Ok(next)
-    }
-
-    fn child_value(
-        &mut self,
-        parent: Position,
-        child: &Child,
-        epoch: &mut Epoch,
-        replies: &mut ReplyOrder,
-        alpha: Option<Value>,
-        beta: Option<Value>,
-    ) -> Result<Value> {
-        replies.previous = Some(child.movement);
-        let next = self.child_position(parent, child)?;
-        if child.resets_history(epoch) {
-            // Past configurations cannot recur after a component exit or a
-            // permanent board change. Keep the resource history at the new entry.
-            return self.entry_value(next, replies, alpha, beta);
-        }
-
-        let maximize = next.config.turn == Side::Defense;
-        let cutoff = if maximize { beta } else { alpha };
-        if self.alpha_beta
-            && cutoff.is_some_and(|limit| matches!(limit, Value::Ko(_))
-                || (maximize && limit == Value::Dead) || (!maximize && limit == Value::Alive))
-            && parent.resources.ko
-            && matches!(child.movement, Move::Play(point) if parent.config.ban == Some(point as u8))
-        {
-            if let Some((movement, bound)) = epoch.earlier(parent)
-                .and_then(|&before| next.paid_ko_return(parent, before))
-                .filter(|&(_, bound)| {
-                    cutoff.is_some_and(|limit| {
-                        if maximize { bound.fails_high(limit) } else { bound.fails_low(limit) }
-                    })
-                })
-            {
-                // The restoring recapture supplies a bound before we register
-                // the other moves. Resolve terminal and revisit rules first.
-                return match self.inspect(next, epoch)? {
-                    Inspection::Finish(end) => Ok(end.value()),
-                    Inspection::Retire(position) => self.entry_value(position, replies, alpha, beta),
-                    Inspection::Choose => {
-                        self.hints.record(next, movement);
-                        Ok(bound)
-                    }
-                };
-            }
-        }
-        self.value(next, epoch, replies, alpha, beta)
-    }
-
-    // Only called when prior positions cannot trigger a revisit, after a
-    // resource deactivation or a placement that made the prior boards unreachable.
-    fn entry_value(
-        &mut self,
-        p: Position,
-        replies: &mut ReplyOrder,
-        alpha: Option<Value>,
-        beta: Option<Value>,
-    ) -> Result<Value> {
-        if !self.alpha_beta {
-            return self.value(p, &mut Epoch::default(), replies, alpha, beta);
-        }
-        if let Some(value) = self.entries.reuse(p, alpha, beta) {
-            return Ok(value);
-        }
-        let value = self.value(p, &mut Epoch::default(), replies, alpha, beta)?;
-        self.entries.record(p, value, alpha, beta);
-        Ok(value)
     }
 
     fn candidate_order(
@@ -1223,11 +1091,8 @@ impl<'a> Search<'a> {
         if !values_only {
             // A direct reference search of the parent starts before its own visit.
             let parent_visit = seen.remove(&p.config);
-            let mut reference = Self::new(self.board.grid.clone(), REFERENCE_WORK, true, false);
-            parent_value = optional_work(reference.value(
-                parent, &mut Epoch::from_seen(seen.clone()),
-                &mut ReplyOrder::default(), None, None,
-            ))?;
+            let mut reference = Self::new(self.board.grid.clone(), REFERENCE_WORK, false);
+            parent_value = optional_work(reference.dfpn_value(parent, &mut Epoch::from_seen(seen.clone())))?;
             if let Some(visit) = parent_visit {
                 seen.insert(p.config, visit);
             }
@@ -1240,11 +1105,10 @@ impl<'a> Search<'a> {
             let Move::Play(point) = child.movement else { unreachable!() };
             let child = Child { node: None, ..*child };
             let previous = if child.resets_history(past) { HashMap::new() } else { seen.clone() };
-            let mut exact = Self::new(self.board.grid.clone(), REFERENCE_WORK, true, false);
+            let mut exact = Self::new(self.board.grid.clone(), REFERENCE_WORK, false);
             let next = parent.child(&child);
-            let Some(value) = optional_work(exact.value(
+            let Some(value) = optional_work(exact.dfpn_value(
                 next, &mut Epoch::from_seen(previous.clone()),
-                &mut ReplyOrder::default(), None, None,
             ))? else { continue };
             if values_only {
                 let after = board_order::BoardInput::new(&self.board.grid, next, self.board.grid.region);
@@ -1256,7 +1120,7 @@ impl<'a> Search<'a> {
                     return Err("winning move contradicts the reference parent value");
                 }
                 parent_value = Some(win);
-                let mut proof = Self::new(self.board.grid.clone(), PROOF_WORK, true, false);
+                let mut proof = Self::new(self.board.grid.clone(), PROOF_WORK, false);
                 match optional_work(move_targets::minimum_winning_proof(
                     &mut proof, next, &mut Epoch::from_seen(previous), p.config.turn,
                 ))? {
@@ -1282,8 +1146,7 @@ impl<'a> Search<'a> {
         p: Position,
         epoch: &Epoch,
         children: &[Child],
-        alpha: Option<Value>,
-        beta: Option<Value>,
+        q: &dfpn::Question,
     ) {
         const PROBE_WORK: u64 = 2_048;
         const MAX_CANDIDATES: usize = 6;
@@ -1299,41 +1162,36 @@ impl<'a> Search<'a> {
         for i in 0..count {
             let child = &children[i * (children.len() - 1) / (count - 1)];
             let child = Child { node: None, ..*child };
-            let mut reference = Self::new(self.board.grid.clone(), PROBE_WORK, true, false);
+            let mut reference = Self::new(self.board.grid.clone(), PROBE_WORK, false);
             let mut past = Epoch::from_seen(seen.clone());
-            if let Ok(value) = reference.child_value(
-                parent, &child, &mut past, &mut ReplyOrder::default(), alpha, beta,
-            ) {
+            if let Ok(value) = reference.compare_child(parent, &child, &mut past, q, &mut None) {
                 let work = PROBE_WORK - reference.board.remaining;
-                observations.extend(board_order::Observation::new(child.movement, value, alpha, beta, work));
+                observations.extend(board_order::Observation::new(child.movement, value, q, work));
             }
         }
         self.board_examples.as_mut().unwrap().record(
             board_order::BoardInput::new(&self.board.grid, p, self.board.grid.region),
-            p, &observations, Some((alpha, beta)),
+            p, &observations, Some(q),
         );
     }
 
-    // Both engines use the same ordering. A suspended df-pn frame keeps
-    // the reply scores from the time its candidates were first generated.
+    // Preserve the reply scores from the first expansion of a suspended frame.
     fn rank_ordinary(
         &mut self, p: Position, candidates: &mut [Child], previous: Option<Move>,
-        saved_scores: Option<&[i16; 128]>, rank_moves: bool,
+        saved_scores: Option<&[i16; 128]>,
     ) {
-        if rank_moves {
-            if let Some(order) = &mut self.move_order {
-                if !order.rank(p, candidates, self.board.grid.region) || order.uses_tactical_correction() {
-                    match p.config.turn {
-                        Side::Attack => attack_order::prefer_supported_attacks(&self.board.grid, p.config, candidates),
-                        Side::Defense => defense_order::prefer_defensive_progress(&self.board.grid, candidates),
-                    }
+        if let Some(order) = &mut self.move_order {
+            if !order.rank(p, candidates, self.board.grid.region) || order.uses_tactical_correction() {
+                match p.config.turn {
+                    Side::Attack => attack_order::prefer_supported_attacks(&self.board.grid, p.config, candidates),
+                    Side::Defense => defense_order::prefer_defensive_progress(&self.board.grid, candidates),
                 }
             }
-            if let Some(scores) = saved_scores {
-                reply_history::ReplyHistory::order_scores(scores, candidates);
-            } else {
-                self.reply_history.order(p.config.turn, previous, candidates);
-            }
+        }
+        if let Some(scores) = saved_scores {
+            reply_history::ReplyHistory::order_scores(scores, candidates);
+        } else {
+            self.reply_history.order(p.config.turn, previous, candidates);
         }
         if let Some(order) = &self.eye_order {
             order.prefer(&self.board.grid, p.config, candidates);
@@ -1342,7 +1200,7 @@ impl<'a> Search<'a> {
 
     fn candidate_priorities(
         &self, p: Position, epoch: &Epoch, children: &[Child], hint: Option<Move>,
-        suggested_reply: Option<Move>, rank_moves: bool,
+        suggested_reply: Option<Move>,
     ) -> [CandidateOrder; 129] {
         let dame = if p.config.turn == Side::Defense {
             defense_order::dame_regions(&self.board.grid, p.config.board)
@@ -1350,7 +1208,7 @@ impl<'a> Search<'a> {
             0
         };
         // The only entry in a new epoch is this mover's position.
-        let can_revisit = self.alpha_beta && epoch.has_ancestors();
+        let can_revisit = epoch.has_ancestors();
         let mut priorities = [CandidateOrder::Ordinary; 129];
         for child in children {
             let slot = move_slot(child.movement);
@@ -1370,7 +1228,6 @@ impl<'a> Search<'a> {
                 movement != child.movement
                     || Some(movement) == hint
                     || p.config.turn != Side::Attack
-                    || !rank_moves
                     || !child.can_be_captured_in_reply(&self.board.grid, p.resources)
             });
             let mut priority = self.candidate_order(p.config, child, hint, reply, dame);
@@ -1386,196 +1243,6 @@ impl<'a> Search<'a> {
             priorities[slot] = priority;
         }
         priorities
-    }
-
-    fn value(
-        &mut self,
-        p: Position,
-        epoch: &mut Epoch,
-        replies: &mut ReplyOrder,
-        mut alpha: Option<Value>,
-        mut beta: Option<Value>,
-    ) -> Result<Value> {
-        let suggested_reply = replies.suggested.take();
-        match self.inspect(p, epoch)? {
-            Inspection::Finish(end) => return Ok(end.value()),
-            Inspection::Retire(u) => return self.entry_value(u, replies, alpha, beta),
-            Inspection::Choose => {}
-        }
-        // A preceding pass can change the value of the same bent four.
-        // Only skip the value search at the start of a fresh revisit interval.
-        if self.alpha_beta && epoch.is_empty()
-            && self.board.grid.x2_bent_four_dead(p.config)
-        {
-            return Ok(Value::Dead);
-        }
-        let proof = self.proof(p);
-        // When both resources are off, every repetition is Alive. Outside
-        // the Dead attractor, the defender can keep the play outside it until
-        // either board life or repetition. A Dead proof still checks history.
-        if self.has_complete_graph(p)
-            && !p.resources.pass
-            && !p.resources.ko
-            && proof.is_none_or(|p| p.winner == Side::Defense)
-        {
-            return Ok(Value::Alive);
-        }
-        if let Some(proof) = self.accepted_proof(p, epoch) {
-            return Ok(board_result(proof.winner));
-        }
-        let maximize = p.config.turn == Side::Defense;
-        let original_window = (alpha, beta);
-        let mut best = if maximize { Value::Dead } else { Value::Alive };
-        let previous_prefix = epoch.push(p, proof);
-        let result = (|| {
-            if let Some(movement) = self.expand_initial_reply(p)? {
-                return Ok(self.record_immediate_win(p, replies, movement));
-            }
-            let mut children = self.children(p)?;
-            let mut losses = [false; 129];
-            if self.alpha_beta {
-                let winning_move = match self.immediate_board_win(p.config.turn, &children)? {
-                    Some(movement) => Some(movement),
-                    None => self.prove_children(p, epoch, &children, &mut losses),
-                };
-                if let Some(movement) = winning_move {
-                    return Ok(self.record_immediate_win(p, replies, movement));
-                }
-            }
-            let hint = self.hints.get(p);
-            let rank_moves = self.move_order.as_ref().is_some_and(MoveOrder::ranks_moves);
-            let priorities = self.candidate_priorities(
-                p, epoch, &children, hint, suggested_reply, rank_moves,
-            );
-            let tier = |child: &Child| priorities[move_slot(child.movement)];
-            children.sort_by_key(tier);
-            let mut threats_pending = self.threat_order;
-            let mut similar_pending = self.similar_order.is_some();
-            let mut order_at = (rank_moves || self.eye_order.is_some() || similar_pending || threats_pending)
-                .then(|| children.iter().position(|child| tier(child) == CandidateOrder::Ordinary))
-                .flatten();
-            if self.move_targets.is_some() && p.history.ply > 0 {
-                self.collect_move_targets(p, epoch, &children)?;
-            }
-            let mut best_move = None;
-            let mut sibling_reply = None;
-            let mut preempt = None;
-            let collect = self.board_examples.as_ref().is_some_and(|samples| samples.wants_observations(p));
-            let mut observations = collect.then(Vec::new);
-            if self.board_examples.is_some() {
-                let start = children.partition_point(|child| tier(child) < CandidateOrder::Ordinary);
-                let end = children.partition_point(|child| tier(child) <= CandidateOrder::Ordinary);
-                self.probe_order(p, epoch, &children[start..end], alpha, beta);
-            }
-            let mut reply_costs = [0u8; 129];
-            for index in 0..children.len() {
-                // A terminal move, cached hint or capture may already cut off.
-                if order_at == Some(index) {
-                    let end = index + children[index..].iter()
-                        .take_while(|child| tier(child) == CandidateOrder::Ordinary).count();
-                    let candidates = &mut children[index..end];
-                    let mut promoted = 0;
-                    if std::mem::take(&mut threats_pending) {
-                        promoted = self.prefer_threat_points(p.config, candidates);
-                    }
-                    if promoted == 0 && std::mem::take(&mut similar_pending)
-                        && self.similar_order.as_ref().is_some_and(|order| {
-                            order.prefer(&self.board.grid, p, candidates, &losses)
-                        })
-                    {
-                        promoted = 1;
-                    }
-                    if promoted > 0 {
-                        // Check urgent points and hints before running the CNN on the rest.
-                        order_at = (index + promoted < end).then_some(index + promoted);
-                    } else {
-                        self.rank_ordinary(p, candidates, replies.previous, None, rank_moves);
-                    }
-                }
-                if let Some(reply) = preempt {
-                    preempt_reply(&mut children[index..], reply, &priorities, &losses);
-                }
-                let child = &children[index];
-                let m = child.movement;
-                let before = self.board.metrics.rule_states;
-                let boards_before = self.board.metrics.board_states;
-                let mut child_replies = ReplyOrder { suggested: sibling_reply, ..ReplyOrder::default() };
-                let val = if losses[move_slot(m)] {
-                    board_result(p.config.turn.other())
-                } else {
-                    self.child_value(
-                        p, child, epoch, &mut child_replies, alpha, beta,
-                    )?
-                };
-                if rank_moves {
-                    preempt = child_replies.winning.or(child_replies.cutoff);
-                    reply_costs[index] = (self.board.metrics.rule_states - before + 1).ilog2() as u8;
-                }
-                if let Some(observations) = &mut observations {
-                    if tier(child) == CandidateOrder::Ordinary {
-                        observations.extend(board_order::Observation::new(m, val, alpha, beta, 0));
-                    }
-                }
-                // Re-evaluate the suggestion with the successor's own history.
-                sibling_reply = child_replies.winning.or(sibling_reply);
-                if best_move.is_none() || (maximize && val > best) || (!maximize && val < best) {
-                    best_move = Some(m);
-                }
-                if maximize {
-                    best = best.max(val);
-                    alpha = Some(alpha.map_or(best, |bound| bound.max(best)));
-                } else {
-                    best = best.min(val);
-                    beta = Some(beta.map_or(best, |bound| bound.min(best)));
-                }
-                if self.alpha_beta
-                    && (matches!((alpha, beta), (Some(lo), Some(hi)) if lo > hi || (lo == hi && matches!(lo, Value::Ko(_))))
-                        || (maximize && best == Value::Alive)
-                        || (!maximize && best == Value::Dead))
-                {
-                    // Across first moves, a warm graph can produce the same
-                    // cutoff repeatedly. Only count the reply when searching
-                    // its branch actually expanded a new position.
-                    if rank_moves && (!self.record_initial_values || self.board.metrics.board_states != boards_before) {
-                        self.reply_history.record(
-                            p.config.turn, replies.previous, &children[..=index], &reply_costs[..=index],
-                        );
-                    }
-                    if let Some(order) = &mut self.move_order {
-                        order.record(p, &children[..=index], self.board.grid.region, hint, suggested_reply);
-                    }
-                    if best == board_result(p.config.turn) {
-                        replies.record(m);
-                    } else if matches!(m, Move::Play(_)) {
-                        replies.cutoff = Some(m);
-                    }
-                    break;
-                }
-            }
-            if let Some((examples, observations)) = self.board_examples.as_mut().zip(observations) {
-                examples.record(
-                    board_order::BoardInput::new(&self.board.grid, p, self.board.grid.region),
-                    p, &observations, None,
-                );
-            }
-            if let Some(m) = best_move {
-                // The search result may be a bound and depends on the history.
-                // Reuse only the move, as an ordering hint for another visit.
-                self.hints.record(p, m);
-                if let Some(order) = &mut self.similar_order {
-                    let (lower, upper) = original_window;
-                    let exact_ko = matches!(best, Value::Ko(_))
-                        && lower.is_none_or(|bound| best > bound)
-                        && upper.is_none_or(|bound| best < bound);
-                    if best == board_result(p.config.turn) || exact_ko {
-                        order.record(p, m);
-                    }
-                }
-            }
-            Ok(best)
-        })();
-        epoch.pop(p, previous_prefix);
-        result
     }
 
     fn line_in_history(&mut self, mut p: Position, target: Value, mut epoch: Epoch) -> Result<Line> {
@@ -1601,7 +1268,7 @@ impl<'a> Search<'a> {
                     let mut chosen = None;
                     for successor in children {
                         if self.preserves_value(p, &successor, &mut epoch, target)? {
-                            let child = p.child(&successor);
+                            let child = self.child_position(p, &successor)?;
                             if successor.resets_history(&epoch) {
                                 epoch = Epoch::default();
                             }
@@ -1625,22 +1292,18 @@ impl<'a> Search<'a> {
         }
         // The parent's exact value already bounds every child on one side.
         // Check only the other side, keeping the actual history for this move.
-        let mut replies = ReplyOrder::default();
-        match p.config.turn {
-            Side::Defense => Ok(self.child_value(p, child, epoch, &mut replies, None, Some(target))? >= target),
-            Side::Attack => Ok(self.child_value(p, child, epoch, &mut replies, Some(target), None)? <= target),
-        }
+        let q = dfpn::Question::attain(p.config.turn, target);
+        let bound = self.compare_child(p, child, epoch, &q, &mut None)?;
+        Ok(q.wins(p.config.turn, bound))
     }
 
     pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
-        self.record_initial_values = mode == OutputMode::InitialValues;
         self.solve_position(Position::root(root), mode)
     }
 
     pub(super) fn continuation(
         &mut self, root: Config, moves: &[Move], mode: Option<OutputMode>,
     ) -> Result<(Config, Vec<Move>, Option<Result<Output>>)> {
-        self.record_initial_values = mode == Some(OutputMode::InitialValues);
         let mut p = Position::root(root);
         let mut epoch = Epoch::default();
         let mut remaining = moves.iter();
@@ -1673,17 +1336,9 @@ impl<'a> Search<'a> {
                         p = p.child(&child);
                     } else {
                         let legal = children.map(|child| child.movement).collect();
-                        let result = mode.map(|mode| {
-                            if mode == OutputMode::Value {
-                                self.bounded_continuation_value(root, p, epoch)
-                            } else if mode == OutputMode::InitialValues && self.on_demand {
-                                self.initial_in_history(p, epoch)
-                            } else if epoch.is_empty() && p.resources.ko {
-                                self.solve_position(p, mode)
-                            } else {
-                                let value = self.value(p, &mut epoch, &mut ReplyOrder::default(), None, None)?;
-                                self.report_value_in_history(p, value, mode, epoch)
-                            }
+                        let result = mode.map(|mode| match mode {
+                            OutputMode::InitialValues => self.initial_in_history(p, epoch),
+                            OutputMode::Value | OutputMode::ValueLine => self.solve_continuation(root, p, epoch, mode),
                         });
                         return Ok((p.config, legal, result));
                     }
@@ -1692,8 +1347,8 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn bounded_continuation_value(
-        &mut self, root: Config, mut p: Position, mut epoch: Epoch,
+    fn solve_continuation(
+        &mut self, root: Config, mut p: Position, mut epoch: Epoch, mode: OutputMode,
     ) -> Result<Output> {
         // The replayed positions and the continuation share IDs for revisit
         // detection and for checking whether a board proof crosses the prefix.
@@ -1703,29 +1358,8 @@ impl<'a> Search<'a> {
         p.node = Some(graph.register_position(p.config, &mut self.board.metrics.board_layouts)?);
         self.pending_graph = Some(Box::new(graph));
 
-        Self::value_with_endpoint_checks(p.config.turn, |alpha, beta| {
-            self.value(p, &mut epoch, &mut ReplyOrder::default(), alpha, beta)
-        }).map(Output::value_only)
-    }
-
-    fn value_with_endpoint_checks(
-        turn: Side, mut evaluate: impl FnMut(Option<Value>, Option<Value>) -> Result<Value>,
-    ) -> Result<Value> {
-        // Equality at the window boundary keeps the search open. A result at
-        // either extreme then determines the exact value.
-        let alive = (Some(Value::Alive), None);
-        let dead = (None, Some(Value::Dead));
-        // At a child of the displayed position, first test the win for
-        // the side that just played. A single refutation can close this
-        // window and guide the next search through the shared graph.
-        let windows = if turn == Side::Defense { [dead, alive] } else { [alive, dead] };
-        for (alpha, beta) in windows {
-            let value = evaluate(alpha, beta)?;
-            if matches!(value, Value::Alive | Value::Dead) {
-                return Ok(value);
-            }
-        }
-        evaluate(None, None)
+        let value = self.dfpn_value(p, &mut epoch)?;
+        self.report_value_in_history(p, value, mode, epoch)
     }
 
     fn solve_position(&mut self, mut p: Position, mode: OutputMode) -> Result<Output> {
@@ -1735,22 +1369,21 @@ impl<'a> Search<'a> {
         if let Inspection::Finish(end) = self.inspect(p, &Epoch::default())? {
             return Ok(Output::terminal(end, mode));
         }
+        if mode == OutputMode::InitialValues {
+            return self.initial_in_history(p, Epoch::default());
+        }
         if !self.use_board_proofs {
             return self.complete(p, mode);
         }
 
         if self.on_demand {
-            // Initial-move output needs every root edge, even after a winning move is found.
-            if mode == OutputMode::InitialValues {
-                return self.initial_in_history(p, Epoch::default());
-            }
             let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
             graph.enable_phase_proofs(true);
             self.pending_graph = Some(Box::new(graph));
             p.node = Some(0);
             self.demand_traversal = Some(DemandTraversal { rechecks: 0, work_at_closure: 0 });
             self.guidance.start(root.turn);
-            let value = self.value(p, &mut Epoch::default(), &mut ReplyOrder::default(), None, None);
+            let value = self.dfpn_value(p, &mut Epoch::default());
             self.demand_traversal = None;
             let value = match value {
                 Err(DEMAND_ROOT_PROVEN) => {
@@ -1771,7 +1404,7 @@ impl<'a> Search<'a> {
     }
 
     fn complete(&mut self, p: Position, mode: OutputMode) -> Result<Output> {
-        let value = self.value(p, &mut Epoch::default(), &mut ReplyOrder::default(), None, None)?;
+        let value = self.dfpn_value(p, &mut Epoch::default())?;
         self.report_value(p, value, mode)
     }
 
@@ -1782,9 +1415,6 @@ impl<'a> Search<'a> {
     fn report_value_in_history(
         &mut self, p: Position, value: Value, mode: OutputMode, epoch: Epoch,
     ) -> Result<Output> {
-        if mode == OutputMode::InitialValues {
-            return self.initial_from_graph_value(p, value, epoch);
-        }
         let mut output = Output::value_only(value);
         if mode == OutputMode::ValueLine {
             output.line = optional_work(self.line_in_history(p, value, epoch))?;

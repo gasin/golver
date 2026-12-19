@@ -7,6 +7,9 @@ use super::{Child, Config, Move};
 pub struct Rat(i128, i128);
 
 impl Rat {
+    #[cfg(test)]
+    pub(super) const ZERO: Self = Self(0, 1);
+
     fn new(num: i128, den: i128) -> Self {
         assert!(den > 0);
         let (mut a, mut b) = (num.abs(), den);
@@ -48,14 +51,6 @@ pub enum Value {
 }
 
 impl Value {
-    pub(super) fn fails_low(self, alpha: Self) -> bool {
-        self < alpha || (self == alpha && alpha != Self::Alive)
-    }
-
-    pub(super) fn fails_high(self, beta: Self) -> bool {
-        self > beta || (self == beta && beta != Self::Dead)
-    }
-
     pub fn status_name(self) -> &'static str {
         match self {
             Self::Alive => "Alive",

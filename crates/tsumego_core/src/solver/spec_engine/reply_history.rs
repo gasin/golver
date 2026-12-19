@@ -13,31 +13,15 @@ impl ReplyHistory {
         side as usize * 129 + move_slot(previous)
     }
 
-    pub(super) fn record(
-        &mut self,
-        side: Side,
-        previous: Option<Move>,
-        tried: &[Child],
-        costs: &[u8],
-    ) {
-        debug_assert_eq!(tried.len(), costs.len());
-        let Some(previous) = previous else { return };
+    pub(super) fn record(&mut self, side: Side, previous: Option<Move>, reply: Move) {
+        let (Some(previous), Move::Play(q)) = (previous, reply) else {
+            return;
+        };
         if self.rows.is_empty() {
             self.rows.resize(2 * 129, [0; 128]);
         }
-        let row = &mut self.rows[Self::row(side, previous)];
-        for (i, child) in tried.iter().enumerate() {
-            if let Move::Play(q) = child.movement {
-                // One eighth of the old score decays on each observation.
-                // A failed reply costs more if it took a large subtree to refute.
-                let reward = if i + 1 == tried.len() {
-                    128
-                } else {
-                    -32 * (1 + i16::from(costs[i])).min(8)
-                };
-                row[q] += reward - row[q] / 8;
-            }
-        }
+        let score = &mut self.rows[Self::row(side, previous)][q];
+        *score += 128 - *score / 8;
     }
 
     pub(super) fn order(&self, side: Side, previous: Option<Move>, candidates: &mut [Child]) {
@@ -97,11 +81,12 @@ mod tests {
     }
 
     #[test]
-    fn expensive_refutations_only_change_the_matching_reply_order() {
+    fn repeated_successes_only_change_the_matching_reply_order() {
         let mut history = ReplyHistory::default();
-        let moves = [child(Move::Play(0)), child(Move::Play(127))];
         let previous = Some(Move::Pass);
-        history.record(Side::Defense, previous, &moves, &[7, 0]);
+        for _ in 0..3 {
+            history.record(Side::Defense, previous, Move::Play(127));
+        }
         for (side, prior) in [
             (Side::Attack, previous),
             (Side::Defense, Some(Move::Play(0))),
@@ -127,14 +112,14 @@ mod tests {
         let mut history = ReplyHistory::default();
         let mut moves = [child(Move::Play(5)), child(Move::Play(3))];
         let previous = Some(Move::Play(127));
-        history.record(Side::Defense, previous, &moves, &[3, 0]);
+        history.record(Side::Defense, previous, Move::Play(3));
         history.order(Side::Defense, previous, &mut moves);
         assert_eq!(moves[0].movement, Move::Play(5));
         for _ in 0..1000 {
-            history.record(Side::Defense, previous, &moves, &[30, 1]);
+            history.record(Side::Defense, previous, Move::Play(3));
         }
         let row = &history.rows[ReplyHistory::row(Side::Defense, previous.unwrap())];
-        assert_eq!((row[5], row[3]), (-2048, 1024));
-        history.record(Side::Defense, previous, &[child(Move::Pass)], &[0]);
+        assert_eq!((row[5], row[3]), (0, 1024));
+        history.record(Side::Defense, previous, Move::Pass);
     }
 }

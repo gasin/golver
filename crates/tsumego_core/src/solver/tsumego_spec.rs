@@ -251,7 +251,7 @@ impl Game {
     }
 
     fn new_search(&self, work: u64) -> engine::Search<'_> {
-        let search = engine::Search::new(self.grid.clone(), work, true, true);
+        let search = engine::Search::new(self.grid.clone(), work, true);
         #[cfg(target_arch = "wasm32")]
         {
             let mut search = search;

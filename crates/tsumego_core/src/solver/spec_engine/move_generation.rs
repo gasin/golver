@@ -16,11 +16,7 @@ impl Search<'_> {
                 .collect());
         };
         self.ensure_demand_edges(id)?;
-        let edges = if let Some(graph) = &self.pending_graph {
-            &graph.edges[graph.nodes[id].edges()]
-        } else {
-            &self.board_graph.edges[self.board_graph.nodes[id].edges()]
-        };
+        let edges = self.graph_edges(id);
         let mut children = Vec::with_capacity(edges.len());
         children.extend(edges.iter().filter_map(|edge| {
             if !ko_enabled && edge.requires_ko(c.ban) {
@@ -29,6 +25,15 @@ impl Search<'_> {
             Some(self.graph_child(c, edge))
         }));
         Ok(children)
+    }
+
+    #[inline]
+    pub(super) fn graph_edges(&self, id: usize) -> &[super::board_graph::BoardEdge] {
+        if let Some(graph) = &self.pending_graph {
+            &graph.edges[graph.nodes[id].edges()]
+        } else {
+            &self.board_graph.edges[self.board_graph.nodes[id].edges()]
+        }
     }
 
     #[inline]

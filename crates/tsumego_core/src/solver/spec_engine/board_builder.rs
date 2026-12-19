@@ -53,10 +53,10 @@ impl BoardBuilder {
         })
     }
 
-    pub(super) fn for_initial_values(ctx: &mut BoardContext, root: &super::Position, defer_placements: bool) -> Result<Self> {
+    pub(super) fn for_initial_values(ctx: &mut BoardContext, root: &super::Position) -> Result<Self> {
         let mut graph = Self::new(ctx, root.config, false)?;
         graph.enable_phase_proofs(!root.resources.ko);
-        graph.defer_placements = defer_placements;
+        graph.defer_placements = true;
         Ok(graph)
     }
 

@@ -300,8 +300,8 @@ impl<'a> MoveOrder<'a> {
         entry.1
     }
 
-    pub(super) fn ranks_moves(&self) -> bool {
-        self.model.is_some()
+    pub(super) fn collecting(&self) -> bool {
+        self.examples.rows.len() < self.sample_limit
     }
 
     pub(super) fn uses_tactical_correction(&self) -> bool {

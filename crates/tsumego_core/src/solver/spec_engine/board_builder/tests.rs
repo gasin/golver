@@ -92,14 +92,13 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
                 continue;
             }
             let run = |defer| {
-                let mut s = Search::new(grid.clone(), 100000, true, true);
-                s.record_initial_values = true;
+                let mut s = Search::new(grid.clone(), 100000, true);
                 let mut graph = BoardBuilder::new(&mut s.board, root, false).unwrap();
                 graph.enable_phase_proofs(false);
                 graph.defer_placements = defer;
                 s.pending_graph = Some(Box::new(graph));
                 let p = Position { node: Some(0), ..Position::root(root) };
-                let mut values = s.initial_values(p, None, Epoch::default()).unwrap();
+                let mut values = s.initial_values(p, Epoch::default()).unwrap();
                 values.extend(s.extra_initial_values(p, &mut Epoch::default()).unwrap());
                 values
             };
@@ -180,7 +179,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         ban: None,
         goals: 2,
     };
-    let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
+    let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true);
     let mut graph = BoardBuilder::new(&mut search.board, config, true).unwrap();
     graph.enable_phase_proofs(true);
     let defender = Config { turn: Side::Defense, ..config };
@@ -257,7 +256,7 @@ fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
         goals: 1,
         ban: None,
     };
-    let mut search = Search::new(grid, 100, true, true);
+    let mut search = Search::new(grid, 100, true);
     let mut graph = BoardBuilder::new(&mut search.board, config, false).unwrap();
     graph.index.terminals[0] = Some(None);
     graph.expand(&mut search.board, 0).unwrap();

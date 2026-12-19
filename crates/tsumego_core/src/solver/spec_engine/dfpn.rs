@@ -1,22 +1,31 @@
 //! Path-local df-pn. Every comparison owns its frontier. Only the regular
 //! empty-epoch cache and board proofs may cross paths or comparisons.
 use super::{
+    board_order::{BoardInput, Observation},
     board_result, move_slot, CandidateOrder, Child, Epoch, Inspection, Move, Position, Result,
     Search, Side, Value,
 };
 
 #[derive(Clone, Copy)]
-struct Question {
+pub(super) struct Question {
     pivot: Value,
     strict: bool,
 }
 
 impl Question {
-    fn yes(&self, value: Value) -> bool {
+    // Defense attains the target with >=, attack with <= (a refutation of >).
+    pub(super) fn attain(side: Side, pivot: Value) -> Self {
+        Self {
+            pivot,
+            strict: side == Side::Attack,
+        }
+    }
+
+    pub(super) fn yes(&self, value: Value) -> bool {
         value > self.pivot || (!self.strict && value == self.pivot)
     }
 
-    fn wins(&self, side: Side, value: Value) -> bool {
+    pub(super) fn wins(&self, side: Side, value: Value) -> bool {
         self.yes(value) == (side == Side::Defense)
     }
 }
@@ -56,9 +65,16 @@ struct Branch {
 
 impl Branch {
     fn restore(&self, search: &Search<'_>, p: Position) -> Child {
-        let graph = search.pending_graph.as_ref().expect("on-demand graph");
-        let parent = p.node.expect("registered position") as usize;
-        let edge = &graph.edges[graph.nodes[parent].edges().start + usize::from(self.offset)];
+        let Some(parent) = p.node else {
+            // Independent training probes and the graph-free test oracle.
+            let child = search
+                .board
+                .generate_children(p.config, p.resources.ko)
+                .find(|c| move_slot(c.movement) == usize::from(self.slot))
+                .expect("generated move survives suspension");
+            return search.board.generated_child(p.config, child, None);
+        };
+        let edge = &search.graph_edges(parent as usize)[usize::from(self.offset)];
         debug_assert_eq!(move_slot(edge.movement()), usize::from(self.slot));
         search.graph_child(p.config, edge)
     }
@@ -74,7 +90,16 @@ impl Branch {
     }
 }
 
+// Collected only for training. Suspended moves are not observations until
+// their comparison resolves. An observation may still be a one-sided bound.
+#[derive(Default)]
+struct Samples {
+    tried: Vec<Child>,
+    observed: Vec<Observation>,
+}
+
 struct Frame {
+    samples: Option<Box<Samples>>,
     open: Vec<Branch>,
     numbers: Numbers,
     choice: usize,
@@ -209,7 +234,7 @@ impl Search<'_> {
     // Ranking can be postponed while an earlier tactical move is read.
     // Restore the reply scores as of expansion, since other branches may
     // have updated the history table during the suspension.
-    fn rank_remaining(&mut self, p: Position, previous: Move, frame: &mut Frame) {
+    fn rank_remaining(&mut self, p: Position, previous: Option<Move>, frame: &mut Frame) {
         let slice = &mut frame.open[std::mem::take(&mut frame.unranked)];
         debug_assert!(slice.iter().all(|b| b.pending.is_none()));
         let mut scores = [0; 128];
@@ -220,7 +245,7 @@ impl Search<'_> {
             scores[b.slot as usize] = b.score;
             children.push(b.restore(self, p));
         }
-        self.rank_ordinary(p, &mut children, Some(previous), Some(&scores), true);
+        self.rank_ordinary(p, &mut children, previous, Some(&scores));
         for (b, c) in slice.iter_mut().zip(children) {
             b.slot = move_slot(c.movement) as u8;
             b.offset = offsets[b.slot as usize];
@@ -234,35 +259,50 @@ impl Search<'_> {
         epoch: &mut Epoch,
         sibling: &mut Option<Move>,
     ) -> Result<Value> {
+        Self::resolve(child.config.turn, |q| {
+            self.compare_child(parent, child, epoch, q, sibling)
+        })
+    }
+
+    pub(super) fn dfpn_value(&mut self, p: Position, epoch: &mut Epoch) -> Result<Value> {
+        Self::resolve(p.config.turn, |q| self.compare_position(p, epoch, q))
+    }
+
+    pub(super) fn compare_position(
+        &mut self,
+        p: Position,
+        epoch: &mut Epoch,
+        q: &Question,
+    ) -> Result<Value> {
+        self.df_visit(p, epoch, q, Numbers::ROOT, &mut None, &mut None, None, None)
+            .map(|v| v.expect("unlimited proof thresholds resolve a comparison"))
+    }
+
+    pub(super) fn compare_child(
+        &mut self,
+        parent: Position,
+        child: &Child,
+        epoch: &mut Epoch,
+        q: &Question,
+        sibling: &mut Option<Move>,
+    ) -> Result<Value> {
+        self.df_child(parent, child, epoch, q, Numbers::ROOT, &mut None, sibling)
+            .map(|v| v.expect("unlimited proof thresholds resolve a comparison"))
+    }
+
+    // Check both endpoints, starting with a win for the previous mover.
+    // After that, ask the responder to attain its optimistic bound. Each
+    // comparison either proves equality or strictly narrows the interval.
+    fn resolve(turn: Side, mut compare: impl FnMut(&Question) -> Result<Value>) -> Result<Value> {
         let (mut lo, mut hi) = (Value::Dead, Value::Alive);
-        let alive = Question {
-            pivot: Value::Alive,
-            strict: false,
-        };
-        let dead = Question {
-            pivot: Value::Dead,
-            strict: true,
-        };
-        let mut query = if parent.config.turn == Side::Defense {
-            alive
-        } else {
-            dead
-        };
-        let mut first = true;
+        let mut endpoints = [turn.other(), turn].into_iter();
         loop {
-            let mut pending = None;
-            let v = self
-                .df_child(
-                    parent,
-                    child,
-                    epoch,
-                    &query,
-                    Numbers::ROOT,
-                    &mut pending,
-                    sibling,
-                )?
-                .expect("unlimited proof thresholds resolve a comparison");
-            if query.yes(v) {
+            let q = match endpoints.next() {
+                Some(side) => Question::attain(side, board_result(side)),
+                None => Question::attain(turn, if turn == Side::Defense { hi } else { lo }),
+            };
+            let v = compare(&q)?;
+            if q.yes(v) {
                 lo = lo.max(v);
             } else {
                 hi = hi.min(v);
@@ -271,27 +311,6 @@ impl Search<'_> {
             if lo == hi {
                 return Ok(lo);
             }
-            query = if first {
-                if parent.config.turn == Side::Defense {
-                    dead
-                } else {
-                    alive
-                }
-            } else if parent.config.turn == Side::Attack {
-                // Can the defender replying to this first move keep hi?
-                // If not, the returned upper bound strictly decreases hi.
-                Question {
-                    pivot: hi,
-                    strict: false,
-                }
-            } else {
-                // A successful strict test improves lo. Failure proves lo exact.
-                Question {
-                    pivot: lo,
-                    strict: true,
-                }
-            };
-            first = false;
         }
     }
 
@@ -326,7 +345,16 @@ impl Search<'_> {
                 .and_then(|&before| p.paid_ko_return(parent, before))
                 .filter(|&(_, bound)| q.wins(p.config.turn, bound));
         }
-        self.df_visit(p, epoch, q, limit, pending, reply, child.movement, shortcut)
+        self.df_visit(
+            p,
+            epoch,
+            q,
+            limit,
+            pending,
+            reply,
+            Some(child.movement),
+            shortcut,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -338,25 +366,12 @@ impl Search<'_> {
         limit: Numbers,
         pending: &mut Option<Box<Frame>>,
         reply: &mut Option<Move>,
-        previous: Move,
+        previous: Option<Move>,
         shortcut: Option<(Move, Value)>,
     ) -> Result<Option<Value>> {
         let entry = epoch.is_empty();
         if entry {
-            // At a ko equality only one direction of bound is sufficient.
-            let window = if q.strict {
-                (Some(q.pivot), None)
-            } else {
-                (None, Some(q.pivot))
-            };
-            if let Some(v) = self.entries.reuse(p, window.0, window.1) {
-                return Ok(Some(v));
-            }
-            if let Some(v) = self
-                .entries
-                .reuse(p, window.1, window.0)
-                .filter(|&v| v != q.pivot)
-            {
+            if let Some(v) = self.entries.reuse(p, q) {
                 return Ok(Some(v));
             }
         }
@@ -390,6 +405,16 @@ impl Search<'_> {
                 }
                 if entry && pending.is_none() && self.board.grid.x2_bent_four_dead(p.config) {
                     Some(Value::Dead)
+                } else if self.has_complete_graph(p)
+                    && !p.resources.pass
+                    && !p.resources.ko
+                    && self
+                        .proof(p)
+                        .is_none_or(|proof| proof.winner == Side::Defense)
+                {
+                    // Outside the complete Dead attractor the defender can
+                    // force either board life or a resource-free repetition.
+                    Some(Value::Alive)
                 } else if let Some(proof) = self.accepted_proof(p, epoch) {
                     Some(board_result(proof.winner))
                 } else {
@@ -402,9 +427,7 @@ impl Search<'_> {
         };
         if entry {
             if let Some(v) = outcome {
-                let lower = q.yes(v);
-                self.entries
-                    .record(p, v, (!lower).then_some(q.pivot), lower.then_some(q.pivot));
+                self.entries.record(p, v, q);
             }
         }
         Ok(outcome)
@@ -462,7 +485,7 @@ impl Search<'_> {
         limit: Numbers,
         pending: &mut Option<Box<Frame>>,
         reply: &mut Option<Move>,
-        previous: Move,
+        previous: Option<Move>,
     ) -> Result<Option<Value>> {
         let side = p.config.turn;
         // Give the side trying to force the endpoint more time to
@@ -504,12 +527,18 @@ impl Search<'_> {
                     return Ok(Some(board_result(side.other())));
                 }
                 let priorities =
-                    self.candidate_priorities(p, epoch, &children, self.hints.get(p), *reply, true);
+                    self.candidate_priorities(p, epoch, &children, self.hints.get(p), *reply);
                 let tier = |c: &Child| priorities[move_slot(c.movement)];
                 children.sort_by_key(tier);
                 let start = children.partition_point(|c| tier(c) < CandidateOrder::Ordinary);
                 let end = children.partition_point(|c| tier(c) <= CandidateOrder::Ordinary);
                 let width = children.len();
+                if self.move_targets.is_some() && p.history.ply > 0 {
+                    self.collect_move_targets(p, epoch, &children)?;
+                }
+                if self.board_examples.is_some() {
+                    self.probe_order(p, epoch, &children[start..end], q);
+                }
                 let ordinary = &mut children[start..end];
                 let mut unranked = 0..0;
                 if ordinary.len() > 1 {
@@ -534,19 +563,28 @@ impl Search<'_> {
                     if defer && candidates.len() > 1 {
                         unranked = start + promoted..end;
                     } else {
-                        self.rank_ordinary(p, candidates, Some(previous), None, true);
+                        self.rank_ordinary(p, candidates, previous, None);
                     }
                 }
                 // One step in the original order costs one local branching
                 // factor. This estimate disappears after the first expansion.
-                let graph = self.pending_graph.as_ref().expect("on-demand graph");
-                let range = graph.nodes[p.node.unwrap() as usize].edges();
                 let mut offsets = [0u8; 129];
-                for (i, edge) in graph.edges[range].iter().enumerate() {
-                    offsets[move_slot(edge.movement())] = i as u8;
+                if let Some(id) = p.node {
+                    for (i, edge) in self.graph_edges(id as usize).iter().enumerate() {
+                        offsets[move_slot(edge.movement())] = i as u8;
+                    }
                 }
-                let scores = self.reply_history.scores(side, previous);
+                let scores = previous.and_then(|m| self.reply_history.scores(side, m));
+                let collect = self
+                    .move_order
+                    .as_ref()
+                    .is_some_and(|order| order.collecting())
+                    || self
+                        .board_examples
+                        .as_ref()
+                        .is_some_and(|examples| examples.wants_observations(p));
                 first_frame = Some(Frame {
+                    samples: collect.then(Box::default),
                     open: children
                         .into_iter()
                         .enumerate()
@@ -609,6 +647,34 @@ impl Search<'_> {
                     frame.sibling = response;
                 }
                 let m = child.movement;
+                if let Some(samples) = frame.samples.as_mut() {
+                    if b.tier == CandidateOrder::Ordinary {
+                        samples.tried.push(child);
+                        samples.observed.extend(Observation::new(m, v, q, 0));
+                    }
+                    let win = q.wins(side, v);
+                    if win && b.tier == CandidateOrder::Ordinary {
+                        if let Some(order) = &mut self.move_order {
+                            order.record(
+                                p,
+                                &samples.tried,
+                                self.board.grid.region,
+                                self.hints.get(p),
+                                *reply,
+                            );
+                        }
+                    }
+                    if win || frame.open.len() == 1 {
+                        if let Some(examples) = &mut self.board_examples {
+                            examples.record(
+                                BoardInput::new(&self.board.grid, p, self.board.grid.region),
+                                p,
+                                &samples.observed,
+                                None,
+                            );
+                        }
+                    }
+                }
                 if q.wins(side, v) {
                     *reply = Some(m);
                     self.hints.record(p, m);
@@ -618,12 +684,7 @@ impl Search<'_> {
                         }
                     }
                     if before != self.board.metrics.board_states {
-                        self.reply_history.record(
-                            side,
-                            Some(previous),
-                            std::slice::from_ref(&child),
-                            &[0],
-                        );
+                        self.reply_history.record(side, previous, m);
                     }
                     return Ok(Some(v));
                 }
@@ -663,6 +724,7 @@ mod tests {
             slot: 0,
             prior: 1,
             pending: Some(Box::new(Frame {
+                samples: None,
                 open: Vec::new(),
                 numbers: Numbers { proof, disproof },
                 best: None,
@@ -684,8 +746,7 @@ mod tests {
             ban: None,
             goals: 2,
         };
-        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true, true);
-        search.record_initial_values = true;
+        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true);
         let mut graph = BoardBuilder::new(&mut search.board, config, true).unwrap();
         let mut parent = Position {
             node: Some(0),
@@ -710,9 +771,11 @@ mod tests {
             large_atari: false,
         };
         let epoch = Epoch::default();
-        search
-            .entries
-            .record(parent.child(&child), Value::Dead, None, None);
+        search.entries.record(
+            parent.child(&child),
+            Value::Dead,
+            &Question::attain(Side::Attack, Value::Dead),
+        );
         let excluded = |parent, child: &Child| {
             let mut losses = [false; 129];
             assert_eq!(
@@ -731,6 +794,7 @@ mod tests {
     #[test]
     fn thresholds_switch_to_a_sibling_and_preserve_the_pending_branch() {
         let mut f = Frame {
+            samples: None,
             open: vec![branch(3, 1), branch(5, 4), branch(2, 7)],
             numbers: Numbers::LEAF,
             best: None,
@@ -812,6 +876,7 @@ mod tests {
     #[test]
     fn suggestion_does_not_displace_a_suspended_branch() {
         let mut f = Frame {
+            samples: None,
             open: (0..3)
                 .map(|i| Branch {
                     slot: i,
@@ -844,6 +909,7 @@ mod tests {
 
     fn delayed_frame() -> Frame {
         Frame {
+            samples: None,
             open: (0..4)
                 .map(|slot| Branch {
                     slot,
@@ -862,6 +928,19 @@ mod tests {
             sibling: None,
             unranked: 1..3,
         }
+    }
+
+    #[test]
+    fn preemption_keeps_pass_and_lower_priority_moves_in_place() {
+        let mut f = delayed_frame();
+        f.unranked = 0..0;
+        f.open[3].tier = CandidateOrder::LargeAtari;
+        let slots = |frame: &Frame| frame.open.iter().map(|b| b.slot).collect::<Vec<_>>();
+        f.preempt(Some(Move::Play(3)));
+        f.preempt(Some(Move::Pass));
+        assert_eq!(slots(&f), [0, 1, 2, 3]);
+        f.preempt(Some(Move::Play(2)));
+        assert_eq!(slots(&f), [2, 1, 0, 3]);
     }
 
     #[test]

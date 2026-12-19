@@ -39,7 +39,9 @@ X2 は `cargo test --release --locked -p tsumego_core --lib pocket_oracle -- --n
 
 ## 全初手の検証
 
-CLI の `--show-initial-values` とブラウザの全初手計算は、試し打ち後も [df-pn](SPEC_SEARCH.md#全初手の証明数探索) を使う。各合法手を固定して履歴を引き継いだ値のみの探索と、コウの四成分まで照合する。予算切れのときは通知済みの各手が完走時と一致し、重複しないことを確認する。
+値のみ・代表手順・全初手・ブラウザの分割計算で [df-pn](SPEC_SEARCH.md#証明数探索) を使う。各合法手を固定して履歴を引き継いだ値のみの探索と、コウの四成分まで照合する。予算切れのときは通知済みの各手が完走時と一致し、重複しないことを確認する。
+
+静的版のビルドでは本コウの初期局面とパス・取り返しを含む試し打ち後の局面でメモリ停止を模擬する。初手ごと、応手ごとの両方に分割し、各枝を Wasm で評価して共有探索と照合する。
 
 枝の再開だけでは評価回数が増えないため、時間・展開局面数・登録盤面数も併記する。Wasm は同じメモリ上限で、最初の通知までの時間、完了時間、線形メモリ量を分けて測る。
 
@@ -59,7 +61,7 @@ python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-three-modes.js
 
 | 指標 | 数えるもの |
 | --- | --- |
-| `rule_states` | α–β 探索と df-pn で履歴つきの状態を検査した回数。根の値の探索、手順の確定、初手の評価を含む。有限証明では、指定した手数以内での証明可否を、既知の証明や上下界から確定できず新たに検査した回数。 |
+| `rule_states` | df-pn で履歴つきの状態を検査した回数。根の値の探索、手順の確定、初手の評価を含む。有限証明では、指定した手数以内での証明可否を、既知の証明や上下界から確定できず新たに検査した回数。 |
 | `attack_states` | 盤面終端の判定で、攻めだけの仮想手順を検査した回数。 |
 | `board_states` | 共用グラフで展開した局面数。盤面・手番・コウ禁・残存対象の組を数える。 |
 | `evaluations` | 上記3項目の合計。 |
@@ -82,13 +84,13 @@ CI は公開セットを1回計時し、比較結果とコミット別の JSON �
 
 ### 現行仕様のCNN
 
-通常探索では、CLIとWasmの両方がGoTools学習済みの位置保持・ペア教師版を使う。通常の盤上候補が4手以上ある場合に着手順を付ける。`--no-cnn` で無効化し、`--model <重みファイル>` で差し替える。起動する候補手の数は `--cnn-min-candidates` で指定する。ベンチマークのスナップショットには重みの SHA-256 と起動条件を記録する。
+df-pn では、CLIとWasmの両方がGoTools学習済みの位置保持・ペア教師版を使う。通常の盤上候補が4手以上ある場合に着手順を付ける。`--no-cnn` で無効化し、`--model <重みファイル>` で差し替える。起動する候補手の数は `--cnn-min-candidates` で指定する。ベンチマークのスナップショットには重みの SHA-256 と起動条件を記録する。
 
-従来の通常探索用モデル `crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn` は、合成局面3,072件の訓練用と512件の検証用から、同じ探索窓での枝刈り成功手と失敗手を収集して NumPy で学習した。再学習するには `OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/release/tsumego_cli --output /tmp/golver-bundled-order.cnn` を実行する。
+従来の通常探索用モデル `crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn` は、合成局面3,072件の訓練用と512件の検証用から、同じ探索窓での枝刈り成功手と失敗手を収集して NumPy で学習した。現在の CLI で再学習すると、df-pn の同一比較で採否が決まった手から教師を作る。実行には `OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/release/tsumego_cli --output /tmp/golver-bundled-order.cnn` を使う。
 
 `solve --finite-proof` は、盤面終端への有限手数の勝ちを探す値のみの実験モードとなる。同梱の証明コスト用 CNN を展開中に使う。コウや、予算内に有限証明が見つからなかった局面は `Unknown` となる。計測スクリプトでは `run --finite-proof --mode value` を指定する。このモードで CLI の `--collect-cnn` を指定すると、盤上の候補手ごとに空のキャッシュから基準探索を行い、確定した証明の評価数で比較ペアを出力する。予算切れの候補は比較から省く。
 
-`solve --shared-proof` は有限証明と幅優先の展開を交互に行い、同じグラフでコウや再訪も評価する値のみの実験モード。計測では `run --shared-proof --mode value` と指定する。`--model` は有限証明の着手順の重みを差し替える。履歴つきの比較探索には通常探索の同梱モデルを使う。
+`solve --shared-proof` は有限証明と幅優先の展開を交互に行い、同じグラフでコウや再訪も評価する値のみの実験モード。計測では `run --shared-proof --mode value` と指定する。`--model` は有限証明の着手順の重みを差し替える。履歴つきの比較探索には df-pn の同梱モデルを使う。
 
 ```sh
 OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/release/tsumego_cli --proof-cost --budget 4096 --output /tmp/golver-bundled-proof-cost.cnn
@@ -104,7 +106,7 @@ python3 scripts/collect-spec-cnn.py "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR"
 OPENBLAS_NUM_THREADS=1 python3 scripts/train-spec-cnn.py "$CNN_DATA_DIR"
 ```
 
-盤面全体を使うモデルの実験では、次の手順で学習用と検証用の比較を収集する。分割は両手番と回転・反転で一致する問題をまとめて先に固定する。収集では、探索中に値の差が証明できた比較と、同じ探索窓・履歴から候補を独立に読んだ比較を使う。`--split test` は設定を選んだ後の比較用とする。
+盤面全体を使うモデルの実験では、次の手順で学習用と検証用の比較を収集する。分割は両手番と回転・反転で一致する問題をまとめて先に固定する。収集では、探索中に値の差が証明できた比較と、同じ比較条件・履歴から候補を独立に読んだ比較を使う。`--split test` は設定を選んだ後の比較用とする。
 
 ```sh
 python3 scripts/collect-board-order.py "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" plan

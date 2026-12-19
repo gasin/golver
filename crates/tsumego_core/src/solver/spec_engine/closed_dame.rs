@@ -474,7 +474,7 @@ impl Grid {
 mod tests {
     use super::*;
     use crate::solver::spec_engine::{
-        BoardBuilder, BoardContext, Ending, Epoch, Inspection, OutputMode, Position, ReplyOrder, Search, Value,
+        BoardBuilder, BoardContext, Ending, Epoch, Inspection, OutputMode, Position, Search, Value,
     };
     use std::collections::HashSet;
 
@@ -942,7 +942,7 @@ mod tests {
             ban: None,
             goals,
         };
-        let mut search = Search::new(grid, 10_000, true, true);
+        let mut search = Search::new(grid, 10_000, true);
         assert_eq!(search.solve(config, OutputMode::Value).unwrap().value, Value::Alive);
     }
 
@@ -1122,7 +1122,7 @@ mod tests {
                 grid.anchor_walls(board, goal);
                 assert_eq!(grid.enclosed_target_is_dead(board, goal), corner_stone == 0);
                 if corner_stone != 0 {
-                    let mut search = Search::new(grid, 10_000, true, true);
+                    let mut search = Search::new(grid, 10_000, true);
                     let config = Config { board, turn: Side::Defense, ban: None, goals: goal };
                     assert_eq!(search.solve(config, OutputMode::Value).unwrap().value, Value::Alive);
                 }
@@ -1220,7 +1220,7 @@ mod tests {
         grid.anchor_walls(board, goals);
         assert!(!grid.enclosed_target_is_dead(board, goals));
         let config = Config { board, goals, turn: Side::Defense, ban: None };
-        let mut search = Search::new(grid, 10_000, true, true);
+        let mut search = Search::new(grid, 10_000, true);
         assert!(matches!(search.solve(config, OutputMode::Value).unwrap().value, Value::Ko(_)));
     }
 
@@ -1414,7 +1414,7 @@ mod tests {
             ban: None,
             goals,
         };
-        let mut search = Search::new(grid, 10_000, true, true);
+        let mut search = Search::new(grid, 10_000, true);
         assert_eq!(search.solve(config, OutputMode::Value).unwrap().value, Value::Alive);
     }
 
@@ -1430,7 +1430,7 @@ mod tests {
                     ban,
                     ..config
                 };
-                let mut search = Search::new(grid.clone(), 100_000, true, true);
+                let mut search = Search::new(grid.clone(), 100_000, true);
                 assert_eq!(search.board.terminal(config, true), Ok(Some(Side::Attack)));
                 let position = Position::root(config);
                 let mut epoch = Epoch::default();
@@ -1586,14 +1586,8 @@ mod tests {
         };
         grid.anchor_walls(config.board, config.goals);
         assert!(!grid.enclosed_target_is_dead(config.board, config.goals));
-        let mut search = Search::new(grid, 100_000, true, true);
-        let value = search.value(
-            Position::root(config),
-            &mut Epoch::default(),
-            &mut ReplyOrder::default(),
-            None,
-            None,
-        );
+        let mut search = Search::new(grid, 100_000, true);
+        let value = search.dfpn_value(Position::root(config), &mut Epoch::default());
         assert_eq!(value, Ok(Value::Alive));
     }
 }

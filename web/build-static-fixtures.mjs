@@ -4,7 +4,7 @@ import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { editorSetup } from './static-preview/setup.js';
-import { initialValueText } from './static-preview/initial-values.js';
+import { calculateInitialValues, initialValueText } from './static-preview/initial-values.js';
 
 const [output, native] = process.argv.slice(2);
 const wasm = await import(pathToFileURL(resolve(output, 'wasm/tsumego_wasm.js')));
@@ -38,6 +38,32 @@ function verifyTrace(canonical, trace, label) {
   }
 }
 
+// Force both memory fallbacks without depending on the allocator or device.
+// Only the interruption is simulated. Every fixed move is evaluated by Wasm.
+async function verifySplit(setup, moves, expected) {
+  const read = (prefix, mode) =>
+    JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), mode));
+  const limited = { search_work: { memory_limited: true } };
+  for (const depth of [1, 2]) {
+    const progress = [];
+    let reads = 0;
+    const result = await calculateInitialValues({ setup, moves }, async request => {
+      if (!request.solveMode) return limited;
+      if (!request.calculate) return read(request.moves);
+      assert.equal(request.solveMode, 'value');
+      if (request.moves.length < moves.length + depth && read(request.moves).legal_moves.length) {
+        return limited;
+      }
+      reads++;
+      return read(request.moves, 'value');
+    }, Infinity, ([point, value]) => progress.push([point, initialValueText(value)]));
+    assert.ok(reads > 0);
+    assert.equal(initialValueText(result), initialValueText(expected));
+    assert.deepEqual(result.initial, expected.initial);
+    assert.deepEqual(progress.sort(), [...expected.initial].sort());
+  }
+}
+
 for (const fixture of fixtures) {
   const { id, title, value, initial } = fixture;
   const sgf = fixture.sgf ?? await readFile(fixture.source, 'utf8');
@@ -53,6 +79,12 @@ for (const fixture of fixtures) {
   const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
   assert.equal(notifiedMoves.length, Object.keys(expectedMoves).length, `${id} initial value notifications`);
   assert.deepEqual(Object.fromEntries(notifiedMoves), expectedMoves, `${id} initial value notifications`);
+  if (id === 'ko-001') {
+    await verifySplit(setup, [], initialValues);
+    const prefix = [null, null, 'ba', 'ca'];
+    const replayed = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), 'initial-values'));
+    await verifySplit(setup, prefix, replayed);
+  }
   const url = `./examples/${id}.sgf`;
   const path = resolve(output, url);
   await writeFile(path, initialValues.sgf + '\n');
