@@ -686,7 +686,7 @@ toggleMode.addEventListener('click', () => {
   setMode(mode === 'edit' ? 'view' : 'edit');
 });
 newProblem.addEventListener('click', () => run(() => {
-  const size = 5;
+  const size = 9;
   savedId = null;
   problemTitle.value = '';
   selectedProblem = 'draft';
