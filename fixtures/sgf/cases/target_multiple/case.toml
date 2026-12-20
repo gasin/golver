@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "Multiple targets require an explicit area for analysis."
 
 [expect]
-load = "TargetMultiple"
-validate = "-"
+load = "ok"
+validate = "Missing XQ: specify the playing area"
 life = "-"
-
-note = "multiple TR"

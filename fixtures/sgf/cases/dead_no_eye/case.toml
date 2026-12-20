@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "The target starts with no liberties."
 
 [expect]
 load = "ok"
-validate = "ok"
-life = "Dead"
-
-note = "no eye fixture（死に見えるが静的読みでは未決）"
+validate = "initial block has no liberties"
+life = "-"

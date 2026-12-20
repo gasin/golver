@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "TR points to empty"
 
 [expect]
 load = "TargetOnEmpty"
 validate = "-"
 life = "-"
-
-note = "TR points to empty"

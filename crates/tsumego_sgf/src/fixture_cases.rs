@@ -12,10 +12,9 @@ pub struct SgfFixtureCase {
     pub slug: String,
     /// Path to `.sgf` relative to `fixtures/sgf/` (for `load_problem`).
     pub file: String,
-    pub max_region_points: usize,
     pub expected_load: String,
     pub expected_validate: String,
-    /// 死活の期待（`Alive` / `Dead` / `Unsettled` / `Ko` / `-`）。
+    /// 死活の期待（`Alive` / `Dead` / `Unknown` / `Ko` / `-`）。
     pub expected_life: String,
     pub note: String,
 }
@@ -24,7 +23,6 @@ pub struct SgfFixtureCase {
 struct CaseToml {
     /// Path relative to `fixtures/sgf/`. Omit if `problem.sgf` exists next to this file.
     sgf: Option<String>,
-    max_region_points: usize,
     expect: ExpectToml,
     #[serde(default)]
     note: String,
@@ -84,7 +82,6 @@ pub fn load_sgf_fixture_cases(fixtures_sgf_root: &Path) -> Result<Vec<SgfFixture
         out.push(SgfFixtureCase {
             slug,
             file,
-            max_region_points: parsed.max_region_points,
             expected_load: parsed.expect.load,
             expected_validate: parsed.expect.validate,
             expected_life: parsed.expect.life,

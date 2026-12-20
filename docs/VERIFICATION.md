@@ -9,9 +9,9 @@ cargo build --release --locked -p tsumego_cli
 bash web/build-static-preview.sh target/release/tsumego_cli
 ```
 
-静的版のビルドで、公開17例の3モードを既知の値と照合する。ネイティブ CLI を渡すと、初手別の値と手順も Wasm と比較する。ビルド後の `node web/bench-static-fixtures.mjs 5` は、Wasm の全初手計算を計時する。 [Webのビルド要件](../web/README.md)
+静的版のビルドで、公開22例の3モードを既知の値と照合する。ネイティブ CLI を渡すと、初手別の値と手順も Wasm と比較する。ビルド後の `node web/bench-static-fixtures.mjs 5` は、Wasm の全初手計算を計時する。 [Webのビルド要件](../web/README.md)
 
-現行仕様の形式化と証明の範囲は [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html) を参照。golver 内の Lean と抽象遷移図は互換規則の回帰テストとして `bash scripts/check-lean.sh` で確認できる。`--slow` を付けると全件を照合する。 [互換規則のフィクスチャ](../fixtures/game_model/README.md)
+現行仕様の形式化と証明の範囲は [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html) を参照。
 
 ## 候補制限・早期終端の変更時
 

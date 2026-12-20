@@ -21,6 +21,5 @@ python3 scripts/gotools_private.py --check-index
 
 - For browser changes, [build the static site](web/README.md) and check both English and Japanese. The build compares native and Wasm results when given the CLI path.
 - For search changes, add a [regression case](fixtures/README.md) and compare the value, an optimal line and all initial values, including pass. Keep the same history and budget. Document assumptions behind new restrictions in [the rule inventory](docs/SEARCH_RULES.md).
-- For compatibility model changes, install [Elan](https://github.com/leanprover/elan), run `elan toolchain install "$(cat lean-toolchain)"`, then `bash scripts/check-lean.sh`.
 
 In a pull request, describe the behavior that changed and the checks you ran. Keep new documentation in English and preserve both languages in the public UI.

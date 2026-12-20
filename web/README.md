@@ -28,7 +28,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 
 ## Local fixture editor
 
-The Axum server uses the [current specification](https://github.com/gasin/tsumego-spec) for problems with `XQ`, with a limit of ten million evaluations. Without `XQ` it uses compatibility analysis.
+The Axum server uses the [current specification](https://github.com/gasin/tsumego-spec) for problems with `XQ`, with a limit of ten million evaluations. You can import a draft without `XQ`. Mark the playing area before requesting analysis or saving a fixture.
 
 1. From the repository root, run `cargo run -p tsumego_web`. The API listens on port 3000 and scans `fixtures/sgf/cases/*/case.toml`.
 2. In a second terminal, run `cd web`, `npm install` and `npm run dev`. Vite proxies `/api` to port 3000.

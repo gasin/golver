@@ -1,0 +1,4 @@
+[expect]
+load = "ok"
+validate = "Missing XQ: specify the playing area"
+life = "-"

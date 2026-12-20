@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "Black to play in the corner."
 
 [expect]
 load = "ok"
 validate = "ok"
 life = "Alive"
-
-note = "ゴールデンは生き。盤外を壁とする Benson で無条件活と判定。"

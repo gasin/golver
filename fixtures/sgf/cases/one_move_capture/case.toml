@@ -1,4 +1,3 @@
-max_region_points = 400
 note = "黒 ab が白の対象石を取る。"
 
 [expect]

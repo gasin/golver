@@ -1,9 +1,6 @@
-# Benson alive（二眼）— `problem.sgf` 同居
-max_region_points = 400
+note = "Two eyes."
 
 [expect]
 load = "ok"
 validate = "ok"
 life = "Alive"
-
-note = "benson alive fixture"

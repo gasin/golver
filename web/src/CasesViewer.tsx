@@ -114,7 +114,6 @@ export function CasesViewer() {
               </span>{" "}
               <span className="muted">（期待との一致）</span>
             </div>
-            <div className="row">max_region_points: {detail.max_region_points}</div>
             <h4>Board</h4>
             <div className="mono">{detail.board_text ?? "(board unavailable)"}</div>
           </>

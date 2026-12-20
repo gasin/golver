@@ -1,8 +1,4 @@
-max_region_points = 400
-
 [expect]
 load = "ok"
 validate = "ok"
 life = "Ko"
-
-note = ""

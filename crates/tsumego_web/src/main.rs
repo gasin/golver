@@ -12,27 +12,19 @@ use draft::{draft_to_problem, format_case_toml, load_case_folder, ProblemDraft};
 use serde::Deserialize;
 use serde::Serialize;
 use tower_http::services::{ServeDir, ServeFile};
+use tsumego_core::format_problem;
 use tsumego_core::solver::tsumego_spec;
-use tsumego_core::{
-    analyze_target_life_with_config, format_problem, validate_v1, LifeSearchConfig, LifeStatus,
-    Point, Problem,
-};
-use tsumego_sgf::{
-    load_setup, load_sgf_fixture_cases, parse_setup, Setup,
-    problem_with_move_points_to_sgf,
-};
+use tsumego_sgf::{load_setup, load_sgf_fixture_cases, parse_setup, problem_with_move_points_to_sgf, Setup};
 
 #[derive(Clone)]
 struct AppState {
     fixture_sgf_root: PathBuf,
-    life_search: LifeSearchConfig,
 }
 
 #[derive(Debug, Clone)]
 struct FixtureCase {
     slug: String,
     file: String,
-    max_region_points: usize,
     expected_load: String,
     expected_validate: String,
     expected_life: String,
@@ -44,7 +36,6 @@ struct CaseSummary {
     id: usize,
     slug: String,
     file: String,
-    max_region_points: usize,
     expected_load: String,
     expected_validate: String,
     expected_life: String,
@@ -56,7 +47,6 @@ struct CaseDetail {
     id: usize,
     slug: String,
     file: String,
-    max_region_points: usize,
     expected_load: String,
     expected_validate: String,
     expected_life: String,
@@ -81,7 +71,6 @@ struct PreviewResponse {
 #[derive(Deserialize)]
 struct PreviewSgfBody {
     sgf: String,
-    max_region_points: usize,
 }
 
 #[derive(Serialize)]
@@ -116,32 +105,15 @@ fn fixture_write_allowed() -> bool {
     std::env::var("TSUMEGO_ALLOW_FIXTURE_WRITE").ok().as_deref() == Some("1")
 }
 
-fn life_search_config_from_env() -> LifeSearchConfig {
-    let mut cfg = LifeSearchConfig::default();
-    if std::env::var("TSUMEGO_LIFE_FULL_BOARD_MOVES")
-        .ok()
-        .as_deref()
-        == Some("1")
-    {
-        cfg.restrict_moves_to_derived_region = false;
-    }
-    cfg
-}
-
-fn preview_from_sgf_str(
-    sgf: &str,
-    max_region_points: usize,
-    life_cfg: LifeSearchConfig,
-) -> PreviewResponse {
-    match parse_setup(sgf, max_region_points) {
-        Ok(Setup { problem, move_points, targets }) => {
-            let (actual_validate, actual_life) =
-                evaluate_problem(&problem, &targets, move_points.as_deref(), life_cfg);
+fn preview_from_sgf_str(sgf: &str) -> PreviewResponse {
+    match parse_setup(sgf) {
+        Ok(setup) => {
+            let (actual_validate, actual_life) = evaluate_problem(&setup);
             PreviewResponse {
                 actual_load: "ok".into(),
                 actual_validate,
                 actual_life,
-                board_text: Some(format_problem(&problem)),
+                board_text: Some(format_problem(&setup.problem)),
                 generated_sgf: None,
             }
         }
@@ -155,41 +127,40 @@ fn preview_from_sgf_str(
     }
 }
 
-fn evaluate_problem(
-    problem: &Problem,
-    targets: &[tsumego_core::Point],
-    move_points: Option<&[Point]>,
-    life_cfg: LifeSearchConfig,
-) -> (String, String) {
-    if let Some(points) = move_points {
-        let game = match tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points) {
-            Ok(game) => game,
-            Err(error) => return (error.into(), "-".into()),
-        };
-        let status = match game.solve(10_000_000, tsumego_spec::OutputMode::Value) {
-            Ok(report) => report.solution.map_or("Unknown", |s| s.value.status_name()).into(),
-            Err(error) => error.into(),
-        };
-        return ("ok".into(), status);
-    }
+fn evaluate_problem(setup: &Setup) -> (String, String) {
+    let game = match setup.game() {
+        Ok(game) => game,
+        Err(error) => return (error.into(), "-".into()),
+    };
+    let status = match game.solve(10_000_000, tsumego_spec::OutputMode::Value) {
+        Ok(report) => report
+            .solution
+            .map_or("Unknown", |s| s.value.status_name())
+            .into(),
+        Err(error) => error.into(),
+    };
+    ("ok".into(), status)
+}
 
-    let validation = match validate_v1(problem.clone()) {
-        Ok(_) => "ok",
-        Err(e) => e.stable_tag(),
+fn checked_sgf(draft: &ProblemDraft) -> Result<String, String> {
+    let problem = draft_to_problem(draft)?;
+    let targets = vec![problem.target];
+    let setup = Setup {
+        problem,
+        targets,
+        move_points: draft.move_points(),
     };
-    let status = match analyze_target_life_with_config(problem, life_cfg) {
-        Ok(a) => life_status_name(a.status),
-        Err(e) => e.stable_tag(),
-    };
-    (validation.into(), status.into())
+    setup.game()?;
+    Ok(problem_with_move_points_to_sgf(
+        &setup.problem,
+        setup.move_points.as_deref(),
+    ))
 }
 
 #[tokio::main]
 async fn main() {
-    let life_search = life_search_config_from_env();
     let state = AppState {
         fixture_sgf_root: fixture_sgf_root(),
-        life_search,
     };
 
     let api = Router::new()
@@ -226,7 +197,6 @@ async fn main() {
     if !fixture_write_allowed() {
         println!("hint: TSUMEGO_ALLOW_FIXTURE_WRITE=1 to enable PUT /api/fixtures/cases/{{slug}}");
     }
-    println!("hint: TSUMEGO_LIFE_FULL_BOARD_MOVES=1 → enumerate whole board");
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
 }
@@ -241,7 +211,6 @@ async fn cases(State(state): State<AppState>) -> impl IntoResponse {
                     id,
                     slug: c.slug,
                     file: c.file,
-                    max_region_points: c.max_region_points,
                     expected_load: c.expected_load,
                     expected_validate: c.expected_validate,
                     expected_life: c.expected_life,
@@ -254,10 +223,7 @@ async fn cases(State(state): State<AppState>) -> impl IntoResponse {
     }
 }
 
-async fn case_detail(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<usize>,
-) -> impl IntoResponse {
+async fn case_detail(State(state): State<AppState>, AxumPath(id): AxumPath<usize>) -> impl IntoResponse {
     let list = match read_cases(&state.fixture_sgf_root) {
         Ok(v) => v,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
@@ -268,31 +234,23 @@ async fn case_detail(
 
     let sgf_path = state.fixture_sgf_root.join(&c.file);
 
-    let (actual_load, actual_validate, actual_life, board_text) =
-        match load_setup(&sgf_path, c.max_region_points) {
-            Ok(Setup { problem, move_points, targets }) => {
-                let (validate, actual_life) =
-                    evaluate_problem(&problem, &targets, move_points.as_deref(), state.life_search);
-                (
-                    "ok".to_string(),
-                    validate,
-                    actual_life,
-                    Some(format_problem(&problem)),
-                )
-            }
-            Err(e) => (
-                e.stable_tag().to_string(),
-                "-".to_string(),
-                "-".to_string(),
-                None,
-            ),
-        };
+    let (actual_load, actual_validate, actual_life, board_text) = match load_setup(&sgf_path) {
+        Ok(setup) => {
+            let (validate, actual_life) = evaluate_problem(&setup);
+            (
+                "ok".to_string(),
+                validate,
+                actual_life,
+                Some(format_problem(&setup.problem)),
+            )
+        }
+        Err(e) => (e.stable_tag().to_string(), "-".to_string(), "-".to_string(), None),
+    };
 
     Json(CaseDetail {
         id,
         slug: c.slug,
         file: c.file,
-        max_region_points: c.max_region_points,
         expected_load: c.expected_load,
         expected_validate: c.expected_validate,
         expected_life: c.expected_life,
@@ -319,32 +277,14 @@ async fn case_draft_by_slug(
     }
 }
 
-async fn preview_sgf(
-    State(state): State<AppState>,
-    Json(body): Json<PreviewSgfBody>,
-) -> impl IntoResponse {
-    Json(preview_from_sgf_str(
-        &body.sgf,
-        body.max_region_points,
-        state.life_search,
-    ))
-    .into_response()
+async fn preview_sgf(Json(body): Json<PreviewSgfBody>) -> impl IntoResponse {
+    Json(preview_from_sgf_str(&body.sgf)).into_response()
 }
 
-async fn preview_draft(
-    State(state): State<AppState>,
-    Json(draft): Json<ProblemDraft>,
-) -> impl IntoResponse {
-    match draft_to_problem(&draft) {
-        Ok(problem) => {
-            let points = draft.move_points();
-            if let Some(points) = &points {
-                if let Err(error) = tsumego_spec::Game::new(&problem.board, problem.to_play, &[problem.target], points) {
-                    return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
-                }
-            }
-            let sgf = problem_with_move_points_to_sgf(&problem, points.as_deref());
-            let mut r = preview_from_sgf_str(&sgf, draft.max_region_points, state.life_search);
+async fn preview_draft(Json(draft): Json<ProblemDraft>) -> impl IntoResponse {
+    match checked_sgf(&draft) {
+        Ok(sgf) => {
+            let mut r = preview_from_sgf_str(&sgf);
             r.generated_sgf = Some(sgf);
             Json(r).into_response()
         }
@@ -353,7 +293,7 @@ async fn preview_draft(
 }
 
 async fn import_sgf(Json(body): Json<PreviewSgfBody>) -> impl IntoResponse {
-    match draft::import_sgf(&body.sgf, body.max_region_points) {
+    match draft::import_sgf(&body.sgf) {
         Ok(draft) => Json(draft).into_response(),
         Err(error) => (StatusCode::BAD_REQUEST, error).into_response(),
     }
@@ -374,17 +314,10 @@ async fn expect_options() -> impl IntoResponse {
         ],
         validate_tags: &[
             "ok",
-            "TargetMissing",
-            "TargetOnEmpty",
-            "RegionTooLarge",
-            "FixedMarkWithoutStone",
-            "PlayerMissing",
-            "TargetMultiple",
-            "InvalidCoordinate",
-            "DuplicateMovePoint",
-            "InitialChainWithoutLiberties",
+            "initial block has no liberties",
+            "Missing XQ: specify the playing area",
         ],
-        life_tags: &["-", "Alive", "Ko", "Dead", "Unsettled"],
+        life_tags: &["-", "Alive", "Ko", "Dead", "Unknown"],
     })
     .into_response()
 }
@@ -404,17 +337,10 @@ async fn save_fixture_case(
     if !valid_slug(&slug) {
         return (StatusCode::BAD_REQUEST, "invalid slug").into_response();
     }
-    let problem = match draft_to_problem(&draft) {
-        Ok(p) => p,
+    let sgf = match checked_sgf(&draft) {
+        Ok(sgf) => sgf,
         Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
     };
-    let points = draft.move_points();
-    if let Some(points) = &points {
-        if let Err(error) = tsumego_spec::Game::new(&problem.board, problem.to_play, &[problem.target], points) {
-            return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
-        }
-    }
-    let sgf = problem_with_move_points_to_sgf(&problem, points.as_deref());
     let case_dir = state.fixture_sgf_root.join("cases").join(&slug);
     if let Err(e) = std::fs::create_dir_all(&case_dir) {
         return (
@@ -448,7 +374,6 @@ fn read_cases(fixture_sgf_root: &Path) -> Result<Vec<FixtureCase>, String> {
         .map(|c| FixtureCase {
             slug: c.slug,
             file: c.file,
-            max_region_points: c.max_region_points,
             expected_load: c.expected_load,
             expected_validate: c.expected_validate,
             expected_life: c.expected_life,
@@ -457,11 +382,23 @@ fn read_cases(fixture_sgf_root: &Path) -> Result<Vec<FixtureCase>, String> {
         .collect())
 }
 
-fn life_status_name(s: LifeStatus) -> &'static str {
-    match s {
-        LifeStatus::Alive => "Alive",
-        LifeStatus::Ko => "Ko",
-        LifeStatus::Dead => "Dead",
-        LifeStatus::Unsettled => "Unsettled",
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imported_board_needs_an_area_before_analysis_or_save() {
+        let sgf = include_str!("../../../fixtures/sgf/cases/missing_xq/problem.sgf");
+        let preview = preview_from_sgf_str(sgf);
+        assert_eq!(preview.actual_load, "ok");
+        assert!(preview.actual_validate.contains("Missing XQ"));
+        assert_eq!(preview.actual_life, "-");
+
+        let mut draft = draft::import_sgf(sgf).unwrap();
+        assert!(checked_sgf(&draft).unwrap_err().contains("Missing XQ"));
+        draft.move_points = Some(vec![(0, 1)]);
+        let preview = preview_from_sgf_str(&checked_sgf(&draft).unwrap());
+        assert_eq!(preview.actual_validate, "ok");
+        assert_eq!(preview.actual_life, "Dead");
     }
 }

@@ -17,7 +17,6 @@ pub struct ProblemDraft {
     pub target: (u8, u8),
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_points: Option<Vec<(u8, u8)>>,
-    pub max_region_points: usize,
     pub expect_load: String,
     pub expect_validate: String,
     pub expect_life: String,
@@ -104,13 +103,11 @@ pub fn draft_to_problem(d: &ProblemDraft) -> Result<Problem, String> {
         board,
         to_play,
         target,
-        max_region_points: d.max_region_points,
     })
 }
 
 #[derive(Debug, Deserialize)]
 struct CaseFileToml {
-    max_region_points: usize,
     expect: CaseExpectToml,
     #[serde(default)]
     note: String,
@@ -131,16 +128,15 @@ pub fn load_case_folder(case_dir: &std::path::Path) -> Result<ProblemDraft, Stri
         toml::from_str(&toml_str).map_err(|e| format!("parse case.toml: {}", e))?;
     let sgf_str = std::fs::read_to_string(case_dir.join("problem.sgf"))
         .map_err(|e| format!("read problem.sgf: {}", e))?;
-    let (problem, move_points) = parse_sgf_with_move_points(&sgf_str, tom.max_region_points)
+    let (problem, move_points) = parse_sgf_with_move_points(&sgf_str)
         .map_err(|e| format!("parse SGF: {}", e.stable_tag()))?;
     Ok(problem_to_draft(&problem, move_points, &tom))
 }
 
-pub fn import_sgf(sgf: &str, max_region_points: usize) -> Result<ProblemDraft, String> {
+pub fn import_sgf(sgf: &str) -> Result<ProblemDraft, String> {
     let (problem, move_points) =
-        parse_sgf_with_move_points(sgf, max_region_points).map_err(|e| e.to_string())?;
+        parse_sgf_with_move_points(sgf).map_err(|e| e.to_string())?;
     let tom = CaseFileToml {
-        max_region_points,
         expect: CaseExpectToml {
             load: "ok".into(),
             validate: "ok".into(),
@@ -182,7 +178,6 @@ fn problem_to_draft(
         to_play: problem.to_play.as_str().to_string(),
         target: (problem.target.x, problem.target.y),
         move_points: move_points.map(|points| points.into_iter().map(|p| (p.x, p.y)).collect()),
-        max_region_points: tom.max_region_points,
         expect_load: tom.expect.load.clone(),
         expect_validate: tom.expect.validate.clone(),
         expect_life: tom.expect.life.clone(),
@@ -199,14 +194,13 @@ pub fn format_case_toml(d: &ProblemDraft) -> String {
         .collect();
     let note_esc = note_one_line.replace('\\', "\\\\").replace('"', "\\\"");
     format!(
-        r#"max_region_points = {}
-note = "{}"
+        r#"note = "{}"
 
 [expect]
 load = "{}"
 validate = "{}"
 life = "{}"
 "#,
-        d.max_region_points, note_esc, d.expect_load, d.expect_validate, d.expect_life
+        note_esc, d.expect_load, d.expect_validate, d.expect_life
     )
 }

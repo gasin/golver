@@ -10,7 +10,7 @@ Start with [a one-move capture](../README.md#solve-an-sgf-from-the-command-line)
 | Build the public Wasm site or local fixture editor | [Web development](../web/README.md) |
 | Choose test data | [Fixtures](../fixtures/README.md) |
 | Replace the move-ordering model | [Model and training data](../models/README.md) |
-| Set up Rust and Lean in the cloud | [Cloud development](CLOUD_DEVELOPMENT.md) |
+| Set up Rust in the cloud | [Cloud development](CLOUD_DEVELOPMENT.md) |
 
 ## Technical references in Japanese
 
@@ -22,5 +22,3 @@ The [formal specification](https://gasin.github.io/tsumego-spec/introduction.htm
 | Which moves can be skipped and when can search stop? | [Rules, assumptions and proof status](SEARCH_RULES.md) |
 | How are values checked and performance measured? | [Verification](VERIFICATION.md), [baseline](benchmarks/README.md), [stage profile](benchmarks/stage-profile.md) and [history](benchmarks/history.md) |
 | How are example problems generated? | [Generation and selection](GENERATION.md) |
-
-The [game model](GAME_MODEL.md), [search design](SEARCH_DESIGN.md) and [search procedure](SEARCH.md) describe the compatibility engine. Use these for older fixtures and inputs without `XQ`.

@@ -1,7 +1,6 @@
-max_region_points = 361
 note = "日本棋院の死活例10。一手ヨセコウ。外側の白を固定。"
 
 [expect]
 load = "ok"
 validate = "ok"
-life = "-"
+life = "Ko"

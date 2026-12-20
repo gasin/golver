@@ -21,7 +21,6 @@ function defaultDraft(): ProblemDraft {
     to_play: "B",
     target: [0, 0],
     move_points: [[0, 1]],
-    max_region_points: 400,
     expect_load: "ok",
     expect_validate: "ok",
     expect_life: "Dead",
@@ -169,7 +168,7 @@ export function FixtureEditor() {
   const loadSgf = async () => {
     setSgfError(null);
     try {
-      const imported = await importSgf(sgfInput, draft.max_region_points);
+      const imported = await importSgf(sgfInput);
       setDraft(imported);
       setSlug("");
       setPreview(null);
@@ -251,7 +250,7 @@ export function FixtureEditor() {
                 ["white", "白"],
                 ["erase", "消す"],
                 ["target", "TR"],
-                ["toggle_fixed", "MA固定"],
+                ["toggle_fixed", "マーク (MA・表示用)"],
                 ["move_point", "着手点 (XQ)"],
               ] as const
             ).map(([t, label]) => (
@@ -291,7 +290,7 @@ export function FixtureEditor() {
             </select>
           </label>
           <p className="muted small">
-            {draft.move_points ? `着手点 ${draft.move_points.length} 箇所` : "着手点未指定（旧ソルバ）"}
+            {draft.move_points ? `着手点 ${draft.move_points.length} 箇所` : "解析するには着手点 (XQ) を指定してください"}
           </p>
           <div className="go-board-scroll" role="region" aria-label="碁盤" tabIndex={0}>
             <div
@@ -397,20 +396,6 @@ export function FixtureEditor() {
 
         <div className="editor-panel">
           <h4>case.toml / 保存</h4>
-          <label className="row block">
-            max_region_points{" "}
-            <input
-              type="number"
-              min={1}
-              value={draft.max_region_points}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  max_region_points: Number(e.target.value) || 1,
-                }))
-              }
-            />
-          </label>
           <label className="row block">
             expect.load{" "}
             <select

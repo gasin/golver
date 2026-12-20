@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "1x1_dead と同型。"
 
 [expect]
 load = "ok"
 validate = "ok"
 life = "Dead"
-
-note = "1x1_dead と同型。"

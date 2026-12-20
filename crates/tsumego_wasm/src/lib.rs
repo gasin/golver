@@ -192,7 +192,6 @@ fn read_setup(input: &str) -> Result<(Problem, Vec<Point>, Option<Vec<Point>>), 
         board,
         to_play: setup.turn.into(),
         target,
-        max_region_points: 361,
     };
     Ok((problem, targets, points))
 }
@@ -383,7 +382,7 @@ fn compute_preview(
         problem,
         targets,
         move_points: mut points,
-    } = parse_setup(sgf, 361).map_err(|e| e.to_string())?;
+    } = parse_setup(sgf).map_err(|e| e.to_string())?;
     if let Some(overrides) = move_points {
         let supplied: Vec<[u8; 2]> = serde_json::from_str(overrides).map_err(|e| e.to_string())?;
         points = Some(
@@ -486,5 +485,19 @@ impl Preview {
         }
         self.initial_progress = report.initial_progress.into_iter()
             .map(|(point, value)| summarize_initial_value(point, value)).collect();
+    }
+}
+
+#[cfg(test)]
+mod area_tests {
+    use super::*;
+
+    #[test]
+    fn preview_can_display_a_draft_but_analysis_needs_an_explicit_area() {
+        let sgf = include_str!("../../../fixtures/sgf/cases/missing_xq/problem.sgf");
+        assert!(compute_preview(sgf, None, None, 1000, None).is_ok());
+        let value = Some(OutputMode::Value);
+        assert_eq!(compute_preview(sgf, None, value, 1000, None).unwrap_err(), "着手範囲を指定してください");
+        assert!(compute_preview(sgf, Some("[[0,1]]"), value, 1000, None).unwrap().contains("Dead"));
     }
 }

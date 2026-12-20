@@ -38,7 +38,7 @@ The [input](fixtures/sgf/cases/one_move_capture/problem.sgf) is a 3×3 board. Bl
 | `TR[aa]` | The white stone at aa identifies the defending group |
 | `XQ[ab]` | Only ab is in the playing area. List multiple points as `XQ[ab][bb]` |
 
-**Include `XQ` for the current solver.** This is a golver extension. Without it, the CLI and local server use a compatibility engine that derives its own area. The SGF reader uses the root position.
+**Every problem needs an explicit playing area.** `XQ` is a golver extension. When converting an existing SGF, add it to the root node and include points that may become playable after captures. The solver never infers the area from stones or `MA` marks. Only the root position is read.
 
 Omit `--show-value-line` for the value alone, or replace it with `--show-initial-values` to evaluate every legal first move. Use `--no-cnn` to disable neural move ordering or `--model PATH` to supply weights.
 

@@ -14,7 +14,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from gotools_bench import read_cases
+from gotools_cases import read_cases
 from gotools_private import private_path, private_root
 
 

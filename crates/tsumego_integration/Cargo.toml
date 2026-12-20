@@ -3,7 +3,7 @@ name = "tsumego_integration"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "SGF fixture integration tests and search benchmarks"
+description = "SGF fixture integration tests"
 
 [lib]
 path = "src/lib.rs"
@@ -11,12 +11,3 @@ path = "src/lib.rs"
 [dependencies]
 tsumego_core = { path = "../tsumego_core" }
 tsumego_sgf = { path = "../tsumego_sgf" }
-serde = { version = "1", features = ["derive"] }
-toml = "0.8"
-
-[dev-dependencies]
-clap = { version = "4", features = ["derive"] }
-
-[[bench]]
-name = "sgf_search"
-harness = false

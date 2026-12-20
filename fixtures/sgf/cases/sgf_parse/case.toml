@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "invalid SGF syntax"
 
 [expect]
 load = "SgfParse"
 validate = "-"
 life = "-"
-
-note = "invalid SGF syntax"

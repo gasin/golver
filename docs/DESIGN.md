@@ -4,7 +4,7 @@
 
 The CLI, Wasm and Axum solve SGF positions with an explicit playing area (`XQ`) through the same [`tsumego_spec::Game` entry point](../crates/tsumego_core/src/solver/tsumego_spec.rs). Results are life, death or ko with four components, as defined by [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html). If the budget runs out before the value is established, the result is `Unknown`.
 
-Without `XQ`, the CLI and Axum call the [compatibility solver](../crates/tsumego_core/src/solver/static_life.rs), which derives a playing area. The [older search notes](SEARCH.md) cover regression checks using `LocalGame` and `game_model`.
+[SGF parsing](../crates/tsumego_sgf/src/lib.rs) can load an unfinished draft. `Setup::game` requires an explicit `XQ` area for CLI validation, analysis and server-side fixture saves. Wasm accepts the area from SGF or the editor. All paths construct the same `Game`. An omitted area and an explicitly empty area (`XQ[]`) are distinct.
 
 ## Current search
 

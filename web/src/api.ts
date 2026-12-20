@@ -2,7 +2,6 @@ export interface CaseSummary {
   id: number;
   slug: string;
   file: string;
-  max_region_points: number;
   expected_load: string;
   expected_validate: string;
   expected_life: string;
@@ -24,7 +23,6 @@ export interface ProblemDraft {
   to_play: string;
   target: [number, number];
   move_points?: [number, number][];
-  max_region_points: number;
   expect_load: string;
   expect_validate: string;
   expect_life: string;
@@ -83,11 +81,11 @@ export async function previewDraft(draft: ProblemDraft): Promise<PreviewResponse
   return res.json() as Promise<PreviewResponse>;
 }
 
-export async function importSgf(sgf: string, maxRegionPoints: number): Promise<ProblemDraft> {
+export async function importSgf(sgf: string): Promise<ProblemDraft> {
   const res = await fetch("/api/import-sgf", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sgf, max_region_points: maxRegionPoints }),
+    body: JSON.stringify({ sgf }),
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json() as Promise<ProblemDraft>;
