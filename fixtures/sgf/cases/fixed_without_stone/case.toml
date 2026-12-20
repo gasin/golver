@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "MA on empty"
 
 [expect]
 load = "FixedMarkWithoutStone"
 validate = "-"
 life = "-"
-
-note = "MA on empty"

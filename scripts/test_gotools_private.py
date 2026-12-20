@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from gotools_private import private_root, private_path
+from scripts.gotools_private import private_root, private_path
 
 
 ROOT = Path(__file__).resolve().parents[1]

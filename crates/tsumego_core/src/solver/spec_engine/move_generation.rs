@@ -1,8 +1,8 @@
 //! Generate plays and restore graph children. Replay uses the full legal move domain.
 
 use super::{
-    closed_dame, defense_order, points, Bits, BoardContext, BoardMove, Child, Config, Move, OpponentCaptures, Placement,
-    Position, Result, Search, Side,
+    closed_dame, defense_order, points, Bits, BoardContext, BoardMove, Child, Config, Move,
+    OpponentCaptures, Placement, Position, Result, Search, Side,
 };
 
 impl Search<'_> {
@@ -11,7 +11,8 @@ impl Search<'_> {
         let ko_enabled = p.resources.ko;
         let Some(id) = p.node.map(|id| id as usize) else {
             return Ok(self
-                .board.generate_children(c, ko_enabled)
+                .board
+                .generate_children(c, ko_enabled)
                 .map(|child| self.board.generated_child(c, child, None))
                 .collect());
         };
@@ -42,7 +43,9 @@ impl Search<'_> {
         let (node, config, winner) = if edge.deferred() {
             // A deferred attack only adds one stone and clears the ban.
             debug_assert_eq!(c.turn, Side::Attack);
-            let Move::Play(q) = movement else { unreachable!() };
+            let Move::Play(q) = movement else {
+                unreachable!()
+            };
             let mut config = Config {
                 turn: Side::Defense,
                 ban: None,
@@ -78,7 +81,12 @@ impl Search<'_> {
 }
 
 impl BoardContext {
-    pub(super) fn generated_child(&self, parent: Config, child: BoardMove, node: Option<u32>) -> Child {
+    pub(super) fn generated_child(
+        &self,
+        parent: Config,
+        child: BoardMove,
+        node: Option<u32>,
+    ) -> Child {
         let winner = child.terminal.or_else(|| {
             self.life_cache
                 .get(&self.grid.terminal_key(child.config))
@@ -170,7 +178,13 @@ impl BoardContext {
         ko_enabled: bool,
         region: Bits,
     ) -> impl Iterator<Item = BoardMove> + '_ {
-        self.plays_with_walls(c, ko_enabled, region, self.grid.current_walls(c.board), false)
+        self.plays_with_walls(
+            c,
+            ko_enabled,
+            region,
+            self.grid.current_walls(c.board),
+            false,
+        )
     }
 
     pub(super) fn plays_with_walls(
@@ -219,7 +233,9 @@ impl BoardContext {
             } else if joins_goal
                 && (external_liberty
                     || !liberties.is_power_of_two()
-                        && ((liberties & !self.grid.adjacent(self.grid.on_board & !block)).count_ones() >= 2
+                        && ((liberties & !self.grid.adjacent(self.grid.on_board & !block))
+                            .count_ones()
+                            >= 2
                             || self.grid.sealed_life::<true>(board, block, liberties)
                             || self
                                 .grid
@@ -234,7 +250,8 @@ impl BoardContext {
             let large_atari = if on_wall && liberties.count_ones() <= 1 {
                 // Placement uses only the local segment of a chain on a wall.
                 let chain = self.grid.block(q, board.stones(c.turn));
-                chain.count_ones() >= 3 && (self.grid.adjacent(chain) & !board.occupied()).is_power_of_two()
+                chain.count_ones() >= 3
+                    && (self.grid.adjacent(chain) & !board.occupied()).is_power_of_two()
             } else {
                 liberties.is_power_of_two() && block.count_ones() >= 3
             };
@@ -249,7 +266,9 @@ impl BoardContext {
             // originally empty connection points other than q are still
             // empty, and q is now in block.
             let irreversible_if_fresh = !irreversible
-                && block & *forced_connections.get_or_insert_with(|| self.grid.forced_connections(c, walls))
+                && block
+                    & *forced_connections
+                        .get_or_insert_with(|| self.grid.forced_connections(c, walls))
                     != 0;
             let terminal = if check_death && terminal.is_none() {
                 debug_assert_eq!(c.turn, Side::Attack);
@@ -286,13 +305,21 @@ impl BoardContext {
         plays
             .chain(std::iter::once(BoardMove {
                 movement: Move::Pass,
-                config: Config { turn, ban: None, ..c },
+                config: Config {
+                    turn,
+                    ban: None,
+                    ..c
+                },
                 irreversible: false,
                 irreversible_if_fresh: false,
                 terminal: None,
                 large_atari: false,
             }))
-            .inspect(|_| self.metrics.generated_moves.set(self.metrics.generated_moves.get() + 1))
+            .inspect(|_| {
+                self.metrics
+                    .generated_moves
+                    .set(self.metrics.generated_moves.get() + 1)
+            })
     }
 
     pub(super) fn opponent_terminal_points(&self, config: Config, candidates: Bits) -> Bits {

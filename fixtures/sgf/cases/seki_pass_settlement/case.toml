@@ -1,5 +1,4 @@
-max_region_points = 361
-note = "一眼ずつを持ち、bc を共有する。黒・白・黒のパス後、白は着手せずにセキを維持できる。"
+note = "Both groups have one eye and share bc."
 
 [expect]
 load = "ok"

@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "Two eyes at the edge."
 
 [expect]
 load = "ok"
 validate = "ok"
 life = "Alive"
-
-note = "盤外を壁とする Benson で無条件活。"

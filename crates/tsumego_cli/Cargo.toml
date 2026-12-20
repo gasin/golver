@@ -1,8 +1,11 @@
 [package]
 name = "tsumego_cli"
-version = "0.1.0"
-edition = "2021"
-description = "CLI: validate and solve (static life) for tsumego SGF"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "CLI: validate and solve tsumego SGF"
 
 [[bin]]
 name = "tsumego_cli"

@@ -1,20 +1,13 @@
-# フィクスチャ（リポジトリ共通）
+# Shared test fixtures
 
-ワークスペース全体で共有するテストデータ・ゴールデンファイル置き場です。  
-クレート固有の小さなユニットテスト用データは、各 `crates/*/tests/` に置いても構いません。
+Small tests specific to a single crate can keep their data in `crates/<crate>/tests/`. Use these shared fixtures for cross-component checks.
 
-## フィクスチャの使い分け
+| Data | Purpose |
+| --- | --- |
+| [tsumego-spec.json](tsumego-spec.json) | Expected values for examples from the current specification |
+| [SGF cases](sgf/README.md) | Loading, validation, moves and results after a sequence |
+| [Benchmarks](benchmarks/README.md) | Fixed public suite for current search |
 
-| パス | 用途 |
-|------|------|
-| [`sgf/`](sgf/README.md) | 実盤面の読み込み、盤上着手、指定手順からの判定を検証する。ケースごとに `case.toml` と `problem.sgf` を置く。 |
-| [`game_model/`](game_model/README.md) | 履歴やパスの分岐を小さな遷移図で指定し、Rust と Lean を同じ期待値で検証する。 |
-| [`benchmarks/`](benchmarks/README.md) | 現行仕様の公開固定セットと、互換探索の個別計測用入力。 |
+Each [SGF case](sgf/cases/README.md) pairs `problem.sgf` with `case.toml`. Under `[expect]`, the [loader tests](../crates/tsumego_fixtures/tests/sgf_load.rs) check `load` against stable error tags. Integration tests check `validate` and any specified `life` result. The [static examples](tsumego-spec.json) also check exact ko values.
 
-## SGF サブツリー（`fixtures/sgf/`）
-
-- **`cases/<slug>/`** — `case.toml`（期待値）と **`problem.sgf`**（盤面）を同居。`load` / `validate` / `life` の意味はケースごとに `[expect]` で区別する。
-
-`load` のエラー期待値は `tsumego_sgf` でエラータグと照合する。`tsumego_integration` は `validate` と、指定された `life` の期待値を実際の結果と照合する。コウの資源差や消費順まで検証したい場合は `ko_rules.toml` または静的プレビューの期待値を使う。 [SGF ケースの規約](sgf/README.md)
-
-静的プレビューとベンチマークも同じ SGF を使う。 [期待値の管理](sgf/README.md) · [検証と計測の手順](../docs/VERIFICATION.md)
+The browser client and benchmarks reuse SGF inputs. See [verification and measurement](../docs/VERIFICATION.md).

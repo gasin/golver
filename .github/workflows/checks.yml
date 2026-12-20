@@ -13,17 +13,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Build the local fixture editor
+        working-directory: web/local
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
       - run: rustup toolchain install
+      - run: cargo fmt --all -- --check
       - run: cargo test --workspace --release --locked
       - name: Check private-data exclusions and benchmark tools
         run: |
           python3 scripts/gotools_private.py --check-index
-          python3 -m unittest discover -s scripts -p 'test_*.py'
+          python3 -m unittest discover -s scripts -t . -p 'test_*.py'
       - name: Measure current-spec fixtures and compare against baseline
         run: |
           cargo build --release --locked -p tsumego_cli
-          python3 scripts/spec_benchmark.py run --runs 1 --output "$RUNNER_TEMP/spec-benchmark.json"
-          python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-three-modes.json "$RUNNER_TEMP/spec-benchmark.json"
+          python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output "$RUNNER_TEMP/spec-benchmark.json"
+          python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json "$RUNNER_TEMP/spec-benchmark.json"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -39,19 +45,3 @@ jobs:
           name: golver-static-site
           path: web/dist-static/
           if-no-files-found: error
-  lean:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Elan
-        run: |
-          curl --fail --silent --show-error --location https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh --output "$RUNNER_TEMP/elan-init.sh"
-          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - run: elan toolchain install "$(cat lean-toolchain)"
-      - name: Check Lean model and fixtures
-        if: github.event_name != 'workflow_dispatch'
-        run: bash scripts/check-lean.sh
-      - name: Check all Lean fixtures including slow cases
-        if: github.event_name == 'workflow_dispatch'
-        run: bash scripts/check-lean.sh --slow

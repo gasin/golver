@@ -1,8 +1,8 @@
 //! Evaluate every legal first move, including replies omitted by interior search.
 
 use super::{
-    board_result, optional_work, BoardBuilder, Epoch, Move, Output, Position, Result, Search,
-    Side, Value,
+    board_result, optional_work, BoardBuilder, Epoch, Move, Output, Position, Result, Search, Side,
+    Value,
 };
 
 // Keep the same order as unrestricted legal generation, even when some
@@ -18,12 +18,18 @@ fn merge_initial_moves(values: &mut Vec<(Move, Value)>, extras: Vec<(Move, Value
 }
 
 impl Search<'_> {
-    pub(super) fn initial_in_history(&mut self, mut p: Position, mut epoch: Epoch) -> Result<Output> {
+    pub(super) fn initial_in_history(
+        &mut self,
+        mut p: Position,
+        mut epoch: Epoch,
+    ) -> Result<Output> {
         // Only node 0 retains all siblings after a free winning terminal.
         // Its ancestors are still eligible for first-revisit adjudication.
         if self.use_board_proofs {
             let mut graph = BoardBuilder::for_initial_values(&mut self.board, &p)?;
-            epoch.register_prefix(|c| graph.register_position(c, &mut self.board.metrics.board_layouts))?;
+            epoch.register_prefix(|c| {
+                graph.register_position(c, &mut self.board.metrics.board_layouts)
+            })?;
             p.node = Some(0);
             self.pending_graph = Some(Box::new(graph));
         }
@@ -116,7 +122,8 @@ impl Search<'_> {
             return Ok(Vec::new());
         }
         let moves: Vec<_> = self
-            .board.plays_with_walls(c, p.resources.ko, extra_region, walls, false)
+            .board
+            .plays_with_walls(c, p.resources.ko, extra_region, walls, false)
             .take_while(|child| child.movement != Move::Pass)
             .collect();
         let previous_prefix = epoch.push(p, self.proof(p));
@@ -126,7 +133,10 @@ impl Search<'_> {
                 // Register the successor without extending the restricted root's
                 // edges. A later return to that position uses the search rules.
                 let node = if let Some(graph) = &mut self.pending_graph {
-                    Some(graph.register_position(movement.config, &mut self.board.metrics.board_layouts)?)
+                    Some(graph.register_position(
+                        movement.config,
+                        &mut self.board.metrics.board_layouts,
+                    )?)
                 } else {
                     None
                 };

@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "TR missing"
 
 [expect]
 load = "TargetMissing"
 validate = "-"
 life = "-"
-
-note = "TR missing"

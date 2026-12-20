@@ -1,0 +1,24 @@
+name: Tsumego position
+description: Discuss a result, a counterexample or a rule in the specification.
+body:
+  - type: markdown
+    attributes:
+      value: Share only positions you can publish. Please leave out GoTools problems.
+  - type: textarea
+    id: position
+    attributes:
+      label: Position and history
+      description: Include the board, target, playing area, first player and moves since setup. SGF or a screenshot is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Actual and expected outcomes
+      description: Which move, reply or rule makes the difference?
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Browser or CLI command and search limits

@@ -30,7 +30,11 @@ impl Guidance<'_> {
         self.active = None;
     }
 
-    pub(super) fn advance(&mut self, ctx: &mut BoardContext, graph: &mut BoardBuilder) -> Result<()> {
+    pub(super) fn advance(
+        &mut self,
+        ctx: &mut BoardContext,
+        graph: &mut BoardBuilder,
+    ) -> Result<()> {
         let Some(active) = &mut self.active else {
             return Ok(());
         };
@@ -46,7 +50,9 @@ impl Guidance<'_> {
     }
 
     pub(super) fn winner(&self, graph: &BoardBuilder) -> Option<Side> {
-        graph.root_winner().or_else(|| self.active.as_ref().and_then(|probe| probe.winner))
+        graph
+            .root_winner()
+            .or_else(|| self.active.as_ref().and_then(|probe| probe.winner))
     }
 }
 
@@ -122,12 +128,7 @@ impl Probe {
         }
     }
 
-    fn board_answer(
-        graph: &BoardBuilder,
-        winner: Side,
-        id: usize,
-        depth: usize,
-    ) -> Option<bool> {
+    fn board_answer(graph: &BoardBuilder, winner: Side, id: usize, depth: usize) -> Option<bool> {
         let proof = graph.proof(id)?;
         if proof.winner != winner {
             Some(false)
@@ -187,7 +188,11 @@ impl Probe {
                 let child = graph.edges[i].child() as usize;
                 (
                     movement(&i) == Move::Pass,
-                    BoardContext::move_priority(config, graph.config(child), graph.nodes[child].terminal()),
+                    BoardContext::move_priority(
+                        config,
+                        graph.config(child),
+                        graph.nodes[child].terminal(),
+                    ),
                 )
             });
             if let Some(ranker) = order {

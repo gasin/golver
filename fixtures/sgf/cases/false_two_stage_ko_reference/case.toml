@@ -1,7 +1,6 @@
-max_region_points = 361
 note = "偽二段コウ。黒の最初の取りが入る直前。着手範囲は指定の17点。"
 
 [expect]
 load = "ok"
 validate = "ok"
-life = "-"
+life = "Ko"

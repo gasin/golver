@@ -51,7 +51,7 @@ mod stable_tag_tests {
         assert_eq!(e.stable_tag(), "SgfParse");
         let e: LoadProblemError = SgfError::Io("e".into()).into();
         assert_eq!(e.stable_tag(), "Io");
-        let e: LoadProblemError = ValidationError::RegionTooLarge.into();
-        assert_eq!(e.stable_tag(), "RegionTooLarge");
+        let e: LoadProblemError = ValidationError::TargetOnEmpty.into();
+        assert_eq!(e.stable_tag(), "TargetOnEmpty");
     }
 }

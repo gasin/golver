@@ -18,7 +18,8 @@ const PRIVATE_SPATIAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-spati
 const RESIDUAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-residual-order-cnn-v4\n";
 const BUNDLED_MODEL_HEADER: &[u8] = b"golver-spec-order-cnn-v1\n";
 const BUNDLED_MODEL: &[u8] = include_bytes!("../../../../../models/spatial-pair-v3.cnn");
-const BUNDLED_PROOF_COST_MODEL: &[u8] = include_bytes!("bundled-proof-cost.cnn");
+const BUNDLED_PROOF_COST_MODEL: &[u8] =
+    include_bytes!("../../../../../models/bundled-proof-cost.cnn");
 const EXAMPLE_HEADER: &[u8] = b"golver-private-gotools\nspec-order-pairs-v1\n";
 pub const DEFAULT_CNN_MIN_CANDIDATES: usize = 4;
 
@@ -53,16 +54,21 @@ impl MoveRanker {
         const RESIDUAL_COUNT: usize = SPATIAL_COUNT + ResidualWeights::COUNT;
         let (bytes, count) = if let Some(bytes) = bytes.strip_prefix(BOARD_MODEL_HEADER) {
             (bytes, COUNT + board_order::CELLS * CHANNELS * HIDDEN)
-        } else if let Some(bytes) = bytes.strip_prefix(SPATIAL_MODEL_HEADER)
+        } else if let Some(bytes) = bytes
+            .strip_prefix(SPATIAL_MODEL_HEADER)
             .or_else(|| bytes.strip_prefix(PRIVATE_SPATIAL_MODEL_HEADER))
         {
             (bytes, SPATIAL_COUNT)
         } else if let Some(bytes) = bytes.strip_prefix(RESIDUAL_MODEL_HEADER) {
             (bytes, RESIDUAL_COUNT)
         } else {
-            (bytes.strip_prefix(MODEL_HEADER)
-                .or_else(|| bytes.strip_prefix(BUNDLED_MODEL_HEADER))
-                .ok_or("expected a spec ordering CNN")?, COUNT)
+            (
+                bytes
+                    .strip_prefix(MODEL_HEADER)
+                    .or_else(|| bytes.strip_prefix(BUNDLED_MODEL_HEADER))
+                    .ok_or("expected a spec ordering CNN")?,
+                COUNT,
+            )
         };
         if bytes.len() != count * 4 {
             return Err("incorrect number of ordering CNN weights");
@@ -102,7 +108,8 @@ impl MoveRanker {
             residual: (count == RESIDUAL_COUNT)
                 .then(|| ResidualWeights::new(&weights[SPATIAL_COUNT..])),
             context: (count == COUNT + board_order::CELLS * CHANNELS * HIDDEN).then(|| {
-                weights[COUNT..].chunks_exact(HIDDEN)
+                weights[COUNT..]
+                    .chunks_exact(HIDDEN)
                     .map(|chunk| chunk.try_into().unwrap())
                     .collect()
             }),
@@ -115,7 +122,10 @@ impl MoveRanker {
     }
 
     fn board_bias(
-        &self, phase: usize, channels: [Bits; CHANNELS], masks: &[(Bits, f32); board_order::CELLS],
+        &self,
+        phase: usize,
+        channels: [Bits; CHANNELS],
+        masks: &[(Bits, f32); board_order::CELLS],
     ) -> [f32; HIDDEN] {
         let mut hidden = self.phase_bias[phase];
         if let Some(weights) = &self.context {
@@ -213,7 +223,9 @@ impl<'a> MoveOrder<'a> {
                 })
             })
             .collect();
-        let spatial_board = model.filter(|m| m.spatial.is_some()).map(|_| SpatialBoard::new(grid, &patches));
+        let spatial_board = model
+            .filter(|m| m.spatial.is_some())
+            .map(|_| SpatialBoard::new(grid, &patches));
         Self {
             model,
             minimum,
@@ -224,7 +236,9 @@ impl<'a> MoveOrder<'a> {
             on_board: grid.on_board,
             spatial_board,
             spatial_scores: Vec::new(),
-            pool_masks: model.filter(|m| m.context.is_some()).map(|_| board_order::pool_masks(grid)),
+            pool_masks: model
+                .filter(|m| m.context.is_some())
+                .map(|_| board_order::pool_masks(grid)),
         }
     }
 
@@ -250,11 +264,16 @@ impl<'a> MoveOrder<'a> {
     }
 
     fn score(
-        &mut self, p: Position, point: usize, region: Bits, model: &MoveRanker,
+        &mut self,
+        p: Position,
+        point: usize,
+        region: Bits,
+        model: &MoveRanker,
         board_bias: &mut impl FnMut() -> [f32; HIDDEN],
     ) -> f32 {
         let phase = Self::phase(p);
-        let mut compute = |this: &Self| model.score(phase, this.input(p, point, region), board_bias());
+        let mut compute =
+            |this: &Self| model.score(phase, this.input(p, point, region), board_bias());
         let Some(node) = p.node else {
             return compute(self);
         };
@@ -276,16 +295,17 @@ impl<'a> MoveOrder<'a> {
         let ban = p.config.ban.map_or(0, |q| 1 << q);
         let channels = [attack, defense, region, p.config.goals, ban, self.on_board];
         let compute = || {
-            board.evaluate(
-                channels,
-                region & !(attack | defense),
-                model.spatial.as_ref().unwrap(),
-                &model.products,
-                model.phase_bias[phase],
-                model.output[phase],
-                model.residual.as_ref(),
-            )
-            .map(|score| quantize(-score))
+            board
+                .evaluate(
+                    channels,
+                    region & !(attack | defense),
+                    model.spatial.as_ref().unwrap(),
+                    &model.products,
+                    model.phase_bias[phase],
+                    model.output[phase],
+                    model.residual.as_ref(),
+                )
+                .map(|score| quantize(-score))
         };
         let Some(node) = p.node else { return compute() };
         if self.spatial_scores.is_empty() {
@@ -340,14 +360,19 @@ impl<'a> MoveOrder<'a> {
             let masks = self.pool_masks;
             let on_board = self.on_board;
             let mut bias = None;
-            let mut board_bias = || *bias.get_or_insert_with(|| {
-                masks.as_ref().map_or(model.phase_bias[phase], |masks| {
-                    let [attack, defense] = p.config.board.0;
-                    let ban = p.config.ban.map_or(0, |q| 1 << q);
-                    model.board_bias(phase, [attack, defense, region, p.config.goals, ban,
-                        on_board], masks)
+            let mut board_bias = || {
+                *bias.get_or_insert_with(|| {
+                    masks.as_ref().map_or(model.phase_bias[phase], |masks| {
+                        let [attack, defense] = p.config.board.0;
+                        let ban = p.config.ban.map_or(0, |q| 1 << q);
+                        model.board_bias(
+                            phase,
+                            [attack, defense, region, p.config.goals, ban, on_board],
+                            masks,
+                        )
+                    })
                 })
-            });
+            };
             let mut scores = [0; 128];
             for child in candidates {
                 if let Move::Play(point) = child {
@@ -405,9 +430,13 @@ impl<'a> MoveOrder<'a> {
             return;
         };
         let ordinary = |c: &Child| match c.movement {
-            Move::Play(q) if c.priority == 3
-                && Some(c.movement) != hint
-                && Some(c.movement) != sibling_reply => Some(q),
+            Move::Play(q)
+                if c.priority == 3
+                    && Some(c.movement) != hint
+                    && Some(c.movement) != sibling_reply =>
+            {
+                Some(q)
+            }
             _ => None,
         };
         let Some(point) = ordinary(last) else {

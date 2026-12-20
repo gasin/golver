@@ -9,14 +9,14 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo_root/target}"
 case "${1:-}" in
     build)
         rustup toolchain install
-        npm --prefix web ci --no-audit --no-fund
-        npm --prefix web run build
+        npm --prefix web/local ci --no-audit --no-fund
+        npm --prefix web/local run build
         cargo build --locked -p tsumego_web
         ;;
     start)
         preview_dir="$CARGO_TARGET_DIR/golver-preview"
         preview_binary="$CARGO_TARGET_DIR/debug/tsumego_web"
-        if [[ ! -x "$preview_binary" || ! -f web/dist/index.html ]]; then
+        if [[ ! -x "$preview_binary" || ! -f web/local/dist/index.html ]]; then
             echo 'The preview build is missing. Rebuild the dev container to restore it.' >&2
             exit 1
         fi

@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "Black to play in a ko position."
 
 [expect]
 load = "ok"
 validate = "ok"
 life = "Ko"
-
-note = "コウ絡み。analyze_target_life は Ko"

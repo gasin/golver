@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { editorSetup } from './static-preview/setup.js';
-import { calculateInitialValues, initialValueText } from './static-preview/initial-values.js';
+import { editorSetup } from './browser/setup.js';
+import { calculateInitialValues, initialValueText } from './browser/initial-values.js';
 
 const [output, native] = process.argv.slice(2);
 const wasm = await import(pathToFileURL(resolve(output, 'wasm/tsumego_wasm.js')));

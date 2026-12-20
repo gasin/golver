@@ -1,13 +1,19 @@
 //! First-revisit adjudication and exact resource evaluation from tsumego-spec.
 mod forced_line;
-pub use forced_line::{ForcedLine, ForcedStep, Refutation};
+
+/// Default evaluation limit for a solve without an explicit budget.
+pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;
+
 use super::spec_engine as engine;
 use crate::{Board, Color, Point, Stone};
+pub use forced_line::{ForcedLine, ForcedStep, Refutation};
 
 #[cfg(target_arch = "wasm32")]
 pub use engine::{set_wasm_memory_stop, wasm_memory_stop_enabled};
 
-pub use engine::{MoveRanker, OrderExamples, OutputMode, Rat, Value, DEFAULT_CNN_MIN_CANDIDATES, MAX_WORK};
+pub use engine::{
+    MoveRanker, OrderExamples, OutputMode, Rat, Value, DEFAULT_CNN_MIN_CANDIDATES, MAX_WORK,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Resource {
@@ -255,7 +261,9 @@ impl Game {
         #[cfg(target_arch = "wasm32")]
         {
             let mut search = search;
-            search.initial_value_observer = self.initial_value_observer.as_deref()
+            search.initial_value_observer = self
+                .initial_value_observer
+                .as_deref()
                 .map(|notify| (self.origin, self.width, notify));
             search
         }
@@ -265,49 +273,74 @@ impl Game {
 
     /// Preview or solve after replaying moves under the original problem's rules.
     pub fn continue_after(
-        &self, prefix: &[Option<Point>], work: u64, output: Option<OutputMode>,
+        &self,
+        prefix: &[Option<Point>],
+        work: u64,
+        output: Option<OutputMode>,
     ) -> Result<Continuation, &'static str> {
         if work == 0 || work > MAX_WORK {
             return Err("unsupported continuation settings");
         }
-        let moves: Vec<_> = prefix.iter().map(|point| match point {
-            None => Ok(engine::Move::Pass),
-            Some(p) if p.x >= self.origin.x && p.x - self.origin.x < self.width
-                && p.y >= self.origin.y && p.y < self.size => {
-                let q = usize::from(p.y - self.origin.y) * usize::from(self.width)
-                    + usize::from(p.x - self.origin.x);
-                self.grid.contains_move_point(q).then_some(engine::Move::Play(q))
-                    .ok_or("illegal continuation move")
-            }
-            Some(_) => Err("illegal continuation move"),
-        }).collect::<Result<_, _>>()?;
+        let moves: Vec<_> = prefix
+            .iter()
+            .map(|point| match point {
+                None => Ok(engine::Move::Pass),
+                Some(p)
+                    if p.x >= self.origin.x
+                        && p.x - self.origin.x < self.width
+                        && p.y >= self.origin.y
+                        && p.y < self.size =>
+                {
+                    let q = usize::from(p.y - self.origin.y) * usize::from(self.width)
+                        + usize::from(p.x - self.origin.x);
+                    self.grid
+                        .contains_move_point(q)
+                        .then_some(engine::Move::Play(q))
+                        .ok_or("illegal continuation move")
+                }
+                Some(_) => Err("illegal continuation move"),
+            })
+            .collect::<Result<_, _>>()?;
         let run = || {
             let mut search = self.new_search(work);
             search.configure_on_demand();
             search.configure_order(Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES, 0);
-            search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), DEFAULT_CNN_MIN_CANDIDATES);
-            if self.similar_order.unwrap_or(output == Some(OutputMode::InitialValues)) {
+            search.configure_shared_proof(
+                Some(MoveRanker::bundled_proof_cost()),
+                DEFAULT_CNN_MIN_CANDIDATES,
+            );
+            if self
+                .similar_order
+                .unwrap_or(output == Some(OutputMode::InitialValues))
+            {
                 search.enable_similar_order();
             }
             let (position, legal, result) = search.continuation(self.root, &moves, output)?;
             Ok(Continuation {
                 board: self.restore(position.board),
-                targets: engine::points(position.goals).map(|q| self.point(q)).collect(),
+                targets: engine::points(position.goals)
+                    .map(|q| self.point(q))
+                    .collect(),
                 turn: match position.turn {
                     engine::Side::Defense => self.defender,
                     engine::Side::Attack => self.defender.opponent(),
                 },
                 legal_moves: legal.into_iter().map(|m| self.movement(m)).collect(),
-                report: result.map(|output| self.report(&search, output)).transpose()?,
+                report: result
+                    .map(|output| self.report(&search, output))
+                    .transpose()?,
             })
         };
         #[cfg(target_arch = "wasm32")]
         return run();
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::scope(|scope| {
-            std::thread::Builder::new().stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, run).map_err(|_| "could not start spec solver")?
-                .join().map_err(|_| "spec solver panicked")?
+            std::thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn_scoped(scope, run)
+                .map_err(|_| "could not start spec solver")?
+                .join()
+                .map_err(|_| "spec solver panicked")?
         })
     }
 
@@ -340,45 +373,87 @@ impl Game {
 
     /// Use the full graph before comparing history-dependent values.
     pub fn solve_breadth_first(
-        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+        &self,
+        work: u64,
+        model: Option<&MoveRanker>,
+        minimum: usize,
     ) -> Result<Report, &'static str> {
-        self.solve_configured(work, OutputMode::Value, model, minimum, 0, SearchMode::BreadthFirst)
-            .map(|(report, _)| report)
+        self.solve_configured(
+            work,
+            OutputMode::Value,
+            model,
+            minimum,
+            0,
+            SearchMode::BreadthFirst,
+        )
+        .map(|(report, _)| report)
     }
 
     /// Interleave finite proofs and exact value search on the same board graph.
     pub fn solve_with_shared_proof(
-        &self, work: u64, proof_model: Option<&MoveRanker>, minimum: usize,
+        &self,
+        work: u64,
+        proof_model: Option<&MoveRanker>,
+        minimum: usize,
     ) -> Result<Report, &'static str> {
-        self.solve_configured(work, OutputMode::Value, proof_model, minimum, 0, SearchMode::SharedProof)
-            .map(|(report, _)| report)
-    }
-
-    /// Compare exact history-dependent values while expanding the board graph on demand.
-    pub fn solve_on_demand(
-        &self, work: u64, output: OutputMode, model: Option<&MoveRanker>, minimum: usize,
-    ) -> Result<Report, &'static str> {
-        self.solve_configured(work, output, model, minimum, 0, SearchMode::OnDemand)
-            .map(|(report, _)| report)
+        self.solve_configured(
+            work,
+            OutputMode::Value,
+            proof_model,
+            minimum,
+            0,
+            SearchMode::SharedProof,
+        )
+        .map(|(report, _)| report)
     }
 
     /// Collect whole-board comparisons from completed branches and independent probes.
     pub fn collect_board_order(
-        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+        &self,
+        work: u64,
+        model: Option<&MoveRanker>,
+        minimum: usize,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        self.solve_configured(work, OutputMode::Value, model, minimum, 0, SearchMode::CollectBoardOrder)
+        self.solve_configured(
+            work,
+            OutputMode::Value,
+            model,
+            minimum,
+            0,
+            SearchMode::CollectBoardOrder,
+        )
     }
 
     pub fn collect_move_targets(
-        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+        &self,
+        work: u64,
+        model: Option<&MoveRanker>,
+        minimum: usize,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        self.solve_configured(work, OutputMode::Value, model, minimum, 0, SearchMode::CollectMoveTargets)
+        self.solve_configured(
+            work,
+            OutputMode::Value,
+            model,
+            minimum,
+            0,
+            SearchMode::CollectMoveTargets,
+        )
     }
 
     pub fn collect_move_values(
-        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+        &self,
+        work: u64,
+        model: Option<&MoveRanker>,
+        minimum: usize,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        self.solve_configured(work, OutputMode::Value, model, minimum, 0, SearchMode::CollectMoveValues)
+        self.solve_configured(
+            work,
+            OutputMode::Value,
+            model,
+            minimum,
+            0,
+            SearchMode::CollectMoveValues,
+        )
     }
 
     fn solve_configured(
@@ -399,7 +474,9 @@ impl Game {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, || self.solve_inner(work, output_mode, model, minimum, sample_limit, mode))
+                .spawn_scoped(scope, || {
+                    self.solve_inner(work, output_mode, model, minimum, sample_limit, mode)
+                })
                 .map_err(|_| "could not start spec solver")?
                 .join()
                 .map_err(|_| "spec solver panicked")?
@@ -408,7 +485,10 @@ impl Game {
 
     /// Experimental value-only search for a strategy reaching a board terminal.
     pub fn prove_board_terminal(
-        &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
+        &self,
+        work: u64,
+        model: Option<&MoveRanker>,
+        minimum: usize,
     ) -> Result<Report, &'static str> {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
@@ -417,7 +497,10 @@ impl Game {
         search.configure_order(model, minimum, 0);
         let solution = match search.prove_board_terminal(self.root) {
             Ok(Some(value)) => Some(Solution {
-                value, initial: Vec::new(), initial_complete: false, line: None,
+                value,
+                initial: Vec::new(),
+                initial_complete: false,
+                line: None,
             }),
             Ok(None) | Err("work limit reached") => None,
             Err(error) => return Err(error),
@@ -480,14 +563,20 @@ impl Game {
         sample_limit: usize,
         mode: SearchMode,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        let mut search = self.configured_search(work, output_mode, model, minimum, sample_limit, mode)?;
+        let mut search =
+            self.configured_search(work, output_mode, model, minimum, sample_limit, mode)?;
         let output = search.solve(self.root, output_mode);
         Ok((self.report(&search, output)?, search.take_order_examples()))
     }
 
     fn configured_search<'a>(
-        &'a self, work: u64, output_mode: OutputMode, model: Option<&'a MoveRanker>,
-        minimum: usize, sample_limit: usize, mode: SearchMode,
+        &'a self,
+        work: u64,
+        output_mode: OutputMode,
+        model: Option<&'a MoveRanker>,
+        minimum: usize,
+        sample_limit: usize,
+        mode: SearchMode,
     ) -> Result<engine::Search<'a>, &'static str> {
         let mut search = self.new_search(work);
         let order_model = match mode {
@@ -496,7 +585,9 @@ impl Game {
                 search.configure_shared_proof(model, minimum);
                 model.map(|_| MoveRanker::bundled())
             }
-            SearchMode::OnDemand | SearchMode::CollectBoardOrder | SearchMode::CollectMoveTargets
+            SearchMode::OnDemand
+            | SearchMode::CollectBoardOrder
+            | SearchMode::CollectMoveTargets
             | SearchMode::CollectMoveValues => {
                 search.configure_on_demand();
                 if model.is_some() {
@@ -512,7 +603,8 @@ impl Game {
             );
         }
         let default_similar_order = matches!(mode, SearchMode::OnDemand)
-            && output_mode == OutputMode::InitialValues && order_model.is_some();
+            && output_mode == OutputMode::InitialValues
+            && order_model.is_some();
         if self.similar_order.unwrap_or(default_similar_order) {
             search.enable_similar_order();
         }
@@ -521,14 +613,20 @@ impl Game {
         if matches!(mode, SearchMode::CollectBoardOrder) {
             search.enable_board_examples();
         }
-        if matches!(mode, SearchMode::CollectMoveTargets | SearchMode::CollectMoveValues) {
+        if matches!(
+            mode,
+            SearchMode::CollectMoveTargets | SearchMode::CollectMoveValues
+        ) {
             search.enable_move_targets(self.root, matches!(mode, SearchMode::CollectMoveValues))?;
         }
         Ok(search)
     }
 
-    fn report(&self, search: &engine::Search<'_>, output: Result<engine::Output, &'static str>)
-        -> Result<Report, &'static str> {
+    fn report(
+        &self,
+        search: &engine::Search<'_>,
+        output: Result<engine::Output, &'static str>,
+    ) -> Result<Report, &'static str> {
         let solution = match output {
             Ok(output) => Some(Solution {
                 value: output.value,
@@ -567,12 +665,19 @@ impl Game {
             Err("work limit reached") => None,
             Err(error) => return Err(error),
         };
-        let initial_progress = if solution.as_ref().is_none_or(|solution| !solution.initial_complete) {
-            search.initial_progress.iter().map(|&(m, v)| (self.movement(m), v)).collect()
+        let initial_progress = if solution
+            .as_ref()
+            .is_none_or(|solution| !solution.initial_complete)
+        {
+            search
+                .initial_progress
+                .iter()
+                .map(|&(m, v)| (self.movement(m), v))
+                .collect()
         } else {
             Vec::new()
         };
-        Ok(Report::from_search(&search, solution, initial_progress))
+        Ok(Report::from_search(search, solution, initial_progress))
     }
 }
 
@@ -586,8 +691,13 @@ mod tests {
         let line = game.forced_line(1000).unwrap().unwrap();
         assert!(matches!(line.value, Value::Ko(_)));
         assert_eq!(line.score, 2);
-        assert_eq!(line.steps.iter().map(|s| s.play.unwrap().to_sgf()).collect::<Vec<_>>(),
-                   ["ba", "ca", "ba", "ca"]);
+        assert_eq!(
+            line.steps
+                .iter()
+                .map(|s| s.play.unwrap().to_sgf())
+                .collect::<Vec<_>>(),
+            ["ba", "ca", "ba", "ca"]
+        );
         assert!(line.stop_moves.is_empty());
         assert!(game.forced_line(line.work - 1).unwrap().is_none());
         assert!(game.forced_line(line.work).unwrap().is_some());
@@ -617,10 +727,19 @@ mod tests {
             (Color::White, "da cb db cc cd"),
         ] {
             for name in names.split_whitespace() {
-                board.set(point(name), Some(Stone { color, fixed: false }));
+                board.set(
+                    point(name),
+                    Some(Stone {
+                        color,
+                        fixed: false,
+                    }),
+                );
             }
         }
-        let region = "aa ab ac ad ba bb bc bd ca".split_whitespace().map(point).collect::<Vec<_>>();
+        let region = "aa ab ac ad ba bb bc bd ca"
+            .split_whitespace()
+            .map(point)
+            .collect::<Vec<_>>();
         Game::new(&board, Color::White, &[point("bb")], &region).unwrap()
     }
 
@@ -656,18 +775,25 @@ mod tests {
         let ba = Some(Point::new(1, 0));
         let ca = Some(Point::new(2, 0));
         let analyse = |prefix: &[Option<Point>]| {
-            let branch = game.continue_after(prefix, 100_000, Some(OutputMode::InitialValues)).unwrap();
+            let branch = game
+                .continue_after(prefix, 100_000, Some(OutputMode::InitialValues))
+                .unwrap();
             let report = branch.report.unwrap();
             let result = report.solution.unwrap();
             assert!(result.initial_complete);
-            assert_eq!(result.initial.iter().map(|&(m, _)| m).collect::<Vec<_>>(), branch.legal_moves);
+            assert_eq!(
+                result.initial.iter().map(|&(m, _)| m).collect::<Vec<_>>(),
+                branch.legal_moves
+            );
             if !branch.legal_moves.is_empty() {
                 assert!(report.board_states > 0);
             }
             for &(movement, value) in &result.initial {
                 let mut next = prefix.to_vec();
                 next.push(movement);
-                let reply = game.continue_after(&next, 100_000, Some(OutputMode::Value)).unwrap();
+                let reply = game
+                    .continue_after(&next, 100_000, Some(OutputMode::Value))
+                    .unwrap();
                 assert_eq!(reply.report.unwrap().solution.unwrap().value, value);
             }
             result
@@ -677,7 +803,10 @@ mod tests {
         analyse(&[ba]);
         let active = analyse(&[ba, ca]);
         assert_eq!(active.value.to_string(), "Ko(0,1/2,0,1/4)");
-        assert_eq!(active.initial, vec![(ba, active.value), (None, Value::Alive)]);
+        assert_eq!(
+            active.initial,
+            vec![(ba, active.value), (None, Value::Alive)]
+        );
         let paid = analyse(&[ba, ca, ba]);
         assert_eq!(paid.value, active.value);
         assert!(paid.initial.contains(&(ca, active.value)));
@@ -695,14 +824,24 @@ mod tests {
     #[test]
     fn a_ko_continuation_preserves_the_value_of_its_full_move_history() {
         let game = small_ko();
-        let root = game.solve_with_order(
-            100_000, OutputMode::InitialValues, Some(MoveRanker::bundled()),
-            DEFAULT_CNN_MIN_CANDIDATES, 0,
-        ).unwrap().0.solution.unwrap();
+        let root = game
+            .solve_with_order(
+                100_000,
+                OutputMode::InitialValues,
+                Some(MoveRanker::bundled()),
+                DEFAULT_CNN_MIN_CANDIDATES,
+                0,
+            )
+            .unwrap()
+            .0
+            .solution
+            .unwrap();
         assert!(root.initial_complete);
         assert!(matches!(root.value, Value::Ko(_)));
         for (movement, expected) in root.initial {
-            let branch = game.continue_after(&[movement], 100_000, Some(OutputMode::ValueLine)).unwrap();
+            let branch = game
+                .continue_after(&[movement], 100_000, Some(OutputMode::ValueLine))
+                .unwrap();
             assert_eq!(branch.turn, Color::Black);
             let solution = branch.report.unwrap().solution.unwrap();
             assert_eq!(solution.value, expected);
@@ -714,8 +853,20 @@ mod tests {
     fn detail_budget_can_expire_after_the_value_is_known() {
         let mut board = Board::new(3);
         let target = Point::new(0, 0);
-        board.set(target, Some(Stone { color: Color::White, fixed: false }));
-        board.set(Point::new(1, 0), Some(Stone { color: Color::Black, fixed: false }));
+        board.set(
+            target,
+            Some(Stone {
+                color: Color::White,
+                fixed: false,
+            }),
+        );
+        board.set(
+            Point::new(1, 0),
+            Some(Stone {
+                color: Color::Black,
+                fixed: false,
+            }),
+        );
         let game = Game::new(&board, Color::Black, &[target], &[Point::new(0, 1)]).unwrap();
         let value_only = game.solve(1_000, OutputMode::Value).unwrap();
         let work = value_only.rule_states + value_only.attack_states + value_only.board_states;
@@ -726,7 +877,9 @@ mod tests {
         assert!(!solution.initial_complete);
         let solution = solve(1_000, OutputMode::InitialValues);
         assert!(solution.initial_complete);
-        assert!(solution.initial.contains(&(Some(Point::new(0, 1)), Value::Dead)));
+        assert!(solution
+            .initial
+            .contains(&(Some(Point::new(0, 1)), Value::Dead)));
         assert!(solution.initial.iter().any(|(point, _)| point.is_none()));
         assert!(solution.line.is_none());
 
@@ -760,7 +913,11 @@ mod tests {
             }),
         );
         let game = Game::new(&board, Color::Black, &[target], &[capture]).unwrap();
-        let solved = game.solve(100, OutputMode::ValueLine).unwrap().solution.unwrap();
+        let solved = game
+            .solve(100, OutputMode::ValueLine)
+            .unwrap()
+            .solution
+            .unwrap();
         assert_eq!(solved.value, Value::Dead);
         let line = solved.line.unwrap();
         assert_eq!(line.steps[0].point, Some(capture));
@@ -782,7 +939,11 @@ mod tests {
         board.set(second, stone);
         let game = Game::new(&board, Color::Black, &[first, second], &[]).unwrap();
         assert_eq!(
-            game.solve(50, OutputMode::Value).unwrap().solution.unwrap().value,
+            game.solve(50, OutputMode::Value)
+                .unwrap()
+                .solution
+                .unwrap()
+                .value,
             Value::Alive
         );
         board.set(Point::new(1, 0), stone);

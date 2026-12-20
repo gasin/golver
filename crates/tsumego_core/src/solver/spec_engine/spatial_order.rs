@@ -173,7 +173,11 @@ impl SpatialBoard {
         // All cells contribute to the four directional scans. Only empty
         // playable points consume final scores. Residual layers still need
         // the activations at every neighbor.
-        let needed = if residual.is_some() { Bits::MAX >> (128 - self.patches.len()) } else { playable };
+        let needed = if residual.is_some() {
+            Bits::MAX >> (128 - self.patches.len())
+        } else {
+            playable
+        };
         for q in points(needed) {
             let features = &mut fields[q];
             let patch = &self.patches[q];
@@ -258,10 +262,17 @@ mod tests {
         let board = SpatialBoard::new(&grid, &patches);
         let weights = SpatialWeights::new(&[0.2; DIRECTIONS * CHANNELS * HIDDEN]);
         let local = [[[0.1; HIDDEN]; 1 << CHANNELS]; PATCH];
-        let evaluate = |mask| board.evaluate(
-            [1, 2, 0xfff, 2, 0, 0xfff], mask, &weights, &local,
-            [0.0; HIDDEN], [1.0; HIDDEN], None,
-        );
+        let evaluate = |mask| {
+            board.evaluate(
+                [1, 2, 0xfff, 2, 0, 0xfff],
+                mask,
+                &weights,
+                &local,
+                [0.0; HIDDEN],
+                [1.0; HIDDEN],
+                None,
+            )
+        };
         let full = evaluate(0xfff);
         let selected = evaluate(0x804);
         for q in 0..12 {

@@ -774,17 +774,14 @@ name = "tsumego_core"
 version = "0.1.0"
 dependencies = [
  "hashbrown",
- "serde",
- "serde_json",
  "smallvec",
  "thiserror",
 ]
 
 [[package]]
-name = "tsumego_integration"
+name = "tsumego_fixtures"
 version = "0.1.0"
 dependencies = [
- "clap",
  "serde",
  "toml",
  "tsumego_core",
@@ -795,9 +792,7 @@ dependencies = [
 name = "tsumego_sgf"
 version = "0.1.0"
 dependencies = [
- "serde",
  "thiserror",
- "toml",
  "tsumego_core",
 ]
 
@@ -819,9 +814,9 @@ dependencies = [
  "axum",
  "serde",
  "tokio",
- "toml",
  "tower-http",
  "tsumego_core",
+ "tsumego_fixtures",
  "tsumego_sgf",
 ]
 

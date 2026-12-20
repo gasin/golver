@@ -30,4 +30,4 @@ curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$vers
 printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check
 tar -xzf "$archive" -C "$build_tools" "$release/wasm-bindgen"
 
-PATH="$build_tools/$release:$PATH" bash web/build-static-preview.sh "$@"
+PATH="$build_tools/$release:$PATH" bash web/build-browser.sh "$@"

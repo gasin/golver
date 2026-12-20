@@ -49,7 +49,12 @@ pub(super) fn small_target_eyes(grid: &Grid, board: Board, goals: Bits) -> Bits 
     eyes
 }
 
-fn dame_regions_matching(grid: &Grid, board: Board, wall: Bits, include_chain: impl Fn(Bits) -> bool) -> Bits {
+fn dame_regions_matching(
+    grid: &Grid,
+    board: Board,
+    wall: Bits,
+    include_chain: impl Fn(Bits) -> bool,
+) -> Bits {
     let empty = grid.on_board & !board.occupied();
     let wall_neighbors = grid.adjacent(wall);
     let defenders = board.stones(Side::Defense);
@@ -127,7 +132,8 @@ mod tests {
                     let area = grid.block(p, grid.on_board & !defenders);
                     rest &= !area;
                     let boundary = grid.adjacent(area) & !area;
-                    if area.count_ones() <= 2 && boundary != 0
+                    if area.count_ones() <= 2
+                        && boundary != 0
                         && points(goals).any(|q| boundary & !grid.block(q, defenders) == 0)
                     {
                         eyes |= area;
@@ -137,7 +143,10 @@ mod tests {
                 assert_eq!(small_target_eyes(&grid, board, goals), eyes & empty);
                 grid.region = 0b101_010_101;
                 let isolated = eyes & !grid.adjacent(eyes);
-                assert_eq!(small_target_eyes(&grid, board, goals), isolated & grid.region & empty);
+                assert_eq!(
+                    small_target_eyes(&grid, board, goals),
+                    isolated & grid.region & empty
+                );
             }
         }
     }

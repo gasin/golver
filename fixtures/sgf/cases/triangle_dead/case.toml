@@ -1,8 +1,6 @@
-max_region_points = 400
+note = "White to play in the corner."
 
 [expect]
 load = "ok"
 validate = "ok"
 life = "Dead"
-
-note = "ゴールデンは生き（専門家想定）。現状ソルバは Unsettled。"

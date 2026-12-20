@@ -1,7 +1,6 @@
-max_region_points = 361
 note = "星川愛生棋士の6図の一手ヨセ二段コウを反転。黒のヨセが入る直前。"
 
 [expect]
 load = "ok"
 validate = "ok"
-life = "-"
+life = "Ko"

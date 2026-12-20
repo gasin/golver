@@ -1,145 +1,147 @@
-# 現行ソルバの探索仕様
+# Search algorithm
 
-SGF で着手範囲 `XQ` を明示した問題を扱う。守りは生存対象の色で、値を最大化する。攻めは値を最小化する。値の順序は死に < コウ < 生き。再訪とコウ値の定義は tsumego-spec に従い、Golver の着手制限と早期判定の条件は [探索規則と仮定](SEARCH_RULES.md) に定める。 [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html)
+The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html) defines revisits and ko. See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
 
-[盤面・局面・履歴・キャッシュのデータ構造](SEARCH_DATA.md)
+## Entry points
 
-## 探索の入口
+[Game::solve](../crates/tsumego_core/src/solver/tsumego_spec.rs) checks the root board first. Choose one `OutputMode` per call.
 
-| 要求 | 既定の探索 |
+| Mode | Request | Search |
+| --- | --- | --- |
+| `Value` | CLI default or Axum | Expand positions as comparisons require them. The CLI also supports `--breadth-first` |
+| `ValueLine` | `--show-value-line` | Establish the value, then reconstruct one optimal line with history |
+| `InitialValues` | `--show-initial-values` or browser | Compare every legal move on a shared graph and take the optimum |
+
+Dynamic value and line searches propagate terminal proofs separately with and without ko threats. With the CNN enabled they also try [finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) on the same graph and budget. Order by predicted proof cost and double the depth after trying both sides. A root proof settles the value.
+
+Since the last local expansion or start, count generation requests for expanded but unclosed positions. When these exceed fresh expansions, [expand locally](../crates/tsumego_core/src/solver/spec_engine/board_builder/closed_region.rs) up to known irreversible transitions and closed positions, record strongly connected component exits and resume the comparison.
+
+### All first moves and memory limits
+
+[Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) skips local batch expansion. Try moves with more on-board neighbors on the trimmed board first, ignoring occupancy. Keep generation order on ties and pass last. Report progress in completion order and return the original order. Reuse boards and proofs. A winning sibling reply supplies only a coordinate. Recheck legality and value. Evaluate moves outside the reduced area separately.
+
+The browser and CLI share the bundled model and first-move order. The CLI supports `--model`. Build a separate proof table excluding threat moves if threats are already disabled at the displayed root. After trial play, translate earlier positions in the interval to graph IDs and carry resource totals and previously occupied points forward. Even on interruption, reject proofs conflicting with history.
+
+On browser memory exhaustion, keep established moves and evaluate remaining moves in fresh Workers. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. Stop when the side to move has its best possible outcome. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
+
+Both shared and split searches first test a win for the previous player. After an attack, one reply reaching at least ko rules out death. Proving death requires every reply. Try the opposite boundary next, then refine ko on the expanded graph.
+
+### Proof-number search
+
+[Depth-first proof-number search](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) asks whether defense can reach or exceed a threshold, with either inclusive or strict comparison. After testing life and death, defense tries to attain the upper bound. Failure lowers it. On attack, test whether defense can exceed the lower bound. Success raises it. Only matching bounds establish a value.
+
+For `n` candidates and zero-based rank `i`, start an unexplored child at proof number 1 and disproof number `1 + i × n`. For the player to move take the minimum unresolved child disproof number and the sum of child proof numbers respectively. Explore the minimum. Switch at `s + 1` for runner-up `s`. After rejecting a move, allow `2s + 1` for defense proving life, attack proving death and either side comparing ko. Respect parent limits. When the leading move loses outright, reset an unexplored new leader's disproof number to 1.
+
+Resume suspended branches at the same comparison and history. With multiple candidates, recheck previously acquired proofs. Across a history reset, match position and both resource flags. Otherwise check repetition and ancestor ranks. This check never expands an unexplored child.
+
+## Board and history checks
+
+Trim to stones, playable points and their on-board neighbors, up to 128 points. A board comprises stones and surviving representatives, one per initial target chain. A captured target stays gone if a stone returns. Position adds turn and ko ban. State adds resource flags, current revisit interval and resource valuation from the beginning.
+
+[Move generation](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) uses the [reduced area and dame rules](SEARCH_RULES.md#geometry), allowing paths through capturable stones. Use original `XQ` for liberties, capture, trial play and displayed first moves. `MA` is a mark. A move needs a liberty after capture. Passing always switches turns and clears the ban. Immediate recapture consumes one active ko threat. Extending the external wall resets the interval.
+
+1. [Check the board](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs). Losing every target means death. One survivor immune even to consecutive attacks means life. Check external liberties and simulated liberty-filling captures of targets and other defending chains. During generation also recognize complete capture, external liberties and independent eyes. The shortcuts below use alternating play.
+2. For a new position, continue play. For a repeat, compare the cycle since the previous identical position, including turn and ban. Resource flags remain constant within an interval. Apply the first matching row.
+
+| Cycle | Decision |
 | --- | --- |
-| 値のみ（CLI の既定、Axum） | 現在の履歴で [df-pn](#証明数探索) により値を比較し、必要になった局面の合法手を展開する。 |
-| 最善値と代表手順（CLI の `--show-value-line`） | 値のみと同じ探索で値を確定し、履歴を引き継ぎながら最善値を保つ手を各手番で一つ選ぶ。 |
-| 初手ごとの最善値（CLI の `--show-initial-values`、ブラウザの自動計算） | 共有する盤面グラフ上で [df-pn](#証明数探索) により各合法初手の値を求め、その最大値または最小値を局面全体の値とする。 |
+| Nonzero pass or ko-threat balance | First nonzero balance in that order gives life if positive, death if negative |
+| A threat was spent | Ko. Compare rational long-run pass and threat means, then their first-order corrections, lexicographically |
+| No pass | Life |
+| Pass resource active | Freeze the periodic pass valuation, disable passes as a resource and continue |
+| Ko resource active | Freeze threat valuation, disable threats and continue |
+| Both disabled | Life |
 
-Rust の `Game::solve` では、出力を `OutputMode::Value`、`OutputMode::ValueLine`、`OutputMode::InitialValues` のいずれかで指定する。代表手順と全初手の値が両方必要な場合は、それぞれのモードで計算する。
+[Resource invalidation](../crates/tsumego_core/src/solver/spec_engine/history.rs) clears revisit history without advancing play. Keep the position and accrued valuation. Passes remain legal with zero balance change when disabled. Pass-only cycles follow the same table.
 
-すべてのモードで根の盤面終端を先に調べる。値のみと代表手順の動的展開では、コウ材付き着手の可否ごとに盤面終端の証明を伝播する。CNN が有効なら、同じグラフと予算で有限手数の終端証明も試す。証明コスト用 CNN で着手を並べ、攻め・守りの双方を試すたびに手数の上限を倍にする。根の証明が得られれば値が確定し、代表手順を求める場合はその復元へ進む。
+After defense, two separate regions bounded only by one target chain and board edges suffice if all their empty points touch the chain. Each region retains a liberty while the chain stands and one move cannot fill both. Regions may contain attackers.
 
-値のみと代表手順の動的展開では、探索開始時または前回の局所展開の終了時点から数えた展開済み・未閉鎖局面の候補生成要求が、新規展開数を超えると、その局面から既知の不可逆な遷移と閉鎖済みの局面までを展開する。強連結成分の出口を記録し、同じ局面から比較を続ける。値のみの場合は `--breadth-first` を指定できる。 [探索の入口](../crates/tsumego_core/src/solver/tsumego_spec.rs) · [探索本体](../crates/tsumego_core/src/solver/spec_engine.rs) · [局所展開](../crates/tsumego_core/src/solver/spec_engine/board_builder/closed_region.rs) · [有限証明](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs)
+For L1, two adjacent empty points enclosed by two defending chains, each touching both points, can share an eye if the region touches at most one board edge. Virtually connect at one point and test life. After an invasion, defense can connect at the other point and capture. This relies on alternating replies.
 
-### 全初手の計算とメモリ上限
+### Local life
 
-CLIとブラウザの全初手計算では、同じ着手順で初手を読み、問題の開始時にコウ材が有効なら、探索中のコウ材無効区間には専用の終端証明表を作らない。既定のCNNは両方で同梱モデルを使い、CLIで別の重みを使う場合は `--model` で指定する。上限までに最善値が確定した場合は、その値と計算済みの初手を保持する。
-
-共有探索の初手は、切り詰めた盤で上下左右の隣接点が多い順に読む。石の有無は問わず、同数なら生成順を保ち、最後にパスを読む。先に読んだ初手の盤面や終端証明を後続の初手で再利用できる。値のみの探索で行う局所的な一括展開は、全初手の共有探索では起動しない。途中経過は確定順に通知し、完了時の返り値は元の順に戻す。 [初手の評価と通知](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs)
-
-共有グラフの根でも、直近に相手の勝ちを確定させた盤上の応手を、別の初手に対する順位付けに使う。引き継ぐのは着点だけで、合法性と値はその初手の履歴で調べる。探索範囲外から補う初手は個別に評価する。
-
-試し打ち後も、表示中の局面を共有グラフの先頭に置き、全合法手を評価する。再訪区間に残る局面は同じグラフの ID に変換し、各時点の資源集計と区間内の既占有点を引き継ぐ。計算が途中で止まった場合も、過去の局面と衝突する終端証明から勝敗を確定しない。表示中の局面ですでにコウ材が無効なら、コウ材付きの手を除いた証明表も作る。
-
-ブラウザでメモリ上限に達した場合は、確定済みの初手を引き継ぎ、残った初手を順番に新しい Worker で評価する。初手の値がメモリで止まったときは、さらに一段、相手の応手ごとに評価できる。分割後は各枝の値を df-pn で求める。どの Worker も元の問題から着手を再生するため、資源と再訪の履歴を含めて判定する。生きまたは死にでその手番側の最善値が確定する場合は残りの応手を省ける。試行の合計時間はUIの制限時間に収める。初手の値は確定するたびに盤上と一覧へ反映し、上限に達した場合も確定済みの値は表示する。コウを最善手として表示するのは、全初手の比較が終わったときとする。
-
-共有グラフで各初手を読むときと、分割後に値だけを求めるときは、直前に打った側の勝ちを先に調べる。守りの着手後なら生き、攻めの着手後なら死にを先に調べる。
-
-例えば攻めの着手後に、守りがコウ以上にできる応手を一つ見つければ、死にの確認はそこで打ち切れる。逆に、調べた応手がすべて死になら、残りの応手も確認する必要がある。
-
-生死が確定しなければ逆の境界を調べ、それでも確定しなければ展開済みの局面を使ってコウの値を求める。
-
-### 証明数探索
-
-[深さ優先証明数探索（df-pn）](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) は、現在の局面で「守りがこの値以上を取れるか」または「この値を超えられるか」を判定する。初手を省くためには使わない。
-
-生死の確認後にコウの上下界が異なる場合、手番側が有利な境界を維持できるか調べる。守りが応じるときは上界以上を確保できるかを問い、できなければ上界を下げる。攻めが応じるときは守りが下界を超えられるかを問い、超えられれば下界を上げる。上下界が一致した値だけを確定値として返す。
-
-**応手の切り替え**　証明数と反証数は読みの優先順位に使う。候補数を n、0 始まりの順位を i とすると、未探索の子の初期値は証明数 1、反証数 1 + i × n。手番側の証明数は未解決の子の反証数の最小値、反証数は子の証明数の合計とする。
-
-子の反証数が最小の手を読み、次点を s として s + 1 で切り替える。一手以上を退けた後は、生きを証明する守り、死にを証明する攻め、コウの比較中の双方で 2s + 1 まで延長する。親からの上限を優先する。先頭の手が生死で負けと確定し、新しい先頭が未探索なら、その子の反証数を 1 に戻す。
-
-**再開**　保留した枝は同じ比較・同じ手順で再開する。複数の候補が残っていれば、保留中の子に別の枝で得た証明を使えるか再確認する。履歴を切れる手では局面 ID と両資源の有効状態が一致した確定勝者を使える。履歴が続く手では再訪と祖先の証明順位を確認する。未探索の子をこの照合のために展開することはない。
-
-## 盤面と状態の検査
-
-盤面の識別には石配置と残存対象を使う。局面は盤面に手番とコウ禁を加えたもの。探索状態はさらにパス資源・コウ資源の有効フラグ、現在の区間の再訪履歴、初手からの資源評価を持つ。対象は初期の連ごとに代表点を一つ指定でき、捕獲された対象は、その点に石が戻っても復活しない。空白を切り詰める際は石、着手点、それぞれに隣接する盤上点を残し、切り詰め後は最大128交点を扱う。
-
-探索の盤上候補は、[探索上の着手範囲](SEARCH_RULES.md#用語と定義) の空点から生成する。経路には捕獲可能な石の点も含める。守り番では [対象駄目](SEARCH_RULES.md#駄目と対象駄目) と [対象連が囲む二点以下の領域](SEARCH_RULES.md#対象連が囲む二点以下の領域) への着手を除く。攻め番では、残存対象の代表点が1つのときに[対象駄目を座標順の先頭1手に絞る](SEARCH_RULES.md#攻めの対象駄目の仮定)。全初手の列挙と試し打ちは `XQ` 内の通常の合法手を使う。呼吸点と捕獲の判定には元の `XQ` を使う。
-
-`XQ` がある問題では外部呼吸点で石の捕獲可否を判定する。`MA` は盤面上の印として扱う。
-
-相手石を捕獲した後に呼吸点がある手が合法。パスはいつでも選べ、手番を渡してコウ禁を解除する。コウ禁の点に打つには有効なコウ資源が必要で、その手でコウ材を一つ使う。外壁を伸ばした手は不可逆なので次の局面から再訪履歴を新しく始める。 [盤面](../crates/tsumego_core/src/solver/spec_engine.rs) · [合法手と探索候補の生成](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs)
-
-状態の検査は、盤面終端、再訪、次の着手の順で進む。
-
-1. 残存対象がなければ死に。攻めだけが着手を続ける仮想手順でも捕獲できない対象が一つでもあれば生き。実装は外部呼吸点を確認し、対象または他の守りの連を、呼吸点を埋める手だけで捕獲できるか調べる。着手生成中に分かる対象の全捕獲、対象連の外部呼吸点、対象連が囲う二つの独立した領域も盤面終端に使う。下記の囲いでは、どちらが先でも交互着手で攻めが捕獲を強制できる形を盤面の死にとする。
-2. 現在の区間で初出なら合法手を読む。再訪なら、前に同じ局面が出た時点から今回までを周期とし、次の表を上から適用する。資源の有効フラグは同じ区間内で一定で、コウ禁も一致する必要がある。
-
-| 周期の条件 | 結果 |
-| --- | --- |
-| パス差またはコウ材差がゼロ以外 | パス差、コウ材差の順で最初の非ゼロ成分を見て、正なら生き、負なら死に。 |
-| コウ材付き着手がある | コウ。パスとコウ材の長期平均、パスとコウ材の一次補正の順で、四成分を有理数として辞書順に比較する。 |
-| パスがない | 生き。 |
-| パス資源が有効 | パス列を周期化して評価を確定し、パス資源を無効化して続行。 |
-| コウ資源が有効 | それまでのコウ材消費列の評価を確定し、コウ資源を無効化して続行。 |
-| 両資源が無効 | 生き。 |
-
-資源の無効化は手数を進めず、盤面・手番・コウ禁を保って再訪履歴を空にする。無効化後もそれまでの資源評価を引き継ぐ。パス資源が無効なパスは資源差を変えない。パスだけの周期も、この再訪規則で判定する。 [盤面終端の判定](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) · [終端と再訪の検査順](../crates/tsumego_core/src/solver/spec_engine.rs) · [資源計算](../crates/tsumego_core/src/solver/spec_engine/history.rs)
-
-守りの着手後、周囲が対象連と盤端だけで、内側の空点がすべて対象連の呼吸点である領域が二つあれば、生きと判定できる。領域には複数の空点や攻め石があってもよい。対象連が残っている間は、それぞれの領域で攻め石の呼吸点をすべて埋められず、最後の一手で両方を同時に埋めることもできない。 [独立した閉領域の判定](../crates/tsumego_core/src/solver/spec_engine.rs)
-
-互いに隣接する二つの空点を守りの二連が囲み、両連とも両方の点に接し、領域が触れる盤端が高々一辺なら、二連で一眼を共有できる。片方の点に仮の守り石を置いて二連をつなぎ、つないだ連が生きなら元の盤面も生きと判定する。片方の連に別の眼が一つある形や、外部呼吸点につながる形がこれに当たる。
-
-攻めの一手では二点を同時に埋められず、どちらの連にも呼吸点が残る。守りが残った点でつなぐと、相手が共有眼に打っていればその石を取って眼が残る。この判定は攻めが二連打する前に守りが応手を打てることに基づく。元の盤面での値の保存は [L1](SEARCH_RULES.md#規則別の証明状況) で管理する。
-
-### 内部領域の生き形（L2）
-
-一つの対象連と盤端だけで囲まれた連結領域を `C` とする。空点と攻め石を合わせて 4〜6 点で、全点が着手範囲内にあり、攻め石の位置も含めて全点がその対象連に隣接する場合に使う。共有眼や仮想対象連による連結は使わない。
-
-攻めが領域外に打つかパスしたら、守りはパスして待てる。攻めが内側に打ったら、守りは内側に一手応じて対象連を伸ばす。この方針で次を満たす配置をビルド時に列挙する。
-
-1. 領域内に空点が二つ以上ある。
-2. 内側への攻めの各合法手に対し、守りの応手が少なくとも一つある。捕獲を反映した後、守りの着点を除いた領域が二つ以上に分かれるか、残る一領域が同じ条件を満たす。
-
-分かれた各領域には、最後の呼吸点を失った攻め石を除くと空点が残る。守りの各応手は必ず対象連に接続するため、石を取っても領域は一点ずつ小さくなる。攻めは内側の一手で対象連を取れず、守りの応手にコウ材も要らない。
-
-例えば、次の五点では、攻めが一方の空点を詰めれば守りは他方で四子を取る。残った四点は一本道になり、次の攻めに応じて二眼に分けられる。守りから内側を先に詰める必要はない。
+L2 uses a connected four- to six-point pocket of empties and attackers entirely in the area, bounded by a single actual target chain and board edges. Every point must touch that chain. Defense can pass after outside play. The build table requires at least two empty points and a defensive extension after every legal internal attack. After captures, removing the extension must split the pocket or leave one smaller qualifying pocket. Each component retains an empty point. Replies connect directly and require no threat.
 
 ```text
-───────  盤端
+───────  board edge
 ○ ○ ● ● ○
 ○ ・ ● ○ ○
 ○ ○ ・ ○ ○
 ○ ○ ○ ○ ○
 ```
 
-○ は同じ対象連、● は攻め石、・は空点。実行時は [X2 と同じ隣接関係と攻め石の配置](#内部領域の事前計算) で生き形の表を引く。該当する領域があれば外の呼吸点の数によらず生きとする。表にない形はほかの判定に委ねる。
+White is the target. After Black fills one vacancy, White captures four at the other. The remaining path can split into two eyes. Use the [pocket key](#pocket-table) regardless of outside liberties. A miss leaves other checks available. See [L1 and L2 obligations](SEARCH_RULES.md#proof-status).
 
-この判定は交互着手が前提で、攻めの連打に対する無条件生とは区別する。初めて打ち切る時点での値の保存は [L2](SEARCH_RULES.md#規則別の証明状況) で管理する。
+## Enclosed targets
 
-### 外部石で囲まれた対象連の死に
+### Eye potential
 
-残存対象が一つの連にまとまっているときは、対象連と両側の外部石を残し、ほかの石の位置も守りが使える空点として考える。K1 では領域ごとに眼の候補を調べ、眼の候補がない閉じた領域の呼吸点を除いて、残るすべての呼吸点に接する守りの別連を仮想的に対象連に含める。内側の形と外側の眼の候補はこの共通の境界で調べる。着手範囲外の点が対象連にも攻めの外部石にも含まれず、そこに届くなら、将来の外部呼吸点が残り得る。
+[Enclosed death](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs) assumes K1 at the **first cutoff**. The test ignores turn, ko ban and resources. [Later histories can differ](SEARCH_RULES.md#why-history-matters). A potential eye can stay empty while the target connects to all its on-board neighbors. Include reachable capturable stones as future empty points. A false eye fails if connection requires filling it.
 
-**暫定仮定（K1）。** 対象側の領域が外部呼吸点と守りの外部石から隔てられ、下記の眼の候補が必要数に届かないとき、この判定で最初に探索を打ち切る状態の最善値は死にと仮定する。実装は手番・コウ禁・資源・履歴を参照しないが、打ち切り後も着手を許した任意の履歴にこの結論を延長することはできない。 [履歴を区別する例](SEARCH_RULES.md#履歴を区別する例)
+Use [geometry notation](SEARCH_RULES.md#geometry) and `Comp(U)` for connected components. With no survivors the caller declares death. Otherwise take the first surviving point `g` in row-major order. Require `G ⊆ T` and `L ⊆ M`.
 
-眼の候補は、対象連の現在の呼吸点に加え、守りが伸びて到達できる空点を含む。候補点を一つ空けたまま、その上下左右の盤上点すべてを対象連からつなげられるかを調べる。複数の点からなる眼でも、領域の端に一つ空点を残しながら他を埋められるので、この検査の候補に含まれる。欠け目を囲む石をつなぐには欠け目そのものを埋めるしかない場合、その点を眼として残せない。 [到達可能性による判定](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs)
+```text
+T = Reach(D, {g})                 target chain
+L = E ∩ N(T)                      liberties
+W = Reach(A, H_A ∪ N(E \ M))     attacking wall
+I = A \ W                         other attackers
+U = P ∖ (T ∪ W)
+Q₀(C) = { p ∈ C ∖ N(W) | N({p}) ⊆ Reach((T ∪ C) ∖ {p}, T) }
+J = ⋃ { C ∈ Comp(U) | C ⊆ M ∧ Q₀(C) = ∅ }
+L′ = L ∖ J
+S = ⋃ { C ∈ Comp(D ∖ T) | L′ ⊆ N(C) }    if L′ ≠ ∅, else ∅
+V = T ∪ S                                  if S ⊆ M, else T
+Lᵥ = E ∩ N(V)
+```
 
-内側と外側の領域を区別し、外側の領域にも同じ眼の候補の定義を適用する。内側に死に形が一つある場合は外側に眼の候補が一つでもあるか、内側がない場合は外側に互いに隣接しない眼の候補が二つあるかを調べる。到達可能点にある取れる攻め石の位置も、捕獲後に空くので検査に含める。対象側から分断された石は外壁を伸ばす判定の範囲外となる。
+Ignore closed eyeless regions only when comparing shared liberties. Keep all liberties in open or potentially eyed regions. Include a sharing chain once, without iterating, and retain its own liberties. Dame generation stays unchanged.
 
-#### 外壁への仮編入
+```text
+F = { C ∈ Comp(P ∖ (V ∪ W)) | C ∩ N(V) ≠ ∅ }
+B(C) = N(C) ∖ (C ∪ V)
+K = { C ∈ F | B(C) = ∅ }                  internal pockets
+R = ⋃ { C | C ∈ F ∖ K }                   exterior
+Q = { p ∈ R ∖ N(W) | N({p}) ⊆ Reach((V ∪ R) ∖ {p}, V) }
+```
 
-対象側の領域が外部から閉じている場合、攻めの連を外壁に仮編入し、残る領域に互いに隣接しない眼の候補が二つなければ死にと判定する。実際の盤面・合法手・履歴は変更しない。守りの全応手は列挙しない。
+Combine internal shapes and exterior eye potential only under all these conditions.
 
-対象連を `T`、空点を `E`、着手範囲を `M` とする。第0段は実際の攻めの外壁 `W₀`、対象連から届く範囲 `U₀ = Reach(T ∪ (M ∖ W₀), T)`、予約済みの点 `S₀ = ∅` から始める。第 `i` 段で閉じている条件は `N(Uᵢ) ⊆ M ∪ T ∪ Wᵢ` とする。
+```text
+∅ ≠ Lᵥ ⊆ M
+V ∩ H_D = ∅
+|K| ≤ 1
+∀ C ∈ F, C ⊆ M
+∀ C ∈ K, C ∩ D = ∅ ∧ AtMostOneEye(C, C ∩ I)
+∀ C ∈ F ∖ K, C ∩ I ≠ ∅ ⇒ C ∩ Q = ∅
+```
 
-**守りが先に打てない接続点（K4）**
+With one pocket require `Q = ∅` for death. With none require no nonadjacent pair in `Q`. An exterior containing removable attackers must remain eyeless after removal. The area condition excludes routes to external defenders since they touch an external liberty. If decomposition fails, revert to actual `T` and test the closed reachable exterior with no pocket. Neither moves nor shared board data change.
 
-元から閉じた領域に限り、以下の予約を二点接続より先に一度だけ行う。
+`AtMostOneEye(C,J)` accepts X2 or the following shapes, where `J` denotes attackers inside and `d` counts internal neighbors.
 
-- `p ∈ E ∩ M ∩ U₀ ∩ N(W₀)` のうち、盤上の隣接点がすべて攻め石の点を候補とする。実際の外壁に接することが必要で、仮編入した連は接続先にしない。
-- 候補点に接する攻めの連を、外壁を除いて数える。同じ連に複数方向から接しても一連と数える。二連以上に接する点を一連だけに接する点より優先し、各グループ内では添字順に調べる。
-- `p` に接する外壁以外の攻めの連が一つ以上あり、どれも未編入で、`p` も未予約であることを要する。
-- 各連について `p` 以外の予備の呼吸点を一つずつ選ぶ。連は `p` に接する石の最小添字順、呼吸点は `E ∩ M ∩ U₀` の未予約点から添字順で選び、同じ点を二度選ばない。一連でも選べなければ、その `p` での選択をすべて取り消す。組み替えは試さない。
-- 成功したら各連をまとめて仮編入し、`p` と予備の呼吸点をすべて予約する。処理後の外壁と予約集合で `W₀, S₀` を更新し、`U₀` を再計算してから二点接続に進む。
+| Shape | Condition |
+| --- | --- |
+| One or two points | Always |
+| Three points | Attacker at degree two |
+| Four-cycle | Except exactly two opposite attackers |
+| Four-point path | Exactly both middle points occupied by attackers |
+| Degree sequence 1,1,1,3 | Attacker at the junction with at least two empty neighbors |
 
-予備の呼吸点が残る間は、守りが `p` に打っても攻め石を一つも取れず、自殺手になる。守りがいずれかの予備の呼吸点を埋めたら、攻めは `p` に打つ。各連は少なくとも `p` を呼吸点に残しており、この一手ですべて実際の外壁につながる。
+### Virtual walls
 
-**二点接続（K2・K3）**
+Use actual `T`, attacking wall `W₀`, `U₀ = Reach(T ∪ (M ∖ W₀), T)` and reservations `S₀ = ∅`. Closed means `N(Uᵢ) ⊆ M ∪ T ∪ Wᵢ`. Temporarily extend the wall for eye testing only.
 
-1. `Uᵢ` 内の未編入の攻めの連を盤上の添字順で調べる。連と `Wᵢ` の両方に接する `(Uᵢ ∩ M ∩ E) ∖ Sᵢ` の空点から、他の連がこの段で確保した点を除く。二点以上あれば添字順の先頭二点をその連に確保する。
-2. 二点を確保できた連の和集合を `Jᵢ`、確保した点の集合を `Lᵢ` とする。`Wᵢ₊₁ = Wᵢ ∪ Jᵢ`、`Sᵢ₊₁ = Sᵢ ∪ Lᵢ`、`Uᵢ₊₁ = Reach(Uᵢ ∖ Jᵢ, T)` とする。
-3. 追加できる連がなくなれば、最後の外壁と到達範囲で眼の候補を調べる。追加があるたびに未使用の空点が二点以上減るため、必ず停止する。
+**K4** runs once before paired connections in initially closed regions. Consider `p ∈ E ∩ M ∩ U₀ ∩ N(W₀)` surrounded on board by attackers. Prefer points touching multiple distinct non-wall chains, then single chains, in index order. Require an unreserved point and all adjacent non-wall chains still unassigned. In order of smallest touching stone index, reserve one distinct spare liberty per chain from unused `E ∩ M ∩ U₀` excluding `p`, lowest index first. Roll back the entire attempt on failure without backtracking. On success reserve `p`, add the chains, then update the wall, reservations and reachability before K2. Playing at `p` first would be suicide for defense. Filling a spare allows attack to connect at `p`.
 
-仮編入前に領域が開いている場合は、従来の一段判定だけを許す。仮編入で領域が閉じ、眼の候補が不足し、かつ `R₁ = U₁ ∖ T` について次の全条件を満たす場合に限り死にとする。
+**K2 and K3** scan remaining reachable attacking chains by index. Reserve the first two unused empty points touching both chain and current wall in `Uᵢ ∩ M`, skipping chains without a pair. For added chains `Jᵢ` and points `Lᵢ` update
+
+```text
+Wᵢ₊₁ = Wᵢ ∪ Jᵢ
+Sᵢ₊₁ = Sᵢ ∪ Lᵢ
+Uᵢ₊₁ = Reach(Uᵢ ∖ Jᵢ, T)
+```
+
+Repeat until no addition. Each addition consumes at least two points. Test for insufficient nonadjacent eyes. Originally open regions allow only one layer and require closure, insufficient eyes and all of the following for `R₁ = U₁ ∖ T`.
 
 ```text
 U₁ = U₀ ∖ J₀
@@ -147,130 +149,20 @@ L₀ ⊆ R₁ ⊆ N(T)
 |R₁ ∩ E ∩ N(W₁)| ≥ 2
 ```
 
-**接続の根拠。** 守りが未接続の組の片方に打てば、攻めは相方に打つ。K4 の予備の呼吸点に対しては上記の応手を優先する。どの予約にも触れない手やパスには、任意の未接続の組を一つつなぐ。予約は両方式の全段で重複しないため、守りの一手では各組に少なくとも一つの呼吸点が残る。接続先は必ず前の段までの連なので、つないだ石から接続をたどると実際の外壁か、別の組に呼吸点を残した連に達する。同じ段の連どうしで接続を保証し合うことはない。
+Answer an invaded pair at its partner, prioritize K4 responses, otherwise connect any outstanding pair. Reservations never overlap and connections depend on earlier layers only. This local argument leaves [history and K1 open](SEARCH_RULES.md#proof-status).
 
-この局所的な根拠だけでは、眼不足による死にの仮定や、接続前の履歴への再訪を含む値の保存は示せない。[K1〜K4 の検証状況](SEARCH_RULES.md#規則別の証明状況) · [実装](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs)
+### Pocket table
 
-#### 内側の形と外側の眼の候補の形式的な定義
+X2 accepts listed pockets up to six points including attackers, excluding pockets touching opposite edges. Apply the same exterior test `Q`. [Build-time enumeration](../crates/tsumego_core/build.rs) groups connected shapes by translation, numbers points in row-major order and keys rows by internal adjacency. Bit `i` of a `u64` records the attacker mask `i`. Use central-board contact `d(p) < 4` and require success both with and without outside dame. Beyond the direct shapes this adds 18 shapes and 78 configurations up to symmetry, or 517 oriented configurations.
 
-`enclosed_target_is_dead` の入力を、切り詰め後の盤上点集合 `P`、着手範囲 `M ⊆ P`、初期の攻め石と守り石の集合 `A₀`, `D₀`、現在の攻め石と守り石の集合 `A`, `D`、残存対象の代表点集合 `G ⊆ D` とする。各座標の差の絶対値の和が `1` のとき、二点は隣接する。隣接関係は `P` 内で定める。
+1. Defense moves first. Every vacancy must touch the target. Remove each defensive play from the pocket. Skip empty remainders and reject splits. Remove captured attackers and require the attack test for every reply. Also require it on the same pocket after filling outside dame.
+2. With one vacancy, attack succeeds without outside dame. With dame, test defense with dame on the same pocket. Otherwise require a play leaving a liberty and passing the next defense test.
 
-`N` と `Reach` は [用語と定義](SEARCH_RULES.md#用語と定義) に従う。`Comp(U) = { Reach(U, {p}) | p ∈ U }` は `U` の連結成分の集合。
+Defensive moves shrink the pocket and attacks reduce vacancies. Aggregating passes and outside fills, applying the central table at edges where defense may fail to connect, and preserving history remain open. See [oracle tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs).
 
-`G = ∅` ならこの述語の値は `false` となり、盤面終端の呼び出し側で死にが確定する。`G ≠ ∅` のとき、`g` を行優先順で最初の `G` の点とし、次の集合を定める。
+### Corner bent four
 
-```text
-E₀ = P \ (A₀ ∪ D₀)                   初期の空点
-H_A = Reach(A₀, N(E₀ \ M))            初期の攻めの外部石
-H_D = Reach(D₀, N(E₀ \ M))            初期の守りの外部石
-E = P \ (A ∪ D)                      現在の空点
-T = Reach(D, {g})                     対象連
-L = E ∩ N(T)                          対象連の呼吸点
-W = Reach(A, H_A ∪ N(E \ M))           現在の攻めの外部石
-I = A \ W                            攻めの外部石以外の攻め石
-U = P ∖ (T ∪ W)                       実際の対象連と攻めの外壁を除いた点
-```
-
-**呼吸点を共有する別連（K1）。** まず `G ⊆ T` と `L ⊆ M` を確認する。実際の対象連と攻めの外部石を除いてできる各領域を、仮想連結の前に調べる。取れる攻め石や守りの別連の点も領域に含める。
-
-```text
-Q₀(C) = { p ∈ C ∖ N(W) |
-          N({p}) ⊆ Reach((T ∪ C) ∖ {p}, T) }
-J = ⋃ { C ∈ Comp(U) | C ⊆ M ∧ Q₀(C) = ∅ }
-L′ = L ∖ J                                比較する呼吸点
-S = ⋃ { C ∈ Comp(D ∖ T) | L′ ⊆ N(C) }     L′ ≠ ∅ のとき。空なら S = ∅
-V = T ∪ S                                 S ⊆ M のとき。ほかは V = T
-Lᵥ = E ∩ N(V)                             仮想対象連の全呼吸点
-```
-
-領域内に眼の候補が一つでもあれば、その領域の呼吸点はすべて比較に残す。眼にならない呼吸点も、同じ領域の別連が取られる間に対象連を支え得るためである。着手範囲外に通じる領域も比較に残す。
-
-`J` の呼吸点を省くのは別連との比較に限る。着手生成で使う[対象駄目](SEARCH_RULES.md#駄目と対象駄目)の定義は変えない。別連だけが持つ呼吸点も `Lᵥ` に含め、外への逃げ道や別の眼を見落とさないようにする。比較は実際の対象連に対して一度だけ行い、仮想対象連からさらに別連を追加することはない。
-
-```text
-F = { C ∈ Comp(P ∖ (V ∪ W)) | C ∩ N(V) ≠ ∅ }
-B(C) = N(C) ∖ (C ∪ V)
-K = { C ∈ F | B(C) = ∅ }                  内側の領域
-R = ⋃ { C | C ∈ F ∖ K }                   外側の領域の和集合
-Q = { p ∈ R ∖ N(W) |                      外側の眼の候補
-      N({p}) ⊆ Reach((V ∪ R) ∖ {p}, V) }
-```
-
-次の条件をすべて満たすとき、内側の形と外側の眼の候補を組み合わせる。
-
-```text
-∅ ≠ Lᵥ ⊆ M
-V ∩ H_D = ∅
-|K| ≤ 1
-∀ C ∈ F, C ⊆ M
-∀ C ∈ K, C ∩ D = ∅   ∧   AtMostOneEye(C, C ∩ I)
-∀ C ∈ F ∖ K, C ∩ I ≠ ∅ ⇒ C ∩ Q = ∅
-```
-
-外側の領域に取れる攻め石がある場合、その石の位置も空けて領域全体を調べる。眼候補が一つでもあれば形の切り出しを見送る。候補がなければ、取れる攻め石を外壁に加えずに判定を続ける。
-
-内側が一つなら `Q = ∅`、内側がなければ `Q` に互いに隣接しない二点がないとき、死にと判定する。内側に残る未統合の守り石は形の判定を妨げる。領域内の各点が個別に対象連に接する必要はない。
-
-形を切り出せない場合は実際の `T` に戻す。到達範囲が外部から閉じていれば、範囲から `T` を除いた集合を `R` とし、`V = T`、`K = ∅` として眼の候補を調べる。外壁への仮編入にも仮想対象連は使わない。実際の連、合法手、再訪判定、兄弟手で共有する領域の情報は変えない。
-
-内部領域 `C` とその中の攻め石 `J` について、一眼以下と扱う条件を次で定める。
-
-```text
-AtMostOneEye(C, J) = DeadEye(C, J) ∨ X2(C, J)
-```
-
-`DeadEye(C, J)` は次の形の判定で、`X2(C, J)` は下記の事前計算による判定。どちらで一眼以下と判定しても、外側に眼の候補が一つでも残れば、この規則では死にを確定しない。点 `p` に対して `d(p) = |N({p}) ∩ C|` とする。
-
-```text
-|C| ∈ {1, 2}                         → true
-|C| = 3                              → ∃ p ∈ J, d(p) = 2
-|C| = 4 かつ ∀ p ∈ C, d(p) = 2       → |J| ≠ 2  ∨  ∃ p, q ∈ J, p と q は隣接
-|C| = 4 かつ次数が 1, 1, 2, 2       → J = {p ∈ C | d(p) = 2}
-|C| = 4 かつ次数が 1, 1, 1, 3       → ∃ p ∈ J, d(p) = 3  ∧  |N({p}) ∩ (C \ J)| ≥ 2
-それ以外                             → false
-```
-
-`∀ C ∈ F, C ⊆ M` は `Reach(U, N(T)) ⊆ M` と同値である。
-
-守り側の現在の外部石を `X_D = Reach(D, H_D ∪ N(E \ M))` とする。着手は `M` に限られるため、`E₀ \ M ⊆ E \ M` が成り立つ。上の前提 `L ⊆ M` と `T ∩ H_D = ∅` により `T ∩ X_D = ∅` となる。したがって `X_D` の各連は `D \ T ⊆ U` に含まれ、少なくとも一つの `E \ M` の点に隣接する。
-
-`Reach(U, N(T)) ∩ X_D ≠ ∅` なら、到達経路をその外部呼吸点まで延ばせるため `Reach(U, N(T)) ⊈ M` となる。攻めの外部石に接する空点を経由して守りの外部石に届く形も、この条件で判定から外れる。 [実装](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs)
-
-#### 内部領域の事前計算
-
-`X2(C, J)` は、内部領域が六点以下で、向かい合う二辺に同時に接しておらず、配置が表にあるとき真とする。六点には内部の攻め石を含める。中央・辺・隅に同じ表を使う。
-
-外側の領域 `R` には共通の眼候補判定 `Q` を使う。`R` の全点が対象連の呼吸点であることや、攻めの外部石に接することは要求しない。外側を局所読みする X3 は使わない。
-
-[ビルド時の列挙](../crates/tsumego_core/build.rs) では、上下左右で連結した一〜六点の形を平行移動でまとめ、各点を上から下、左から右に番号付けする。内部の隣接関係を行のキー、攻め石の有無を番号順に並べたビット列を整数 `i` として、`u64` の第 `i` ビットで配置の採否を表す。
-
-表の作成時には、盤の中央に置いた場合の接触集合 `{p ∈ C | d(p) < 4}` を使う。外の駄目がある場合とない場合の両方で下記の再帰が真となる配置だけを採用する。`DeadEye` で決まる配置を除くと、回転・反転をまとめて18形・78配置、向きを区別して517配置が加わる。
-
-盤端では守りの着手が対象連につながらないことがある。例えば次の左上隅では、白が左上に打っても黒がその直下に打って白一子を取り、中央の黒につながる。盤端にも中央の表を適用できることは再帰だけからは従わない。
-
-```text
-・ ● ・ ○    ● 攻め石
-・ ● ○ ○    ○ 対象連
-○ ・ ○ ○    ・ 空点
-○ ○ ○ ○
-```
-
-表の各ビットは以下の守り先の再帰で定める。
-
-1. 守り番では全空点が対象連に接することを要求する。各空点に守り石を置き、その点を領域から除く。領域が空ならその応手を飛ばし、分断されたら偽とする。呼吸点を失った攻めの連を取り除いた後、攻め番の判定が全応手で真であることを要求する。さらに、同じ領域で外の駄目を詰め終わった攻め番の判定も要求する。
-2. 攻め番で空点が一つなら、外に駄目がなければ真、あれば同じ領域で駄目ありの守り番を調べる。それ以外は、自分の連に呼吸点が残り、次の守り番で真となる着手が一つ以上あることを要求する。
-
-領域内で守りが打てば領域が縮み、攻めが打てば空点が減る。守りのパスと外の駄目詰めは上記の二条件に集約する。この集約、盤端への適用、履歴を含む値の保存は [未証明](SEARCH_RULES.md#規則別の証明状況)。[表引き](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs) · [従来の再帰・実着手との照合](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs)
-
-#### X2 の隅の曲がり四目
-
-隅に限り、通常の表とは別に次の条件で**最善値**を死にとする。盤面終端には登録しない。初手別の値を求めるときは全合法手を残す。
-
-- 再訪を処理した後で、現在の再訪区間に既出局面がなく、コウ禁もない。
-- 対象はすべて同じ連に属する。内部領域は隅から二辺に沿う L 字で、隅を曲がり角とし、他の隅まで達しない。境界は対象連だけで、領域内は空点と攻め石だけである。
-- 領域全体が着手範囲内にあり、外には対象連の呼吸点も着手範囲内の空点もない。
-
-対象は次の三形とその回転・反転に限る。いずれも手番や資源の有効・無効を問わない。図は左上隅で、● は攻め石、○ は同じ対象連の石、・は空点を表す。
+After revisit handling, with empty interval history and no ban, these five-point corner forms and their symmetries give optimal death for either turn and any resource stage. Keep all first moves. The shortcut does not mark a terminal board. All targets share one enclosing chain. The L lies entirely inside the area, stops short of other corners and leaves no external target liberties or other playable vacancies.
 
 ```text
 A           B         B′
@@ -280,90 +172,45 @@ A           B         B′
             ○ ○ ○ ○   ○ ○ ○ ○
 ```
 
-内部領域は五点。A と B では両端だけが空点で、B′ では両端と隅が空点となる。隅を空点にできるのは両辺の長さが等しい B だけである。
+Black attacks. Filling an end lets Black capture at the other. The vacant corner in B′ is suicidal for White. Black can wait for threats to expire. In `bent-001` Black passing yields death, `ab` ko and `da` life.
 
-三形とも、守りが一端を詰めれば残る一端で対象連を取れる。B′ の隅に守りが打つと自殺手になる。双方が待てばコウ材が無効になってから攻めが仕掛けられる。先に仕掛けた個々の手の値は異なり得る。例えば `bent-001` は黒パスで死に、黒 `ab` でコウ、黒 `da` で生きとなる。
+## Comparisons and ordering
 
-## 値の比較と着手順
+Check compatible proofs and immediate terminal wins before hints or CNN scoring. A threat-backed recapture that permits another back to the previous position in this interval bounds the value after terminal and repetition checks. Defense recapturing first gives an upper bound, attack a lower bound. Skip registration if that settles the comparison.
 
-候補を並べる前に、使える終端証明があるか調べる。勝ちが証明された子が一つあれば親の値が決まり、負けが証明された子には再帰せず値を与えられる。
+Use row-major ties by default. Test category 1 first, then 11, then attacking eye fills in 7. Otherwise use the highest applicable priority.
 
-動的展開では、候補の生成を終えた後、既知の有利な盤面終端を先に使う。次に、着手順のヒントや CNN を使う前に、各合法手の着手先を盤面終端の判定にかける。手番側の勝ちが一手で決まれば、残りの候補を省く。終端かどうかは盤面と残存対象ごとに保存する。
+1. Winning terminal moves, then revisits with a final value. Resource invalidation continues in normal order.
+2. Previous best comparison move for the same position and resource flags, including cutoff hints.
+3. Capture of some targets.
+4. Captures without creating a ko ban.
+5. A winning reply against a sibling, rechecked here. With CNN enabled skip this promotion for an immediately capturable attacking chain.
+6. Ordinary moves. Score groups of at least four by descending CNN score when enabled. Promote attacking connections and pressure on target liberties. Penalize self-atari and ko, charging ko captures only once. Promote defensive liberty gains. Adjust by reply history.
+7. Attacking fills surrounded by one friendly nonexternal chain, or legal defensive dame.
+8. Isolated defensive plays with one liberty.
+9. Defensive moves from 4–7 disconnected from external stones with a sole playable liberty and immediate capture without a threat.
+10. Pass.
+11. Plays forming chains of three or more with one liberty.
 
-コウ材付きで取り返した直後に、相手のコウ材付きの取り返しが現在の再訪区間内の直前の局面に戻る場合は、その再訪の評価値を上下界に使える。守りが先に取り返した場合は攻めが選べる上界で、攻めが先に取り返した場合は守りが選べる下界となる。その値で比較の真偽が確定する場合は、盤面終端と既存の再訪を先に検査した上で、候補手の登録を省く。
+Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refuting reply at B can promote playing B first within unvisited moves of the same class 1–6. Leave suspended branches and displayed move order unchanged. Noncapturing, nonterminal attacking replies may use [deferred registration](SEARCH_DATA.md#deferred-registration).
 
-df-pn が使う候補の初期順位は次のとおり。通常の同順位では盤上の点を行、列の順で読む。
+[Reply scores](../crates/tsumego_core/src/solver/spec_engine/reply_history.rs) key on side, previous point including pass and reply point. Skip missing predecessors and pass replies. Reward a favorable comparison after new expansion. Penalize outright loss only. Subtract `s / 8` rounded toward zero from score `s`, then add or subtract 128. Stably sort ordinary rank `i` by increasing `256i − s` using generation-time scores across suspensions. Share hints across histories, always recomputing values.
 
-1. 手番側に有利な盤面終端へ進む手。その次に、着手先が現在の再訪区間にあり、再訪の裁定で値が確定する手。その手を読むときに裁定値を比較する。資源を無効化して探索を続ける場合は、通常の候補順を使う。
-2. 同じ局面・資源状態で、以前の比較の最善候補になった手。打ち切り時の候補も含む。
-3. 生存対象の一部を捕獲する手。
-4. 相手石を取り、新たなコウ禁を生じない手。攻め・守りの両方に適用する。
-5. 同じ親の別候補に対して、その応手を打つ側の最良値（生きまたは死に）を確定させた盤上着手。合法なら優先し、新しい履歴で値を評価する。CNN が有効で、攻めの応手でできる連を守りが直後に取れる場合は、応手ヒントとしての優先を外す。
-6. 通常の盤上着手。CNN が有効で、この群に既定の4手以上があればモデルのスコアで並べる。攻め側は、この群の順序を盤面で補正する。外壁や味方の連につながる手、対象連の呼吸点を詰める手を繰り上げ、自分の連をアタリにする手やコウに関わる手を繰り下げる。コウ取りにはコウの減点だけを適用し、アタリの減点を重ねない。守り側は、対象連の呼吸点を増やす手を繰り上げる。この補正の後、応手の成績で通常候補内の順位を調整する。
-7. 攻め側が、自分の外部石でない一つの連だけで上下左右を囲んだ空点を埋める手。盤端では盤上の隣接点だけを見る。守り側では合法な [駄目](SEARCH_RULES.md#駄目と対象駄目) に打つ手。
-8. 守り側が味方の石に接しない点に打ち、直後の呼吸点が一つになる手。
-9. 4〜7のうち、守り側が打った連が外部石につながらず、呼吸点が着手領域内の一点だけになり、相手がコウ材を使わず直後に取れる手。
-10. パス。
-11. 着手後に打った石を含む連が3子以上になり、その連の呼吸点が1つだけの手。攻め・守りの両方に適用する。
+- [CNN](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) options include pooling into nine regions or preserving positions with four directional scans and local 5×5 features. The bundled network scores empty area points including banned points. See [training](VERIFICATION.md#cnn-models).
+- [Similar positions](../crates/tsumego_core/src/solver/spec_engine/similar_order.rs) supply winning ordinary moves for CNN all-move search. Use `--no-similar-order` or `--similar-order` where supported. Match turn, ban, survivors and flags with one or two changed intersections. Three disjoint partitions each have 4,096 slots retaining the newest match. Verify full differences and prefer closest then newest. Rank remaining moves lazily.
+- [--eye-order](../crates/tsumego_core/src/solver/spec_engine/eye_order.rs) scores potential eyes after ordinary moves across the original board, including external empties and board edges. Reward enclosure by connected or connectable defenders. Penalize distance from the target and adjacent or diagonal attackers. Exclude points touching the attacking wall. Take each component's maximum and weight the second best of the top two more heavily. Defense maximizes, attack minimizes.
+- [--threat-order](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) temporarily gives the opponent another turn with the current ban cleared. Prioritize legal ordinary plays blocking complete capture, external liberties or two independent regions.
 
-守りがコウを取る手は、1〜3 に該当しなければ 6 の通常候補に入れる。コウ材付きの取り返しも同様。相手の即時の取り返しにはコウ材が要るため、孤立したアタリや直後に取られる手としては繰り下げない。別候補への応手だったという理由だけで 5 に繰り上げることもない。
+## Terminal proofs and caching
 
-相手が別の候補への応手として B に打ち、その候補を退けたときは、自分から B に打つ手を同じ優先群（1〜6）の未探索の手の先頭に繰り上げられる。保留中の枝と表示局面の初手順は変えない。
+A finite terminal proof needs one witness on the winner's turn and all legal replies on the opponent's. Store separate proofs by threat availability. After board and repetition checks reject a proof if the interval contains a lower rank for the same winner. Ranks strictly decrease along proof paths. Include newly discovered proofs and check child repetition before using a child proof unless terminal or irreversible. On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
 
-応手の成績は、手番・直前の相手の着点（パスを含む）・応手の着点で記録する。直前の手がない場合や応手がパスの場合は更新しない。df-pn で子を読んで結果が返ったとき、次の条件で更新する。
+Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Filter disabled threat moves on read. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 
-- 新しい局面を展開して手番側に有利に比較を決めた応手は加点する。
-- 守りの応手で死に、攻めの応手で生きが確定したら減点する。コウの境界を満たせないだけの応手や、保留中の応手は減点しない。
+Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones, or leaving a strongly connected component. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
 
-成績 `s` から `s / 8`（ゼロ方向に丸める）を引き、加点時は 128 を足し、減点時は 128 を引く。通常候補の中で元の順位を `i` とし、`256i − s` の小さい順に並べる。同値なら元の順序を保つ。保留前に生成した手を後から並べる場合は、生成時の成績を使う。
+## Output and budget
 
-成績は同じ探索の異なる履歴や初手の間でも共有する。候補を省く根拠には使わず、値は現在の履歴で調べる。初手の列挙順は変わらない。 [応手の順位補正](../crates/tsumego_core/src/solver/spec_engine/reply_history.rs)
-
-1の次に11、続いて7の攻め側の眼埋めを判定する。眼埋めは過去の着手ヒントよりもこの順位を優先し、候補からは除かない。ほかの条件が重なる手には上位の順位を使う。途中の攻め番では各着手の生成時に囲いによる死にも調べる。コウ材なしで有利な盤面終端に進める場合、途中の局面ではその一手で勝ちを証明できる。
-
-全初手モードでは表示局面の全合法手を評価する。途中の攻め番では、石を取らずに盤面終端の死にも生じない手の登録を、その手を読むまで保留できる。保留した応手も合法手数に含める。 [登録と証明の扱い](SEARCH_DATA.md#全初手の探索中に登録を保留する手) · [候補選択と比較](../crates/tsumego_core/src/solver/spec_engine.rs) · [グラフの展開](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) · [CNN](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) · [攻めの着手順補正](../crates/tsumego_core/src/solver/spec_engine/attack_order.rs) · [守りの着手順補正](../crates/tsumego_core/src/solver/spec_engine/defense_order.rs)
-
-CLI では盤面全体の情報を使うモデルも読み込める。区画集約版は、盤面を縦横3区画ずつに分け、石・着手領域・対象石・コウ禁の分布を集約する。位置を保つ版は、これらの盤面データを全点の配置を保って入力し、全盤にわたる四方向の畳み込みと周囲5×5の畳み込みを合わせ、1回の推論で全着点のスコアを出す。通常候補はスコアの降順で読む。 [学習と実行](VERIFICATION.md#現行仕様のcnn)
-
-CLI の `--eye-order` は、通常候補に限って着手後の眼の作りやすさを順位に加える試験用の設定。盤面全体の空点を見て、対象連と、着手領域を通じて対象連につながり得る守り石で囲まれる点を高く採点する。対象連にまだ接していない候補は減点する。着手領域外の空点も採点に含め、元の盤端を囲いとして数える。隣接する攻め石や欠け目になりやすい斜めの攻め石で減点し、攻めの外部石に接する点は眼の候補から外す。隣接する候補点をまとめ、その中で最も高い点を使う。得点の高い二か所を取り、二番目を重く数える。守りはこの合計を増やす手、攻めは減らす手を優先する。 [眼の採点と順位付け](../crates/tsumego_core/src/solver/spec_engine/eye_order.rs)
-
-CNN を使う全初手探索では、CLI とブラウザの両方で類似局面の着手ヒントを使う。CLI の `--no-similar-order` で無効化でき、`--similar-order` でほかの対応する探索でも有効化できる。df-pn では、同じ探索で手番側の勝ちが確定した盤上手を類似局面の通常候補に使う。手番、コウ禁、残存対象、資源の有効フラグが一致し、石の配置が異なる交点が1〜2個の局面を探す。着手領域の交点を互いに素な三組に分け、各組の配置が一致する候補を得てから全盤の差を確かめる。索引は各組4,096枠で、同じ枠への登録は新しいものを残す。複数の候補があれば差が少ないもの、同じなら新しいものを使う。候補手は現在の履歴で読み、通常候補の残りは必要になった時点で並べる。 [類似局面の索引](../crates/tsumego_core/src/solver/spec_engine/similar_order.rs)
-
-同梱CNNは盤全体を四方向に走査し、着手範囲内の空点に絞って局所特徴とスコアを計算する。コウ禁の点も空点なら含める。
-
-CLI の `--threat-order` は、候補手を打つ前の盤面で、相手がもう一手打てると仮定する試験用の設定。仮の着手で相手が対象を取り切るか、守りが外部呼吸点や二つの独立した閉領域を得る着点を調べる。同じ着点に現在の手番側も合法に打てるなら、通常候補の中で先に読む。仮の着手では相手に手番を移し、元の手番側にかかるコウ禁を外す。仮の結果は候補順に使い、実際の値はその候補手から探索して求める。 [着点の検査](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs)
-
-## 終端証明とキャッシュ
-
-盤面終端の証明は、ある局面から一方が有限手で盤面終端を強制できることを示す。勝つ側の手番では同じ結果を保証する応手が一つ、相手側の手番では全合法手でその証明が必要になる。コウ材付き着手が可能な場合と不可能な場合を別々に持つ。
-
-盤面終端・再訪の検査を先に済ませ、証明を採用するときは、同じ勝者で証明順位がより小さい局面が現在の再訪履歴にないことを確認する。証明に沿うと順位が厳密に下がるため、そうした局面がなければ証明途中で過去に戻らない。展開中は途中で得た証明も含めて履歴を照合する。次の手の証明を先に使う場合も、着手先が盤面終端に達する手や不可逆な手でなければ、着手先自体が再訪に当たらないことを確認する。完成グラフでは両資源が無効で、攻めが有限手で盤面終端の死にを強制できないとき、守りは生きか再訪まで耐えられるため生きと判定できる。
-
-| 保存するもの | キーと再利用条件 |
-| --- | --- |
-| 盤面終端の判定 | 石配置と残存対象。外壁で分かれる場合は、生きの検査を対象側の石配置で共有する。囲いによる死に、合法手、再訪では盤面全体を使う。 |
-| 合法手の遷移 | 局面 ID（盤面・手番・コウ禁）。コウ資源が無効なら、読む際にコウ材付き着手を除く。 |
-| 値の上下界と確定値 | 局面 ID と資源の有効フラグ。再訪履歴が空の入口に限る。コウ値は入口までの資源履歴を取り除いて格納し、参照時に復元する。上下界をそのまま返せるのは、下界だけで比較を証明できるか、上界だけで反証できる場合に限る。 |
-| 着手順のヒント | 局面 ID と資源の有効フラグ。別履歴でも順位付けに使い、候補の値はその履歴で評価する。 |
-
-対象連の伸長や対象の消失、外部呼吸点を得る手、着手範囲外の石を含む連の伸長・捕獲、強連結成分から出る手では、以前の局面へ戻れない。次の局面を再訪履歴が空の入口とし、資源の消費履歴を引き継ぐ。 [終端証明と値の保存形式](SEARCH_DATA.md#終端証明と値のキャッシュ)
-
-連を取るまで対象連・外部石に変化がないと仮定する。相手の対象連・外部石に隣接する空点がその連の呼吸点なら、捕獲直前にはそこに連と同色の石がつながっている必要がある。相手がその点を埋めると、自分の対象連・外部石が伸びるためである。この推論を着手前の空点の上で繰り返し、着手石を含む連から同色の対象連・外部石までつながるなら、着手石の捕獲には対象連・外部石の不可逆な変化が必要となる。履歴区間の各局面で着点が空いていた場合は、この着手の直後も再訪履歴を空にできる。
-
-## 手順、初手別の値、探索予算
-
-### `--show-value-line`
-
-双方が現在の最善値を保つ手を一つずつ選ぶ。守りの手は着手後の値が目標値以上か、攻めの手は目標値以下かを df-pn で調べる。親の値が確定しているため、反対側の比較は不要。手順の長さは保証しない。先読みで得た着手ヒントは、実際の履歴のもとで値を保つことを確認して使う。守り番で死に、または攻め番で生きが確定していれば、全合法手が同じ値なので一手選ぶだけでよい。
-
-### `--show-initial-values`
-
-パスと `XQ` 内の全合法手を現在の局面の初手として列挙する。初手の先は、その着手後の履歴を引き継ぎ、通常の枝刈りで評価する。局面全体の値には、追加した初手も含めた最善値を返す。根が盤面終端の場合は空の一覧を返す。
-
-### 探索予算
-
-値の確定と各出力は一つの予算を共有する。値の確定前に尽きると `Unknown`。値が確定していれば、手順が未確定のときは `pv=Unknown`、初手別モードで一覧がそろわないときは `initial=Unknown` と確定値を返す。
-
-手順には資源を無効化した時点と終端理由を付ける。再訪終端では再訪先の手数と周期資源差を記録する。 [出力の組み立て](../crates/tsumego_core/src/solver/spec_engine.rs)
-
-既定の予算は1,000万評価。評価数は、履歴つきの状態、有限証明の照会、着手先での新規の終端判定を調べた回数（`rule_states`）、盤面終端を調べる仮想手順の検査回数（`attack_states`）、グラフで展開した局面数（`board_states`）の合計。CLI では `--move-budget` で予算を指定し、`--stats` で内訳を出す。 [検証と計測](VERIFICATION.md#ネイティブ)
+- `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Recheck hints under actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record invalidations, terminal reason and, on repetition, prior ply and cycle balances.
+- `--show-initial-values` includes pass and every legal `XQ` move with inherited history. Terminal boards return an empty list.
+- Share the default ten million evaluations between value and details. Return `Unknown` before establishing the value, otherwise keep it with `pv=Unknown` or `initial=Unknown` for incomplete detail. Use `--move-budget` and `--stats` for [accounting](VERIFICATION.md#native-benchmarks).
