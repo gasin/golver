@@ -54,6 +54,6 @@ Run `target/release/tsumego_cli solve --help` to see output options, move orderi
 
 [Build the browser version](web/README.md) · [Explore the architecture](docs/DESIGN.md) · [Python tools](scripts/README.md) · [Run tests and contribute](CONTRIBUTING.md)
 
-The [bundled model](models/README.md) was trained on positions from Thomas Wolf’s [GoTools database](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs). The database is distributed separately by its author.
+The [bundled model](models/README.md) was trained on positions from Thomas Wolf’s [GoTools database](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs). The database is distributed separately under its author’s terms.
 
-The [golver License](LICENSE) permits commercial use and requires credit when providing analysis to others through an application or service. See the license for the exact wording and redistribution terms.
+golver is available under the [MIT License](LICENSE). Commercial use is permitted. Include the copyright and permission notices in all copies or substantial portions of the software.

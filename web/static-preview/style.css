@@ -43,9 +43,7 @@ h3 { font-size: 1rem; }
 }
 .site-footer a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .reference-page a { color: var(--brand); text-underline-offset: .2em; }
-.license-page h2 { margin-top: 1.5rem; }
 .license-page p + p { margin-top: .8rem; }
-.license-credit { padding: .7rem .9rem; border-inline-start: 3px solid var(--line); }
 .reference-page { max-width: 48rem; padding-block: clamp(1.3rem, 3.5vw, 2.7rem); line-height: 1.65; }
 .reference-page section + section { margin-top: 1.5rem; }
 .reference-page h2 { margin-bottom: .6rem; }

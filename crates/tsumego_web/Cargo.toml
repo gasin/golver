@@ -2,6 +2,7 @@
 name = "tsumego_web"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
 description = "Web UI for fixture browsing and tsumego validation"
 
 [[bin]]

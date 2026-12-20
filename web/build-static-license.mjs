@@ -6,14 +6,6 @@ function escapeHtml(text) {
 }
 
 function renderBlock(block) {
-  if (/^\d+\. .+$/.test(block)) {
-    return `<h2>${escapeHtml(block)}</h2>`;
-  }
-  const credit = block.match(/^(.+ )golver\r?\n[ \t]*(https:\/\/\S+)$/);
-  if (credit) {
-    const [, label, url] = credit;
-    return `<p class="license-credit">${escapeHtml(label)}<a href="${escapeHtml(url)}">golver</a></p>`;
-  }
   return `<p>${escapeHtml(block.replace(/\r?\n/g, " "))}</p>`;
 }
 
