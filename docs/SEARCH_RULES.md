@@ -11,10 +11,10 @@ Let $h$ denote a legal history and its state, including ko ban, resources, revis
 | Output | Obligation |
 | --- | --- |
 | Whole problem | $V_S(h_0) = V(h_0)$ for every initial state |
-| First moves, including after trial play | Enumerate all of $L(h)$, including pass. Play each move unrestricted and require $V_S(h \cdot a) = V(h \cdot a)$ for every established result |
+| First moves at an open root, including after trial play | Enumerate all of $L(h)$, including pass. Apply each move without pruning and require $V_S(h \cdot a) = V(h \cdot a)$ for every established result |
 | Early decision | At every first cutoff, return $V(h)$, even if the cutoff precedes revisit adjudication |
 
-A correct root value says little about a suboptimal move. A [board decision](TERMINAL.md#board-checks) before enumeration leaves the first-move list empty, even if the specification still allows moves. Check this gap separately from incorrect or [incomplete results](SPEC_SEARCH.md#output-and-budget).
+A root is open if neither a [board check](TERMINAL.md#board-checks) nor repetition has ended play. A settled root has a complete, empty move list. An early board decision can therefore hide moves the specification would still allow. Check coverage separately from value preservation and [budget exhaustion](SPEC_SEARCH.md#output-and-budget).
 
 With downstream values fixed to the specification, restricting the original moves $M_0(h)$ to a nonempty subset $M_1(h)$ preserves the local optimum exactly when at least one best move remains.
 
@@ -50,7 +50,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | X1 | A [four-point path](TERMINAL.md#eye-potential) with attackers on both middle points gives at most one eye | Open | Verify K1 with end plays and passes |
 | X2 | [Pocket table](TERMINAL.md#pocket-table) for up to six points plus K1 outside | Open | Check board edges, false eyes and exterior ko interfering with local replies |
 
-[Corner bent four](TERMINAL.md#corner-bent-four) short-circuits X2 only at the start of a revisit interval. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md#x2-and-corner-bent-four).
+[Corner bent four](TERMINAL.md#corner-bent-four) is a separate value shortcut at the start of a revisit interval. It leaves first moves available for comparison. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md#x2-and-corner-bent-four).
 
 ### Why history matters
 
@@ -64,7 +64,7 @@ Black can capture at `ba` immediately. K1 returns death before enumerating eithe
 
 ## Geometry
 
-Let $P$ be the board, $M \subseteq P$ the `XQ` area, $A$ and $D$ the attacking and defending stones before play, $E = P \setminus (A \cup D)$ the empty points and $G \subseteq D$ the surviving target representatives. Subscript $0$ denotes the initial position.
+Let $P$ be the board, $M \subseteq P$ the `XQ` area, $A$ and $D$ the attacking and defending stones in the current position, $E = P \setminus (A \cup D)$ the empty points and $G \subseteq D$ the surviving target representatives. Subscript $0$ denotes the initial position.
 
 - $N(S)$ contains on-board orthogonal neighbors. The boundary is $\partial S = N(S) \setminus S$.
 - $\mathrm{Reach}(U,S)$ floods through $U$ from $S \cap U$, including the seeds.
@@ -122,7 +122,7 @@ Assume that for each initial state the defender has a history-dependent strategy
 
 ### Attacking dame
 
-With one surviving representative, D2 keeps only the first target dame in row-major order from the upper left, regardless of ko resource availability. Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every target dame touches an external attacker, so D2 retains ko recaptures.
+With one surviving representative, D2 keeps only the first target dame in the reduced area in row-major order from the upper left, regardless of ko resource availability. Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every target dame touches an external attacker, so D2 retains ko recaptures.
 
 For $B = S \setminus \lbrace\mathrm{D2}\rbrace$, assume the attacker can guarantee at most $V_B(h_0)$ with that fixed order throughout play. This covers ko comparison values but makes no claim about length.
 
@@ -132,6 +132,6 @@ D1–D3 apply from the root in value and line modes. Trial moves and enumerated 
 
 - Check capture, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](TERMINAL.md). Repetition can decide a value or disable a resource.
 - One immediate best terminal move suffices unless other outputs are required. After terminal and revisit checks, use a compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a proven child. With both resources disabled on a complete graph, failure to force capture in finite play implies life.
-- A single witness for defense or counterexample for attack settles a comparison. A threat-backed recapture returning to the preceding position can bound it before candidate generation. If the displayed root is still open after board checks, evaluate each legal move separately.
+- On defense, one move meeting the threshold proves the comparison. On attack, one move refuting it suffices. After a paid recapture, an immediate paid reply restoring the previous position can settle the comparison before candidate generation. If the displayed root is still open after board checks, evaluate each legal move separately.
 - [Proof-number thresholds](SPEC_SEARCH.md#proof-number-search) suspend work on the same history and comparison. Only coincident bounds establish an exact value. Empty-history entries reuse compatible bounds and compose the resource prefix for ko.
 - [Finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) reuse successful and failed depth bounds. See [graph expansion](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs).

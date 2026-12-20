@@ -23,6 +23,7 @@ Coordinates start at `aa` in the upper left. The first letter is the column and 
 The root must specify `SZ`, `PL` and at least one `TR` on a stone. To analyze the position, also supply `XQ`.
 
 - Use a board size from 1 to 19. The rectangle containing all stones and playing points, plus a one-point margin wherever the board allows, must fit in 128 intersections.
+- Every chain must start with at least one liberty. An empty point outside `XQ` counts as a permanent liberty. A stone outside `XQ` can still be captured, but its point cannot be replayed.
 - Mark one stone per target chain. The CLI accepts multiple chains of the same color, for example `TR[aa][cc]`. The defender needs only one to live. Both editors select a single target.
 - Set the playing area explicitly with golver’s `XQ` extension, for example `XQ[ab][bb]`. Include points that may become empty after captures. `MA` marks are for display only and must fall on stones. They do not define walls.
 - A missing `XQ` is valid in a draft. Analysis requires an area. `XQ[]` explicitly allows no board plays.
@@ -36,6 +37,22 @@ cargo run --release --locked -p tsumego_cli -- validate --sgf fixtures/sgf/cases
 [Run the solver](../../README.md#solve-an-sgf-from-the-command-line) or replace the example path with your SGF.
 
 Use `solve` for the overall result, `solve --show-value-line` for one optimal sequence or `solve --show-initial-values` for the value of each legal first move. All three require `--sgf FILE`. See `target/release/tsumego_cli solve --help` for search limits and [model options](../../models/README.md).
+
+### Reading a ko result
+
+For [direct ko](../../fixtures/benchmarks/spec-v1/ko-001.sgf), the default output is `Ko`. Add `--stats` for the exact value on standard error, or use the following command for one line.
+
+```sh
+target/release/tsumego_cli solve --sgf fixtures/benchmarks/spec-v1/ko-001.sgf --show-value-line
+```
+
+```text
+value=Ko(0,1/2,0,1/4)
+pv=[ba ca ba* ca*]
+end=Revisit { first_seen_at: 2, difference: [0, 0] }
+```
+
+The four entries are μ for passes, μ for ko threats, β for passes and β for ko threats. A star marks a recapture paid for with a ko threat. The position after move four repeats the position after move two. Both resource balances over that cycle are zero.
 
 ## Rust API
 

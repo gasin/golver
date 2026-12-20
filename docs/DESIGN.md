@@ -29,6 +29,6 @@ Board terminal checks use the stones and surviving targets. Legal plays also dep
 | [entry_cache.rs](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Bounds and exact values for entries with empty revisit history |
 | [finite_proof.rs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs), [cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | Depth-limited proofs and move ordering |
 
-Check value-only, optimal-line and all-first-move modes separately. Compare exact values, values per move and lines. Count rule evaluations, terminal board evaluations and expansions separately to isolate performance changes.
+Check value-only, optimal-line and all-first-move modes separately. Compare exact values, values per move and lines. Use the [work counters](benchmarks/README.md#metrics) to separate history and finite-proof checks, attack simulations and position expansions.
 
 [Verification](VERIFICATION.md) · [Benchmarks](benchmarks/README.md) · [Web clients](../web/README.md)

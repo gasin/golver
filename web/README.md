@@ -25,7 +25,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 - The picker includes examples in specification order, two 3×3 problems and five [generated problems](../docs/GENERATION.md). New positions start on a 9×9 board. Users can edit and save them in the browser.
 - Built-in examples have precomputed results. Opening a saved problem or leaving edit mode starts analysis. Trial moves preserve the history from the original position. A new move cancels the previous calculation.
 - A settled root has no moves to compare. Otherwise colors on the board and pass button show the value of each first move. The browser displays `Unknown` as **Unresolved** in English. Ko results show μ and β, each in pass and ko-threat order. If the solver establishes the overall value before running out of resources, it can display that value even when some moves remain unresolved.
-- The settings menu offers Wasm linear memory limits of 128 MiB, 256 MiB (default), 512 MiB, 1 GiB and 2 GiB. Search stops short of the limit and has a 120-second timeout. The analysis worker exits after each calculation. A separate worker handles trial moves.
+- The memory setting limits Wasm linear memory per worker to 128 MiB, 256 MiB (default), 512 MiB, 1 GiB or 2 GiB. It does not cap the whole tab. At 85% of this limit the solver stops taking new work. [Split retries](../docs/SPEC_SEARCH.md#all-first-moves-and-memory-limits) share the original 120-second deadline. Each analysis request uses a fresh worker. A separate worker handles trial moves.
 - With evaluation enabled, `preview_setup` and `preview_sgf` return the value alone. Use `preview_value_line` for an optimal line and `preview_initial_values` for the per-move display.
 
 ## Local fixture editor
@@ -40,7 +40,7 @@ Both the local editor and the public browser editor let you select one target st
 
 ### Write fixtures to disk
 
-The server disables `PUT /api/fixtures/cases/{slug}` by default. To enable saving, start the backend with the following command.
+The server disables `PUT /api/fixtures/cases/{slug}` by default. The [Codespaces startup script](../.devcontainer/preview.sh) enables it automatically. To enable saving, start the backend with the following command.
 
 ```sh
 TSUMEGO_ALLOW_FIXTURE_WRITE=1 cargo run --release -p tsumego_web

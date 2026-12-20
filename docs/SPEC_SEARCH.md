@@ -18,11 +18,16 @@ Since the last local expansion or start, count generation requests for expanded 
 
 ### All first moves and memory limits
 
-[Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) skips local batch expansion. Try moves with more on-board neighbors on the trimmed board first, ignoring occupancy. Keep generation order on ties and pass last. Report progress in completion order and return the original order. Reuse boards and proofs. A winning sibling reply supplies only a coordinate. Recheck legality and value. Evaluate moves outside the reduced area separately.
+[Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) skips local batch expansion. It covers all legal first moves in two batches.
+
+1. Within the [restricted candidate set](SEARCH_RULES.md#geometry), try moves with more on-board neighbors on the trimmed board first, ignoring occupancy. Keep generation order on ties and try pass last in this batch.
+2. Evaluate every legal placement omitted by the area, dame or pocket rules in row-major order.
+
+Both batches reuse boards and proofs. Within the first batch, the solver can also try the point that refuted a previous first move. It rechecks legality and value. Stream results in completion order. The Rust API and CLI return placements in row-major order followed by pass. The browser sorts by value for the player to move.
 
 The browser and CLI share the bundled model and first-move order. The CLI supports `--model`. Build a separate proof table excluding threat moves if threats are already disabled at the displayed root. After trial play, translate earlier positions in the interval to graph IDs and carry resource totals and previously occupied points forward. Even on interruption, reject proofs conflicting with history.
 
-On browser memory exhaustion, keep established moves and evaluate remaining moves in fresh Workers. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. Stop when the side to move has its best possible outcome. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
+On browser memory exhaustion, keep established moves and evaluate remaining moves in fresh Workers. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. When splitting by reply, a winning reply settles that branch immediately. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
 
 Both shared and split searches first test a win for the previous player. After an attack, one reply reaching at least ko rules out death. Proving death requires every reply. Try the opposite boundary next, then refine ko on the expanded graph.
 
@@ -40,7 +45,7 @@ Trim to stones, playable points and their on-board neighbors, up to 128 points. 
 
 Trial plays and displayed first moves use the full `XQ` area. Chains, liberties and captures use the whole board, including points outside `XQ`. `MA` is a display mark. A move needs a liberty after capture. Only internal [move generation](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) applies the [reduced area and dame rules](SEARCH_RULES.md#geometry), allowing paths through capturable stones.
 
-Passing always switches turns and clears the ban. Immediate recapture consumes one active ko threat. Extending the external wall resets the interval.
+A placement sets a ko ban on the captured point if it captures one stone inside the area and leaves the new stone alone with that point as its only liberty. Other moves clear the ban. Playing at the banned point spends a ko threat and requires the threat resource to be active. Pass is always legal during play and switches turns.
 
 Run the [life and death checks](TERMINAL.md) first. During move generation, complete capture, external liberties and independent eyes can settle a child immediately.
 
@@ -70,7 +75,7 @@ For a new position, continue play. For a repeat, sum each resource's events sinc
 
 ## Comparisons and ordering
 
-Check compatible proofs and immediate terminal wins before hints or CNN scoring. A threat-backed recapture that permits another back to the previous position in this interval bounds the value after terminal and repetition checks. Defense recapturing first gives an upper bound, attack a lower bound. Skip registration if that settles the comparison.
+Check compatible proofs and immediate terminal wins before hints or CNN scoring. After a paid recapture, the opponent may be able to spend a threat and restore the preceding position in the same interval. After terminal and repetition checks, that reply gives an upper bound if defense recaptured first or a lower bound if attack recaptured first. If the bound settles the comparison, skip expanding the recapture position. The position can already have a graph ID.
 
 **Classification.** When a move fits several categories, check category 1 first, then 11, then attacking eye fills in 7. Otherwise use the highest applicable priority.
 
@@ -78,13 +83,13 @@ Check compatible proofs and immediate terminal wins before hints or CNN scoring.
 
 1. Winning terminal moves, then revisits with a final value. Resource invalidation continues in normal order.
 2. Previous best comparison move for the same position and resource flags, including cutoff hints.
-3. Capture of some targets.
+3. Capture of some but not all targets.
 4. Captures without creating a ko ban.
-5. A winning reply against a sibling, rechecked here. With CNN enabled skip this promotion for an immediately capturable attacking chain.
+5. A winning reply against a sibling, rechecked here. Skip this promotion for an immediately capturable attacking chain, even with the CNN disabled.
 6. Ordinary moves. Score groups of at least four by descending CNN score when enabled. Promote attacking connections and pressure on target liberties. Penalize self-atari and ko, charging ko captures only once. Promote defensive liberty gains. Adjust by reply history.
 7. Attacking fills surrounded by one friendly nonexternal chain, or legal defensive dame.
 8. Isolated defensive plays with one liberty.
-9. Defensive moves from 4–7 disconnected from external stones with a sole playable liberty and immediate capture without a threat.
+9. Defensive moves from 4–7 that create no ko ban and leave the played chain open to capture on its sole playable liberty.
 10. Pass.
 11. Plays forming chains of three or more with one liberty.
 
@@ -99,7 +104,7 @@ Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refut
 
 ## Terminal proofs and caching
 
-A finite terminal proof needs one witness on the winner's turn and all legal replies on the opponent's. Store separate proofs by threat availability. After board and repetition checks reject a proof if the interval contains a lower rank for the same winner. Ranks strictly decrease along proof paths. Include newly discovered proofs and check child repetition before using a child proof unless terminal or irreversible. On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
+A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#proof-status) preserving the value. Store separate proofs by threat availability. After board and repetition checks reject a proof if the interval contains a lower rank for the same winner. Ranks strictly decrease along proof paths. Include newly discovered proofs and check child repetition before using a child proof unless terminal or irreversible. On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
 
 Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Filter disabled threat moves on read. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 
@@ -109,4 +114,5 @@ Reset interval history after target growth or loss, acquiring external liberties
 
 - `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Recheck hints under actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record invalidations, terminal reason and, on repetition, prior ply and cycle balances.
 - `--show-initial-values` uses the inherited history for every legal `XQ` move and pass. If a [board check](TERMINAL.md#board-checks) settles the root first, the CLI prints the value without any `move` lines. This includes [early decisions](SEARCH_RULES.md#why-history-matters) where the specification would still allow play.
-- Share the default ten million evaluations between value and details. Return `Unknown` before establishing the value, otherwise keep it with `pv=Unknown` or `initial=Unknown` for incomplete detail. Use `--move-budget` and `--stats` for [accounting](benchmarks/README.md#metrics).
+- By default the CLI shares a budget of ten million evaluations between the value and any requested details. Return `Unknown` before establishing the value, otherwise keep it with `pv=Unknown` or `initial=Unknown` for incomplete detail. Use `--move-budget` and `--stats` for [accounting](benchmarks/README.md#metrics).
+- Interactive [browser analysis](../web/README.md#browser-behavior) uses memory and time limits. Each Wasm search with memory monitoring enabled defaults to the engine ceiling of one billion evaluations. The static fixture build uses ten million per run.

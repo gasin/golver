@@ -20,6 +20,10 @@ python3 scripts/gotools_private.py --check-index
 
 Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all four ko components. On exhaustion, check that reported moves are unique and match completed results.
 
+To check a changed line, replay it with [`Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) in `InitialValues` mode. At each prefix, verify that the next move preserves the original value. Strip the CLI’s `*` suffix and let the replay determine threat use. Starting from a fresh SGF at each step would lose the history.
+
+For example, the [baseline](benchmarks/spec-v1-three-modes.json) line for [`6x6_black_ad`](../fixtures/benchmarks/6x6_black_ad.sgf) is `ab cb bb ae bc ac ba`. At commit `d0889db`, the solver settles life after `ab cb bb ae bc`. Record the earlier cutoff separately. The last two moves cannot be replayed after that decision.
+
 ## Changing move restrictions or early decisions
 
 Record the ID, conditions, dependencies, preserved values and [proof status](SEARCH_RULES.md#proof-status). A proof needs a link and explicit coverage of histories and outputs. Tests alone leave the obligation open.

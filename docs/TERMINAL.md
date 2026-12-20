@@ -10,13 +10,17 @@ The [rule inventory](SEARCH_RULES.md#proof-status) records the assumptions behin
 
 ### Survival under repeated attack
 
-A defending chain that reaches its external wall or has a liberty outside the playing area survives. For other chains, simulate attacks without defensive replies. If the attacker can fill all target liberties, the chain fails this survival test. Otherwise capture another defending chain whose liberties can all be filled and repeat. If no such capture is possible, the target survives.
+A defending chain with a liberty outside the playing area survives. For any other target, simulate attacks without defensive replies.
+
+1. Tentatively fill the chain’s liberties with attacking stones. Among the resulting attacking chains that contain a new stone, count those with no remaining liberty and no connection to the attacking wall. Only the chain played last can rely on the final capture for air.
+2. If the count is zero or one, the target fails this survival test. This alone does not establish death.
+3. Otherwise find another defending chain without external liberties whose count is zero or one. Fill its liberties and remove all captured chains. If the target remains, repeat on the new board. If no other chain qualifies, the target survives.
 
 ### Independent and shared eyes
 
-After defense, two separate regions bounded only by one target chain and board edges suffice if all their empty points touch the chain. Each region retains a liberty while the chain stands and one move cannot fill both. Regions may contain attackers.
+Two separate regions bounded only by one target chain and board edges suffice if each contains at least one empty point and every empty point touches the chain. Each region retains a liberty while the chain stands and one move cannot fill both. Regions may contain attackers.
 
-For **L1**, two adjacent empty points enclosed by two defending chains, each touching both points, can share an eye if the region touches at most one board edge. Virtually connect at one point and test life. After an invasion, defense can connect at the other point and capture. This relies on alternating replies.
+For **L1**, two adjacent empty points in the playing area can form a shared eye. Only the target chain, one other defending chain and at most one board edge may border the pair. Both chains must touch both points. Virtually connect at the first point in row-major order and check for an external liberty, two independent eyes or survival under repeated attack. After an invasion, defense can connect at the other point and capture. This relies on alternating replies.
 
 ### Local life
 
@@ -28,7 +32,9 @@ White is the target. After Black fills one vacancy, White captures four at the o
 
 ## Enclosed targets
 
-First evaluate eye potential with the actual wall. [Virtual walls](#virtual-walls) can extend that wall for this test. Use the [pocket table](#pocket-table) to bound the number of eyes inside an enclosed region.
+Start with the actual attacking wall. If the [pocket and exterior tests](#eye-potential) apply, their eye count decides whether to declare death. If the count permits two eyes, stop this check and continue with the life tests.
+
+Only when the decomposition fails does the solver retry with the actual target and no pocket distinction. This fallback can use [virtual walls](#virtual-walls).
 
 ### Eye potential
 
@@ -105,7 +111,7 @@ Q = \{\,p &\in R \setminus N(W) \mid \\[0pt]
 \end{aligned}
 ```
 
-**Death test.** Combine the internal shape and exterior eye potential only when all the following conditions hold.
+**When the decomposition applies.** Require all of the following conditions.
 
 ```math
 \begin{aligned}
@@ -117,7 +123,7 @@ Q = \{\,p &\in R \setminus N(W) \mid \\[0pt]
 \end{aligned}
 ```
 
-With one pocket require $Q = \varnothing$ for death. With none require no nonadjacent pair in $Q$. An exterior containing removable attackers must remain eyeless after removal. The area condition excludes routes to external defenders since they touch an external liberty. If decomposition fails, revert to actual $T$ and test the closed reachable exterior with no pocket. Neither moves nor shared board data change.
+With one pocket require $Q = \varnothing$ for death. With none require no nonadjacent pair in $Q$. Each exterior component containing removable attackers must remain eyeless after their removal. The area condition excludes routes to external defenders since they touch an external liberty.
 
 $\mathrm{AtMostOneEye}(C,C \cap I)$ accepts [X2](#pocket-table) or the following shapes. Degree counts neighbors inside $C$.
 
@@ -138,9 +144,15 @@ U_0 = \mathrm{Reach}(T \cup (M \setminus W_0),T),
 \qquad S_0 = \varnothing
 ```
 
-The region is closed at layer $i$ if $N(U_i) \subseteq M \cup T \cup W_i$.
+The region is closed at layer $i$ if $N(U_i) \subseteq M \cup T \cup W_i$. Apply the exterior eye test with $V=T$, $R=U_i \setminus T$ and wall $W_i$. Test the original wall first. If the region is closed and has no pair of nonadjacent eye candidates, declare death. Otherwise try the connections below and retest only if the wall grows.
 
-**K4** runs once before paired connections in initially closed regions. Consider $p \in E \cap M \cap U_0 \cap N(W_0)$ surrounded on board by attackers. Prefer points touching multiple distinct non-wall chains, then single chains, in index order. Require an unreserved point and all adjacent non-wall chains still unassigned. In order of smallest touching stone index, reserve one distinct spare liberty per chain from unused $E \cap M \cap U_0$ excluding $p$, lowest index first. Roll back the entire attempt on failure without backtracking. On success reserve $p$, add the chains, then update the wall, reservations and reachability before K2. Playing at $p$ first would be suicide for defense. Filling a spare allows attack to connect at $p$.
+**K4** runs once in initially closed regions. A bridge is an empty point $p \in E \cap M \cap U_0 \cap N(W_0)$ surrounded on board by attackers and touching at least one non-wall chain.
+
+1. Try bridges touching multiple non-wall chains first, then the rest. Use row-major order within each group. Skip reserved bridges and those touching a chain already assigned.
+2. Visit the non-wall chains in order of their first stone touching $p$. For each chain reserve its first unused liberty in $E \cap M \cap U_0$ other than $p$. If any chain lacks a spare, discard this attempt without backtracking.
+3. On success reserve $p$ and the spares immediately. After scanning all bridges, add the protected chains to the wall together. Carry the reserved points and recomputed reachable region into K2.
+
+With the spares free, playing at $p$ first would be suicide for defense. Filling a spare allows attack to connect at $p$.
 
 **K2 and K3** scan remaining reachable attacking chains by index. Reserve the first two unused empty points touching both chain and current wall in $U_i \cap M$, skipping chains without a pair. For added chains $J_i$ and reserved points $L_i$, update the wall, reservations and reachable region together.
 
@@ -152,7 +164,7 @@ U_{i+1} &= \mathrm{Reach}(U_i \setminus J_i,T)
 \end{aligned}
 ```
 
-Repeat until no addition. Each addition consumes at least two points. Test for insufficient nonadjacent eyes. Originally open regions allow only one layer and require closure, insufficient eyes and all of the following for $R_1 = U_1 \setminus T$.
+In an initially closed region, repeat until no addition is possible. In an initially open region, try only one layer. For death, require closure after that layer, no nonadjacent pair of eye candidates and all of the following for $R_1 = U_1 \setminus T$.
 
 ```math
 \begin{aligned}
