@@ -9,7 +9,7 @@
 | [Black at ae](spec-v1/6x6_black_ae.sgf) | Add a black stone at ae |
 | [Black at bb](spec-v1/6x6_black_bb.sgf) | Add a black stone at bb |
 
-The browser shares specification SGFs. Assign a new ID or suite version when changing inputs to preserve [benchmark comparability](../../docs/VERIFICATION.md#native-benchmarks).
+The browser shares specification SGFs. Assign a new ID or suite version when changing inputs to preserve [benchmark comparability](../../docs/benchmarks/README.md#metrics).
 
 ## GoTools
 

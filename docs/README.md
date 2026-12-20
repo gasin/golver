@@ -1,24 +1,30 @@
-# Documentation
+# golver documentation
 
-Start with [a one-move capture](../README.md#solve-an-sgf-from-the-command-line). For an unexpected answer, first check the target, area and player to move. Then follow the position through the [SGF reader](../crates/tsumego_sgf/README.md) and [solver](DESIGN.md).
+[Try a problem](../README.md#try-a-position) · [Prepare an SGF](../crates/tsumego_sgf/README.md) · [Report a result](../CONTRIBUTING.md)
 
-## Development guides
+## Where to start
 
-| Task | Guide |
+| Task | Start here |
 | --- | --- |
-| Run checks or report a position | [Contributing](../CONTRIBUTING.md) |
-| Build the public Wasm site or local fixture editor | [Web development](../web/README.md) |
-| Choose test data | [Fixtures](../fixtures/README.md) |
-| Replace the move-ordering model | [Model and training data](../models/README.md) |
-| Run benchmarks, generate problems or train a model | [Python tools](../scripts/README.md) |
+| Run the solver locally | [Command line](../README.md#solve-an-sgf-from-the-command-line) · [Browser build](../web/README.md#build-the-static-site) · [Fixture editor](../web/README.md#local-fixture-editor) |
+| Understand a result | [Game values](../README.md#interpreting-results) · [Search rules and assumptions](SEARCH_RULES.md) |
+| Change the search | [Architecture](DESIGN.md) · [Algorithm](SPEC_SEARCH.md) · [Data structures](SEARCH_DATA.md) |
+| Test a change | [Verification](VERIFICATION.md) · [Regression cases](../fixtures/README.md) · [Benchmarks](benchmarks/README.md) |
+| Work with problems and models | [Generate problems](GENERATION.md) · [Model weights](../models/README.md) · [Training](../models/TRAINING.md) |
 
-## Technical references
+## Specification and implementation
 
-The [formal specification](https://gasin.github.io/tsumego-spec/introduction.html) defines how to value a game. To investigate an implementation decision, start with the corresponding reference below.
+[tsumego-spec](https://github.com/gasin/tsumego-spec) defines legal play, repetition and ko values. Its [Lean proofs](https://github.com/gasin/tsumego-spec/tree/main/proofs) cover properties of the model, including termination and uniqueness of the optimal value.
 
-| Question | Reference |
+golver implements the search in Rust. The [rule inventory](SEARCH_RULES.md#proof-status) tracks which shortcuts still need a proof that they preserve the result. The [verification guide](VERIFICATION.md) describes how we test them.
+
+## Repository layout
+
+| Path | Contents |
 | --- | --- |
-| How does search establish a value? | [Search algorithm](SPEC_SEARCH.md) and [data structures](SEARCH_DATA.md) |
-| Which moves can be skipped and when can search stop? | [Rules, assumptions and proof status](SEARCH_RULES.md) |
-| How are values checked and performance measured? | [Verification](VERIFICATION.md) and [benchmark baseline](benchmarks/README.md) |
-| How are example problems generated? | [Generation and selection](GENERATION.md) |
+| [tsumego_core](../crates/tsumego_core) | Game state, board operations and proof search |
+| [tsumego_sgf](../crates/tsumego_sgf) · [tsumego_cli](../crates/tsumego_cli) | SGF input and command-line analysis |
+| [web/browser](../web/browser) · [tsumego_wasm](../crates/tsumego_wasm) | Public browser app and WebAssembly bindings |
+| [web/local](../web/local) · [tsumego_web](../crates/tsumego_web) | Local fixture editor and native server |
+| [fixtures](../fixtures) · [tsumego_fixtures](../crates/tsumego_fixtures) | Examples, benchmark inputs and regression tests |
+| [models](../models) · [scripts](../scripts) | Weights, benchmarks, training and problem generation |

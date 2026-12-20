@@ -99,4 +99,4 @@ Release build on x86-64 Linux with Rust 1.94.0. Add hash keys, bookkeeping, pare
 | `Position` and `Visit` | 384 current, 144 per history value |
 | `Bound` | 160 per hash value |
 
-Graphs and caches last one solve. Distinct turns and bans increase `board_states` separately. Revisiting a position under different histories increases `rule_states`. See [metrics](VERIFICATION.md#native-benchmarks).
+Graphs and caches last one solve. Distinct turns and bans increase `board_states` separately. Revisiting a position under different histories increases `rule_states`. See [metrics](benchmarks/README.md#metrics).

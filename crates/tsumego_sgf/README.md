@@ -1,16 +1,43 @@
-# tsumego_sgf
+# SGF input
 
-Read and write a root position with [`Setup`](src/lib.rs). Use `load_setup(path)` for a file or `parse_setup(text)` for a string. The setup contains the board and player, all target representatives (`TR`) and the playing area (`XQ`).
+golver reads the root node of the first game. Later moves, annotations on those moves and variations do not change the starting position.
+
+## A one-move capture
+
+```sgf
+(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])
+```
+
+Coordinates start at `aa` in the upper left. The first letter is the column and the second is the row. In this [3×3 example](../../fixtures/sgf/cases/one_move_capture/problem.sgf), `ab` is directly below `aa`.
+
+| Property | Meaning |
+| --- | --- |
+| `SZ[3]` | Square board, 3 intersections per side |
+| `PL[B]` | Black plays first. Use `PL[W]` for White. |
+| `AB[ba]AW[aa]` | Black stone at `ba`, white stone at `aa` |
+| `TR[aa]` | White is defending the marked stone. |
+| `XQ[ab]` | Either side may play at `ab`. Passing is also legal. |
+
+## Preparing a position
+
+- Use a board size from 1 to 19. The rectangle containing all stones and playing points, plus a one-point margin wherever the board allows, must fit in 128 intersections.
+- Mark one stone per target chain. The CLI accepts multiple chains of the same color, for example `TR[aa][cc]`. The defender needs only one to live. Both editors select a single target.
+- Set the playing area explicitly with golver’s `XQ` extension, for example `XQ[ab][bb]`. Include points that may become empty after captures. `MA` marks are preserved for display and do not define walls.
+- A missing `XQ` is valid in a draft. Analysis requires an area. `XQ[]` explicitly allows no board plays.
+
+[Run the CLI example](../../README.md#solve-an-sgf-from-the-command-line) or use `tsumego_cli validate --sgf problem.sgf` to check the setup without solving it.
+
+Use `solve` for the overall result, `solve --show-value-line` for one optimal sequence or `solve --show-initial-values` for the value of each legal first move. All three require `--sgf FILE`. See `tsumego_cli solve --help` for search limits and [model options](../../models/README.md).
+
+## Rust API
+
+Read a [`Setup`](src/lib.rs) with `load_setup(path)` or `parse_setup(text)`. Call `game()` to validate it for analysis. [Serialization](src/encode.rs) writes the supported root properties and preserves the distinction between missing and empty areas.
 
 ```rust
 let setup = tsumego_sgf::parse_setup("(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])")?;
 let game = setup.game()?;
 let sgf = setup.to_sgf();
 ```
-
-Use `setup.game()` to validate the position for analysis. Drafts may omit `XQ`. An explicit `XQ[]` supplies an empty area. [Serialization](src/encode.rs) preserves this distinction, target order and `MA` marks. It writes the supported root properties only. Comments, variations and subsequent moves are omitted.
-
-See the [worked example](../../README.md#solve-an-sgf-from-the-command-line) and [solver entry points](../../docs/DESIGN.md#entry-points).
 
 ## Errors and tests
 

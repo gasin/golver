@@ -60,9 +60,11 @@ The forwarded URL works while the Codespace runs. [Resume a Codespace](https://g
 
 ## Cloudflare Pages
 
+Merging to `main` and publishing the site are separate steps. The production branch is `release/web`.
+
 ### Initial setup
 
-Connect `gasin/golver` under **Workers & Pages → Pages → Connect GitHub**. Grant the GitHub App access to this repository. When migrating from Direct Upload, create a new Pages project.
+Connect `gasin/golver` under **Workers & Pages → Pages → Connect GitHub**. Grant the GitHub App access to this repository. For a fork, substitute your own repository and production branch.
 
 | Setting | Value |
 | --- | --- |
@@ -74,7 +76,7 @@ Connect `gasin/golver` under **Workers & Pages → Pages → Connect GitHub**. G
 | Build system | Version 3 |
 | Environment variable | `SKIP_DEPENDENCY_INSTALL=1` |
 
-The script installs Rust and wasm-bindgen and uses Node.js and Python from the build image. Under **Settings → Build → Branch control**, enable automatic production deployments and set preview branches to **None**. Verify a sample on the new Pages URL before moving `golver.gasin.dev` from an existing project to the new project's custom domains.
+The script installs Rust and wasm-bindgen and uses Node.js and Python from the build image. For production-only deployments, enable automatic production deployments and set preview branches to **None** under **Settings → Build → Branch control**. Verify the Pages URL before connecting a custom domain.
 
 ### Release
 
