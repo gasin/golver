@@ -18,12 +18,12 @@ jobs:
       - name: Check private-data exclusions and benchmark tools
         run: |
           python3 scripts/gotools_private.py --check-index
-          python3 -m unittest discover -s scripts -p 'test_*.py'
+          python3 -m unittest discover -s scripts -t . -p 'test_*.py'
       - name: Measure current-spec fixtures and compare against baseline
         run: |
           cargo build --release --locked -p tsumego_cli
-          python3 scripts/spec_benchmark.py run --runs 1 --output "$RUNNER_TEMP/spec-benchmark.json"
-          python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-three-modes.json "$RUNNER_TEMP/spec-benchmark.json"
+          python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output "$RUNNER_TEMP/spec-benchmark.json"
+          python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json "$RUNNER_TEMP/spec-benchmark.json"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

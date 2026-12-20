@@ -10,7 +10,7 @@ Start with [a one-move capture](../README.md#solve-an-sgf-from-the-command-line)
 | Build the public Wasm site or local fixture editor | [Web development](../web/README.md) |
 | Choose test data | [Fixtures](../fixtures/README.md) |
 | Replace the move-ordering model | [Model and training data](../models/README.md) |
-| Set up Rust in the cloud | [Cloud development](CLOUD_DEVELOPMENT.md) |
+| Run benchmarks, generate problems or train a model | [Python tools](../scripts/README.md) |
 
 ## Technical references in Japanese
 
@@ -20,5 +20,5 @@ The [formal specification](https://gasin.github.io/tsumego-spec/introduction.htm
 | --- | --- |
 | How does search establish a value? | [Search algorithm](SPEC_SEARCH.md) and [data structures](SEARCH_DATA.md) |
 | Which moves can be skipped and when can search stop? | [Rules, assumptions and proof status](SEARCH_RULES.md) |
-| How are values checked and performance measured? | [Verification](VERIFICATION.md), [baseline](benchmarks/README.md), [stage profile](benchmarks/stage-profile.md) and [history](benchmarks/history.md) |
+| How are values checked and performance measured? | [Verification](VERIFICATION.md) and [benchmark baseline](benchmarks/README.md) (English) |
 | How are example problems generated? | [Generation and selection](GENERATION.md) |

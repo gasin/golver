@@ -50,7 +50,7 @@ Omit `--show-value-line` for the value alone, or replace it with `--show-initial
 
 ## Development and license
 
-[Build the browser version](web/README.md) · [Explore the architecture](docs/DESIGN.md) · [Run tests and contribute](CONTRIBUTING.md)
+[Build the browser version](web/README.md) · [Explore the architecture](docs/DESIGN.md) · [Python tools](scripts/README.md) · [Run tests and contribute](CONTRIBUTING.md)
 
 The [bundled model](models/README.md) was trained on positions from Thomas Wolf’s [GoTools database](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs). The database is distributed separately by its author.
 

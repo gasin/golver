@@ -4,7 +4,7 @@
 
 ```sh
 cargo test --workspace --release --locked
-python3 -m unittest discover -s scripts -p 'test_*.py'
+python3 -m unittest discover -s scripts -t . -p 'test_*.py'
 cargo build --release --locked -p tsumego_cli
 bash web/build-static-preview.sh target/release/tsumego_cli
 ```
@@ -51,8 +51,8 @@ X2 は `cargo test --release --locked -p tsumego_core --lib pocket_oracle -- --n
 
 ```sh
 cargo build --release --locked -p tsumego_cli
-python3 scripts/spec_benchmark.py run --output /tmp/golver-candidate.json
-python3 scripts/spec_benchmark.py compare docs/benchmarks/spec-v1-three-modes.json /tmp/golver-candidate.json
+python3 -m scripts.benchmarks.spec_benchmark run --output /tmp/golver-candidate.json
+python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json /tmp/golver-candidate.json
 ```
 
 ケース別の計測差も見る場合は、比較コマンドに `--details` を付ける。従来の CNN 無効のスナップショットとの比較には、計測時に `run --no-cnn` を指定する。
@@ -86,14 +86,14 @@ CI は公開セットを1回計時し、比較結果とコミット別の JSON �
 
 df-pn では、CLIとWasmの両方がGoTools学習済みの位置保持・ペア教師版を使う。通常の盤上候補が4手以上ある場合に着手順を付ける。`--no-cnn` で無効化し、`--model <重みファイル>` で差し替える。起動する候補手の数は `--cnn-min-candidates` で指定する。ベンチマークのスナップショットには重みの SHA-256 と起動条件を記録する。
 
-従来の通常探索用モデル `crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn` は、合成局面3,072件の訓練用と512件の検証用から、同じ探索窓での枝刈り成功手と失敗手を収集して NumPy で学習した。現在の CLI で再学習すると、df-pn の同一比較で採否が決まった手から教師を作る。実行には `OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/release/tsumego_cli --output /tmp/golver-bundled-order.cnn` を使う。
+従来の通常探索用モデル `crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn` は、合成局面3,072件の訓練用と512件の検証用から、同じ探索窓での枝刈り成功手と失敗手を収集して NumPy で学習した。現在の CLI で再学習すると、df-pn の同一比較で採否が決まった手から教師を作る。実行には `OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn --solver target/release/tsumego_cli --output /tmp/golver-bundled-order.cnn` を使う。
 
 `solve --finite-proof` は、盤面終端への有限手数の勝ちを探す値のみの実験モードとなる。同梱の証明コスト用 CNN を展開中に使う。コウや、予算内に有限証明が見つからなかった局面は `Unknown` となる。計測スクリプトでは `run --finite-proof --mode value` を指定する。このモードで CLI の `--collect-cnn` を指定すると、盤上の候補手ごとに空のキャッシュから基準探索を行い、確定した証明の評価数で比較ペアを出力する。予算切れの候補は比較から省く。
 
 `solve --shared-proof` は有限証明と幅優先の展開を交互に行い、同じグラフでコウや再訪も評価する値のみの実験モード。計測では `run --shared-proof --mode value` と指定する。`--model` は有限証明の着手順の重みを差し替える。履歴つきの比較探索には df-pn の同梱モデルを使う。
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python3 scripts/train-bundled-cnn.py --solver target/release/tsumego_cli --proof-cost --budget 4096 --output /tmp/golver-bundled-proof-cost.cnn
+OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn --solver target/release/tsumego_cli --proof-cost --budget 4096 --output /tmp/golver-bundled-proof-cost.cnn
 ```
 
 GoTools を用いたローカル学習では、収集結果と重みを Git 管理外の所有者専用ディレクトリに保存する。
@@ -101,27 +101,27 @@ GoTools を用いたローカル学習では、収集結果と重みを Git 管�
 CLI は実行ディレクトリに `gotools-default-order.cnn` があればそれを優先する。`--bundled-cnn` は同梱の位置保持・ペア教師版を使い、`--model` は指定したファイルを使う。ベンチマークスクリプトは計測する重みのハッシュを記録する。従来の基準と重みをそろえて計測するときは `--model crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn` を指定する。 [重みと学習元](../models/README.md)
 
 ```sh
-python3 scripts/collect-spec-cnn.py "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR" \
+python3 -m scripts.training.collect_spec_cnn "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR" \
   --solver target/release/tsumego_cli
-OPENBLAS_NUM_THREADS=1 python3 scripts/train-spec-cnn.py "$CNN_DATA_DIR"
+OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_spec_cnn "$CNN_DATA_DIR"
 ```
 
 盤面全体を使うモデルの実験では、次の手順で学習用と検証用の比較を収集する。分割は両手番と回転・反転で一致する問題をまとめて先に固定する。収集では、探索中に値の差が証明できた比較と、同じ比較条件・履歴から候補を独立に読んだ比較を使う。`--split test` は設定を選んだ後の比較用とする。
 
 ```sh
-python3 scripts/collect-board-order.py "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" plan
+python3 -m scripts.training.collect_board_order "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" plan
 for split in train dev; do
-  python3 scripts/collect-board-order.py "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" \
+  python3 -m scripts.training.collect_board_order "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" \
     collect --split "$split" --solver target/release/tsumego_cli
 done
-OPENBLAS_NUM_THREADS=1 python3 scripts/train-board-order.py "$BOARD_CNN_DIR" --name full
+OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_board_order "$BOARD_CNN_DIR" --name full
 target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
   --model "$BOARD_CNN_DIR/gotools-board-full.cnn" --move-budget 1000000
 ```
 
 同じ教師データで5×5の近傍だけを使う対照モデルは `--local-only` で学習できる。モデルが並べた通常候補に対する手作業の補正を外した比較には、CLI の `--cnn-raw-order` を使う。
 
-各着手の結果と証明局面数を教師にする場合は、上の `plan` で固定した分割を使い、`collect --move-targets --split train` と `collect --move-targets --split dev` で収集する。学習は `OPENBLAS_NUM_THREADS=1 python3 scripts/train-move-targets.py "$BOARD_CNN_DIR"`。位置を保つ版の重みを出力する。従来の比較ペアで同じ推論構成を試す場合は、`train-board-order.py --spatial` を使う。
+各着手の結果と証明局面数を教師にする場合は、上の `plan` で固定した分割を使い、`collect --move-targets --split train` と `collect --move-targets --split dev` で収集する。学習は `OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_move_targets "$BOARD_CNN_DIR"`。位置を保つ版の重みを出力する。従来の比較ペアで同じ推論構成を試す場合は、`python3 -m scripts.training.train_board_order --spatial` を使う。
 
 採点対象は、候補手を打った後の正確な値と、元の局面の最良値。守りが生き、または攻めが死にを取れる手には、最小証明木の局面数も付ける。勝つ側の手番では証明できる子の最小、相手の手番では全ての子の合計に、現在の局面1つを加える。盤面終端と再訪裁定は葉として数える。同じ局面が別の枝に現れれば別々に数える。証明木の最小性を検査する作業上限に達した場合は、値だけを使う。
 
@@ -133,10 +133,10 @@ target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
 
 ```sh
 for split in train dev test; do
-  python3 scripts/collect-board-order.py "$GOTOOLS_DATA_DIR/prepared" "$MOVE_VALUES_DIR" \
+  python3 -m scripts.training.collect_board_order "$GOTOOLS_DATA_DIR/prepared" "$MOVE_VALUES_DIR" \
     collect --move-values --split "$split" --solver target/release/tsumego_cli --budget 50000
 done
-python3 scripts/encode-move-values.py "$MOVE_VALUES_DIR"
+python3 -m scripts.training.encode_move_values "$MOVE_VALUES_DIR"
 ```
 
 `$MOVE_VALUES_DIR` には、事前に `plan` で作った分割を置く。出力は `scalar/` 内の圧縮TSVと `value-map.json`。TSVの最終列が守り側から見た数値で、死にを0、生きを1とする。コウは学習用に現れた4成分の辞書式順序を使ってその間に置く。正負を対称に扱い、`Ko(0,0,0,0)` は0.5になる。学習用の基準点の間に初めて現れた値には、その区間の中点を割り当てる。スコアは順序を表し、元のコウ値も別列に保存する。守りはスコアが大きい手、攻めは小さい手を優先する。
@@ -144,7 +144,7 @@ python3 scripts/encode-move-values.py "$MOVE_VALUES_DIR"
 着手後の数値だけで位置を保つCNNを学習する。着手前の盤面を入力し、守りの手には教師の値 $v$、攻めの手には $1-v$ を与える。学習時はシグモイドを通したスコアを数値教師と比較し、推論時はシグモイドの前のスコアが高い順で読む。検証損失が最小の時点の重みを保存する。
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python3 scripts/train-move-values.py "$MOVE_VALUES_DIR" \
+OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_move_values "$MOVE_VALUES_DIR" \
   --name value4488 --epochs 60 --report-test
 target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
   --model "$MOVE_VALUES_DIR/gotools-board-value4488.cnn"
@@ -159,7 +159,7 @@ target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
 PyTorchを使い、既存の数値教師版を共通の初期値として、残差ブロックとペナルティの有無4通りを学習する。検証データの通常の交差エントロピーで各版の保存時点を選ぶ。下記の入出力はGoTools用の所有者専用ディレクトリに置く。
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python3 scripts/train-residual-move-values.py \
+OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_residual_move_values \
   "$MOVE_VALUES_DIR" "$RESIDUAL_RUN_DIR" "$MOVE_VALUES_DIR/gotools-board-value4488.cnn"
 target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
   --model "$RESIDUAL_RUN_DIR/gotools-board-residualterminal.cnn"
@@ -171,18 +171,18 @@ target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
 
 ```sh
 # 変換済みなら最初のコマンドは省略できる。
-python3 scripts/gotools_prepare.py --min-target-stones 5
-python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
+python3 -m scripts.benchmarks.gotools_prepare --min-target-stones 5
+python3 -m scripts.benchmarks.spec_benchmark run --gotools "$GOTOOLS_DATA_DIR" \
   --gotools-suite "$GOTOOLS_DATA_DIR/runs/gotools-hard-v1-1m.json" \
   --mode value --budget 1000000 --runs 1 --output "$GOTOOLS_DATA_DIR/gotools-candidate-1m.json"
-python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
+python3 -m scripts.benchmarks.spec_benchmark run --gotools "$GOTOOLS_DATA_DIR" \
   --gotools-suite "$GOTOOLS_DATA_DIR/runs/gotools-hard-v1-10m.json" \
   --mode value --budget 10000000 --runs 1 --output "$GOTOOLS_DATA_DIR/gotools-candidate-10m.json"
 ```
 
 同じ `compare` で、ローカルに保存した前版と比較できる。原本、変換 SGF、個別結果、実験用モデルは Git 管理外に置く。フックは `git config core.hooksPath .githooks` で有効にする。 [混入防止](../scripts/gotools_private.py) · [公開済みCNN](../models/README.md)
 
-従来の固定512局面を10万評価の基準と比べる場合は `--gotools-suite` を省略し、`--budget 100000` を使う。 [上限ごとの集計](benchmarks/history.md#gotools-固定512局面)
+従来の固定512局面を10万評価の基準と比べる場合は `--gotools-suite` を省略し、`--budget 100000` を使う。
 
 ### 全初手の速度比較（speed-v2）
 
@@ -196,20 +196,20 @@ python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
 suite=speed-v2
 dir="$GOTOOLS_DATA_DIR/benchmarks/speed-v2"
 out="$GOTOOLS_DATA_DIR/runs/gotools-$suite-$(date +%Y%m%d-%H%M%S).json"
-taskset -c "${BENCH_CPU:-4}" python3 scripts/spec_benchmark.py run \
+taskset -c "${BENCH_CPU:-4}" python3 -m scripts.benchmarks.spec_benchmark run \
   --gotools "$GOTOOLS_DATA_DIR" --gotools-suite "$dir/gotools-$suite.json" \
   --mode initial-values --budget 100000000 --runs 2 --output "$out"
-python3 scripts/spec_benchmark.py compare "$dir/gotools-$suite-baseline-3316bf0.json" "$out" --details
+python3 -m scripts.benchmarks.spec_benchmark compare "$dir/gotools-$suite-baseline-3316bf0.json" "$out" --details
 ```
 
 旧20題での回帰検査は以下のとおり。
 
 ```sh
-taskset -c "${BENCH_CPU:-4}" python3 scripts/spec_benchmark.py run --gotools "$GOTOOLS_DATA_DIR" \
+taskset -c "${BENCH_CPU:-4}" python3 -m scripts.benchmarks.spec_benchmark run --gotools "$GOTOOLS_DATA_DIR" \
   --gotools-suite "$GOTOOLS_DATA_DIR/benchmarks/speed-v1/gotools-speed-v1.json" \
   --mode initial-values --budget 100000000 --runs 1 \
   --output "$GOTOOLS_DATA_DIR/runs/gotools-speed20-candidate.json"
-python3 scripts/spec_benchmark.py compare \
+python3 -m scripts.benchmarks.spec_benchmark compare \
   "$GOTOOLS_DATA_DIR/runs/gotools-speed20-baseline-4cb09c0.json" \
   "$GOTOOLS_DATA_DIR/runs/gotools-speed20-candidate.json"
 ```

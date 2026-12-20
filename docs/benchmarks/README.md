@@ -1,37 +1,27 @@
-# tsumego-spec の性能基準
+# Solver benchmarks
 
-| セット | 上限と出力 | 用途 |
-| --- | --- | --- |
-| GoTools 速度比較用60題（speed-v2） | 各1億評価。初手ごとの最善値 | 軽量・中量・重量を各20題。全合法初手の値の一致、評価回数、時間、最大RSSを比較する。 |
-| [公開固定21題](../../fixtures/benchmarks/spec-v1.json) | 各1,000万評価。CI は値のみ・代表手順・全初手を計測 | 確定値、コウの四成分、全合法初手、代表手順の回帰確認。 |
-| GoTools 固定24題 | 各100万評価。値のみ | 多様な局面での傾向と未確定件数の比較。 |
-| GoTools 難問12題 | 各1,000万評価。値のみ | 高負荷時の評価数、時間、最大メモリの比較。 |
-| GoTools 固定512局面 | 両手番の1,024ケース。上限をそろえて比較 | 多数の入力での性能と確定率の確認。 |
+The [public suite](../../fixtures/benchmarks/spec-v1.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [baseline](spec-v1-three-modes.json) records results from commit `89eda88` with the bundled model and a release build.
 
-GoTools の入力とケース別計測は、Git 管理外の所有者専用ディレクトリに置く。 [公開セットの選定](../../fixtures/benchmarks/README.md) · [再計測・比較の手順](../VERIFICATION.md)
-
-## 現在の基準値
-
-旧セットの速度比較用20題は、`4cb09c0` のネイティブ・リリース版と同梱CNNで全初手の値が20題とも確定した。総評価73,335,941回、ソルバの合計時間91.5秒、最大RSS 2,230 MiB（各題1回）。入力と各題の結果は所有者専用領域に保存する。 [計測と比較](../VERIFICATION.md#gotools-のローカル計測)
-
-ブラウザ版の比較では、同じChromiumとWasmのメモリ設定で初手の全件計算を行い、完走数と、両版で完走した問題の時間を比較する。公開版との比較には、配信中のWorkerとWasmを取得して使う。GoToolsを使う場合は両版ともローカルで実行する。
-
-公開21題を、変更前の `89eda88` と既定の位置保持CNNを使うネイティブ・リリース版で測定した。
-
-| モード | 要求した出力がそろった題数 | 総評価 |
+| Output requested | Complete positions | Total evaluations |
 | --- | ---: | ---: |
-| 値のみ | 21/21 | 433,724 |
-| 最善値と代表手順 | 21/21 | 435,081 |
-| 初手ごとの最善値 | 21/21 | 639,877 |
+| Value | 21/21 | 433,724 |
+| Value and one optimal line | 21/21 | 435,081 |
+| All legal first moves | 21/21 | 639,877 |
 
-CI では[3種類の基準値](spec-v1-three-modes.json)と比較する。旧形式の[位置保持CNN](spec-v1-spatial-cnn.json)と[合成局面CNN](spec-v1-board-terminals.json)の記録は、当時の出力形式での比較用に残す。
+## Reproduce the comparison
 
-## 計測履歴
+Run from the repository root with Rust and Python 3 installed.
 
-- [守りの孤立した一子の自アタリを後回しにする](history.md#守りの孤立した一子の自アタリを後回しにする)
-- [勝ちを確定させた応手の再利用とCNN再学習の比較](history.md#同じ親局面で勝ちを確定させた応手を優先する)
-- [証明の伝播に使うメモリの削減](history.md#盤面終端の証明を伝える親局面の参照を圧縮する)
-- [直前の再評価削減](history.md#証明済みの勝ち手を候補手から先に見つける)
-- [局所展開、盤面グラフ、キャッシュなどの比較](history.md)
-- [リファクタ時点の公開セット](spec-v1-refactor.json)
-- [工程別プロファイル](stage-profile.md)
+```sh
+cargo build --release --locked -p tsumego_cli
+python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output /tmp/golver-candidate.json
+python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json /tmp/golver-candidate.json
+```
+
+Compare exact values, including all four ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.
+
+For browser measurements, keep the Chromium version and Wasm memory limit fixed. Compare completion counts and timings for positions completed by both builds.
+
+## Optional private suites
+
+The public checks run without GoTools data. The private suites include 60 positions across three difficulty levels for first-move timing, 24 positions for value comparisons, 12 difficult positions and 512 positions with both starting players. See [input selection and terms](../../fixtures/benchmarks/README.md#gotools) and [local measurement instructions](../VERIFICATION.md#gotools-のローカル計測). Keep the inputs and individual results outside Git. Run both builds locally when using private positions.

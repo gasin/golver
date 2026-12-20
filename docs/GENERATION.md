@@ -11,8 +11,8 @@
 cargo build --release --locked -p tsumego_cli
 cli=target/release/tsumego_cli
 out=$(mktemp -d)
-python3 scripts/generate_forced.py "$out/base" --cli "$cli" --seed 24319 --count 500 --budget 150000 --workers 3
-python3 scripts/generate_forced.py "$out/branches" --cli "$cli" --pool "$out/base/puzzles.jsonl" --refutations --budget 4000000 --workers 3
+python3 -m scripts.generation.generate_forced "$out/base" --cli "$cli" --seed 24319 --count 500 --budget 150000 --workers 3
+python3 -m scripts.generation.generate_forced "$out/branches" --cli "$cli" --pool "$out/base/puzzles.jsonl" --refutations --budget 4000000 --workers 3
 ```
 
 - `puzzles.jsonl` に初手が一択の問題を保存する。`sgf` が問題、`value` が最善値、`steps` が代表手順、`stop` が一択の途切れた局面の候補。終端なら `stop` は空になる。
@@ -35,7 +35,7 @@ python3 scripts/generate_forced.py "$out/branches" --cli "$cli" --pool "$out/bas
 ## 任意の選別
 
 ```sh
-python3 scripts/rank_surprises.py "$out/branches/puzzles.jsonl" "$out/close.jsonl" --close-ko \
+python3 -m scripts.generation.rank_surprises "$out/branches/puzzles.jsonl" "$out/close.jsonl" --close-ko \
   --katago "$KATAGO" --config "$KATAGO_CONFIG" --model "$KATAGO_MODEL"
 ```
 
@@ -44,4 +44,4 @@ KataGo の実行ファイル・解析設定・重みを別途指定する。盤�
 正解図では2手目が一択かつ方策の1位以外であることも求める。候補が0件のこともある。
 方策順位は人間の第一感の目安で、正誤は Golver で判定する。
 
-`scripts/reduce_tsumego.py` は石を削りながら最善値と代表手順が変わらないことを確かめる。誤答の変化は削減後に再採点する。
+`scripts/generation/reduce_tsumego.py` は石を削りながら最善値と代表手順が変わらないことを確かめる。誤答の変化は削減後に再採点する。
