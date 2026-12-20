@@ -18,7 +18,8 @@ const PRIVATE_SPATIAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-spati
 const RESIDUAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-residual-order-cnn-v4\n";
 const BUNDLED_MODEL_HEADER: &[u8] = b"golver-spec-order-cnn-v1\n";
 const BUNDLED_MODEL: &[u8] = include_bytes!("../../../../../models/spatial-pair-v3.cnn");
-const BUNDLED_PROOF_COST_MODEL: &[u8] = include_bytes!("bundled-proof-cost.cnn");
+const BUNDLED_PROOF_COST_MODEL: &[u8] =
+    include_bytes!("../../../../../models/bundled-proof-cost.cnn");
 const EXAMPLE_HEADER: &[u8] = b"golver-private-gotools\nspec-order-pairs-v1\n";
 pub const DEFAULT_CNN_MIN_CANDIDATES: usize = 4;
 

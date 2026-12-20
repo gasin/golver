@@ -72,7 +72,7 @@ fn fixture_sgf_root() -> PathBuf {
 }
 
 fn web_dist_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/dist")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/local/dist")
 }
 
 fn valid_slug(slug: &str) -> bool {
@@ -160,8 +160,8 @@ async fn main() {
         println!("tsumego_web: serving static UI from {}", dist.display());
     } else {
         eprintln!(
-            "tsumego_web: {} missing — API only. Build UI: cd web && npm install && npm run build\n\
-             Or dev: terminal1 `cargo run -p tsumego_web`, terminal2 `cd web && npm run dev` → open http://127.0.0.1:5173",
+            "tsumego_web: {} missing — API only. Build UI: cd web/local && npm ci && npm run build\n\
+             Or dev: terminal1 `cargo run -p tsumego_web`, terminal2 `cd web/local && npm run dev` → open http://127.0.0.1:5173",
             dist.display()
         );
     }
@@ -268,7 +268,6 @@ async fn expect_options() -> impl IntoResponse {
             "Io",
             "TargetMissing",
             "TargetOnEmpty",
-            "TargetMultiple",
             "PlayerMissing",
             "FixedMarkWithoutStone",
             "InvalidCoordinate",

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
-import { editorSetup } from './static-preview/setup.js';
+import { editorSetup } from './browser/setup.js';
 
 const runs = Number(process.argv[2] ?? 5);
 assert.ok(Number.isSafeInteger(runs) && runs > 0, 'expected a positive run count');
@@ -10,7 +10,7 @@ const output = new URL('./dist-static/', import.meta.url);
 const wasm = await import(new URL('wasm/tsumego_wasm.js', output));
 await wasm.default({ module_or_path: await readFile(new URL('wasm/tsumego_wasm_bg.wasm', output)) });
 const fixtures = JSON.parse(await readFile(new URL('examples/index.json', output), 'utf8'));
-assert.ok(fixtures.length > 0, 'build the static preview before benchmarking');
+assert.ok(fixtures.length > 0, 'build the browser site before benchmarking');
 
 const results = [];
 for (const fixture of fixtures) {

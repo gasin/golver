@@ -2,6 +2,8 @@
 
 The [public site](https://golver.pages.dev/?lang=en) runs the Rust solver in the browser via WebAssembly. The separate [local server](#local-fixture-editor) provides an Axum fixture viewer and a React/Vite editor.
 
+Edit [browser/](browser/) for the public site and [local/](local/) for the native editor. Build scripts live here in `web/`. Cloudflare serves `web/dist-static/` and Axum serves `web/local/dist/`.
+
 ## Build the static site
 
 Run from the repository root with rustup, Node.js 22 and Python 3 available. Match the wasm-bindgen CLI to Cargo.lock.
@@ -11,7 +13,7 @@ rustup toolchain install
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.108 --locked
 cargo build --release --locked -p tsumego_cli
-bash web/build-static-preview.sh target/release/tsumego_cli
+bash web/build-browser.sh target/release/tsumego_cli
 python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 ```
 
@@ -30,8 +32,8 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 
 The Axum server uses the [current specification](https://github.com/gasin/tsumego-spec) for problems with `XQ`, with a limit of ten million evaluations. You can import a draft without `XQ`. Mark the playing area before requesting analysis or saving a fixture. The local editor accepts one target stone. Use the CLI or the public browser solver for multiple targets.
 
-1. From the repository root, run `cargo run -p tsumego_web`. The API listens on port 3000 and scans `fixtures/sgf/cases/*/case.toml`.
-2. In a second terminal, run `cd web`, `npm install` and `npm run dev`. Vite proxies `/api` to port 3000.
+1. From the repository root, run `cargo run --release -p tsumego_web`. The API listens on port 3000 and scans `fixtures/sgf/cases/*/case.toml`.
+2. In a second terminal, run `cd web/local`, `npm ci` and `npm run dev`. Vite proxies `/api` to port 3000.
 3. Open the [editor](http://127.0.0.1:5173/editor). In the initial position, Black captures White at `ab`. Choose **サーバでプレビュー** to check for `Dead`. Use **SGF を貼り付け** to paste SGF and **着手点 (XQ)** to mark the playing area.
 
 ### Write fixtures to disk
@@ -39,14 +41,14 @@ The Axum server uses the [current specification](https://github.com/gasin/tsumeg
 The server disables `PUT /api/fixtures/cases/{slug}` by default. To enable saving, start the backend with the following command.
 
 ```sh
-TSUMEGO_ALLOW_FIXTURE_WRITE=1 cargo run -p tsumego_web
+TSUMEGO_ALLOW_FIXTURE_WRITE=1 cargo run --release -p tsumego_web
 ```
 
 In PowerShell, set `$env:TSUMEGO_ALLOW_FIXTURE_WRITE=1` before starting the server. Use lowercase ASCII letters, digits and underscores for the slug. Saving writes `problem.sgf` and `case.toml` under `fixtures/sgf/cases/<slug>/`. Reopen the case from the list or [solve the SGF with the CLI](../README.md#solve-an-sgf-from-the-command-line).
 
 ### Serve the UI and API together
 
-Run `npm install` and `npm run build` in `web/`, then run `cargo run -p tsumego_web` from the repository root. Axum serves `web/dist` and the API at <http://127.0.0.1:3000>.
+Run `npm ci` and `npm run build` in `web/local/`, then run `cargo run --release -p tsumego_web` from the repository root. Axum serves `web/local/dist` and the API at <http://127.0.0.1:3000>.
 
 ### Codespaces
 

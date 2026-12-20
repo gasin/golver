@@ -14,7 +14,7 @@ See the [search algorithm](SPEC_SEARCH.md), [move restrictions](SEARCH_RULES.md)
 
 ## History and reuse
 
-Legal moves and terminal board evaluations are independent of history. Before using a finite proof that reaches a terminal board, the solver checks it against the revisit history. It reuses bounds and exact values at entry points with empty revisit history. See [terminal proofs and caching](SPEC_SEARCH.md#終端証明とキャッシュ).
+Legal moves and terminal board evaluations are independent of history. Before using a finite proof that reaches a terminal board, the solver checks it against the revisit history. It reuses bounds and exact values at entry points with empty revisit history. See [terminal proofs and caching](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
 ## Implementation map
 

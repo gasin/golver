@@ -50,6 +50,22 @@ Run `target/release/tsumego_cli solve --help` to see output options, move orderi
 - The current solver supports up to 128 intersections after trimming unused space while retaining stones, the playing area and adjacent points.
 - [tsumego-spec](https://github.com/gasin/tsumego-spec) defines game values. The implementation applies [move restrictions and early decisions](docs/SEARCH_RULES.md) during search. Some rules still rely on assumptions. We welcome [positions that challenge those rules](CONTRIBUTING.md).
 
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| [tsumego_core](crates/tsumego_core) | Game rules, board representation and proof search |
+| [tsumego_sgf](crates/tsumego_sgf) | SGF parsing, validation and serialization |
+| [tsumego_cli](crates/tsumego_cli) | Native command-line solver |
+| [web/browser](web/browser) and [tsumego_wasm](crates/tsumego_wasm) | Public browser UI and WebAssembly bindings |
+| [web/local](web/local) and [tsumego_web](crates/tsumego_web) | React fixture editor and native Axum server |
+| [tsumego_integration](crates/tsumego_integration) and [fixtures](fixtures/README.md) | Integration tests, examples and benchmark inputs |
+| [models](models/README.md) | Move-ordering weights and their provenance |
+| [scripts](scripts/README.md) | Python tools for benchmarks, training and problem generation |
+| [docs](docs/README.md) | Algorithm, assumptions and verification procedures |
+
+For native analysis with a UI, follow the [local editor setup](web/README.md#local-fixture-editor). For the public site, see the [browser build](web/README.md#build-the-static-site).
+
 ## Development and license
 
 [Build the browser version](web/README.md) · [Explore the architecture](docs/DESIGN.md) · [Python tools](scripts/README.md) · [Run tests and contribute](CONTRIBUTING.md)

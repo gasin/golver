@@ -10,4 +10,4 @@ Small tests specific to a single crate can keep their data in `crates/<crate>/te
 
 Each [SGF case](sgf/cases/README.md) pairs `problem.sgf` with `case.toml`. Under `[expect]`, the SGF crate checks `load` against stable error tags. Integration tests check `validate` and any specified `life` result. The [static examples](tsumego-spec.json) also check exact ko values.
 
-The static preview and benchmarks reuse SGF inputs. See [verification and measurement](../docs/VERIFICATION.md).
+The browser client and benchmarks reuse SGF inputs. See [verification and measurement](../docs/VERIFICATION.md).

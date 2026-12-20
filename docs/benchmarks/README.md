@@ -24,4 +24,4 @@ For browser measurements, keep the Chromium version and Wasm memory limit fixed.
 
 ## Optional private suites
 
-The public checks run without GoTools data. The private suites include 60 positions across three difficulty levels for first-move timing, 24 positions for value comparisons, 12 difficult positions and 512 positions with both starting players. See [input selection and terms](../../fixtures/benchmarks/README.md#gotools) and [local measurement instructions](../VERIFICATION.md#gotools-のローカル計測). Keep the inputs and individual results outside Git. Run both builds locally when using private positions.
+The public checks run without GoTools data. The private suites include 60 positions across three difficulty levels for first-move timing, 24 positions for value comparisons, 12 difficult positions and 512 positions with both starting players. See [input selection and terms](../../fixtures/benchmarks/README.md#gotools) and [local measurement instructions](../VERIFICATION.md#local-gotools-measurements). Keep the inputs and individual results outside Git. Run both builds locally when using private positions.

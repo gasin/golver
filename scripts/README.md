@@ -6,7 +6,7 @@ Run the tools as Python modules from the repository root. Use `--help` on any co
 | --- | --- | --- |
 | Measure the public suite | `python3 -m scripts.benchmarks.spec_benchmark run` | [Compare with the baseline](../docs/benchmarks/README.md) |
 | Generate original positions | `python3 -m scripts.generation.generate_forced` | [Generation, ranking and reduction](../docs/GENERATION.md) |
-| Train a model on synthetic positions | `python3 -m scripts.training.train_bundled_cnn` | [Model training](../docs/VERIFICATION.md#現行仕様のcnn) |
+| Train a model on synthetic positions | `python3 -m scripts.training.train_bundled_cnn` | [Model training](../docs/VERIFICATION.md#cnn-models) |
 
 The public benchmarks and tests use the Python standard library. Training requires NumPy. The optional residual model also uses PyTorch. The [model overview](../models/README.md) describes the weights shipped with golver.
 

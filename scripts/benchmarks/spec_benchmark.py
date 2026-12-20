@@ -21,7 +21,7 @@ from scripts.gotools_private import private_path, private_root
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "fixtures/benchmarks/spec-v1.json"
 BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
-BUNDLED_PROOF_MODEL = ROOT / "crates/tsumego_core/src/solver/spec_engine/bundled-proof-cost.cnn"
+BUNDLED_PROOF_MODEL = ROOT / "models/bundled-proof-cost.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
 COUNTS = ("generated_moves", "board_layouts")
 DETAIL_FLAGS = {

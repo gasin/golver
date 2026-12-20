@@ -1,111 +1,102 @@
-# 現行ソルバのデータ構造
+# Search data structures
 
-`XQ` で着手範囲を明示した問題を解く Rust ソルバのデータ構造。盤面表には石配置と残存対象を、局面表には盤面への参照と手番・コウ禁を置く。同じ局面に異なる手順で到達しても、盤面表と着手の遷移を共有できる。 [探索の流れと再利用の条件](SPEC_SEARCH.md)
+[Search](../crates/tsumego_core/src/solver/spec_engine.rs) checks the board, repetition and terminal proofs in that order. Positions reached through different histories can share layouts and transitions. See [Search algorithm](SPEC_SEARCH.md) for the conditions on reuse.
 
-## 探索中の状態を管理する場所
-
-[Search](../crates/tsumego_core/src/solver/spec_engine.rs) が処理順を決める。盤面終端、再訪、終端証明の順に確認し、必要な応手を読む。
-
-| 実装 | 管理する状態と共有範囲 |
+| Owner | Scope |
 | --- | --- |
-| [BoardContext](../crates/tsumego_core/src/solver/spec_engine/board_context.rs) | 盤の設定、生きの判定表、評価予算と統計。df-pn と有限証明が同じ予算を使う。 |
-| [BoardBuilder](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | 局面、着手、展開中の終端証明。初手間で共有する。 |
-| [df-pn の Frame と Branch](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) | 一つの比較・手順に属する。ほかの手順と証明数を共有しない。 |
-| [Epoch](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | 現在の経路の再訪区間。試し打ち後の探索では、再生中の訪問記録を着手順に局面 ID へ移す。 |
-| [EntryCache](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | 再訪区間の入口で再利用できる値と上下界。 |
-| [MoveHints](../crates/tsumego_core/src/solver/spec_engine/move_hints.rs) | 局面と資源の有効状態ごとに記録した候補手。読む順番にだけ使う。 |
+| [BoardContext](../crates/tsumego_core/src/solver/spec_engine/board_context.rs) | Geometry, life tests, statistics and the common df-pn and finite-proof budget |
+| [BoardBuilder](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Positions, moves and growing proof tables shared across first moves |
+| [Frame and Branch](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) | Proof numbers for one comparison on one path |
+| [Epoch](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | Current revisit interval, including trial visits translated to position IDs in play order |
+| [EntryCache](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Values and bounds at the start of an interval |
+| [MoveHints](../crates/tsumego_core/src/solver/spec_engine/move_hints.rs) | Ordering hints by position and resource flags |
 
-## 問題設定と盤面
+## Geometry and layouts
 
-問題ごとに、着手範囲、切り詰め後の盤の幅と原点、点ごとの隣接点、外壁となる石とその隣接点を持つ。内部の点番号は切り詰め後の左上から行順に振る。盤上の操作には最大128交点を表す `u128` のビット集合を使う。切り詰め後に64交点以内なら、隣接点を `u64` で計算する。 [入力と座標変換](../crates/tsumego_core/src/solver/tsumego_spec.rs) · [盤面操作](../crates/tsumego_core/src/solver/spec_engine.rs)
+[Input conversion](../crates/tsumego_core/src/solver/tsumego_spec.rs) stores the area, trimmed width and origin, neighbors, wall stones and their neighbors. Number points from the top left in row-major order. Use `u128` for up to 128 points and `u64` adjacency for up to 64. Start a flood with a neighbor lookup. Even on larger boards use 64 bits if seeds, traversable points and destinations fit. Eye tests stop once all neighbors are reachable without filling the point.
 
-**連結判定**　1点から連や領域を調べるときは、隣接表から最初の一歩を求める。盤が64交点を超えていても、起点・通過可能な点・到達を確認する点がすべて下位64ビットに収まれば `u64` で計算する。眼の候補はその点を空けたまま周囲すべてに届けば確認を終える。
+Share both walls across area, dame and capture tests. Extend the attacking wall by a newly connected chain. Recompute after captures outside the area because new external liberties can appear. Sibling attacks preserving the target and wall reuse reachability and geometry-only eye tests until parent expansion finishes. After wall growth recompute inside the previous extent. Check internal occupants and potential connections per move.
 
-**外壁の更新**　合法手の生成時に両色の外部石を求め、着手領域・駄目・捕獲の判定で共有する。攻めの着手が外壁に届けば、着手を含む連を攻めの外壁に加える。着手範囲外の石を捕獲した場合は、別の連にも新しい外部呼吸点ができ得るため、外壁を求め直す。
+A layout stores attacking stones, defending stones and surviving initial representatives. Choose once per problem.
 
-**攻めの候補手間での再利用**　同じ親からの攻めで対象連が残る限り、連の形は変わらない。外壁も変わらない場合は、死に判定のうち、対象連から届く範囲とその範囲だけで決まる眼候補の不足判定を共有する。外壁を伸ばした場合は、既に求めた範囲の内側だけで到達範囲を求め直せる。内部の石の配置と外壁への接続点は各手で調べる。共有した情報は親の展開が終わると破棄する。
-
-**盤面1件**は攻め石、守り石、残存対象の三つの集合。残存対象には、まだ捕獲されていない初期対象の代表点を立てる。以下のどちらかの形式を問題の初期化時に選ぶ。
-
-| 盤面表の形式 | 1件のサイズ | 中身 |
+| Format | Bytes | Contents |
 | --- | ---: | --- |
-| 圧縮 | 8バイト | 変化し得る点について攻め石と守り石を各1ビット、変化し得る対象代表点について残存を各1ビット。合計64ビット以内なら使える。初期外壁の石とそこにある対象は問題内で共有する。 |
-| 通常 | 48バイト | 攻め石、守り石、残存対象をそれぞれ `u128` で保持する。 |
+| [Packed](../crates/tsumego_core/src/solver/spec_engine/board_graph/packed_layout.rs) | 8 | Two bits per mutable point and one per mutable representative if the total fits in 64 bits |
+| Full | 48 | Three `u128` masks |
 
-圧縮の対象となる点は、着手範囲内の点と初期配置で石がある点から、初期外壁の石の位置を除いたもの。着手範囲外にある捕獲可能な石も含む。合法手を生成するときは圧縮したデータをビット集合に戻す。盤面 ID は盤面表の添字（`u32`）。展開時のハッシュ表には ID を入れ、ハッシュの候補は盤面表にある石配置と残存対象の一致で照合する。 [盤面索引](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs) · [圧縮形式](../crates/tsumego_core/src/solver/spec_engine/board_graph/packed_layout.rs)
+Mutable points include playable intersections and initially occupied points, excluding initial walls. This includes capturable stones outside the area. Share fixed wall stones and targets. Unpack before move generation. [Layout indices](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs) use `u32` IDs and check hash matches against full contents.
 
-盤面ごとの終端判定とコウ禁なしの局面 ID は、別々の配列に 4,096 件ずつ追加する。配列全体を確保し直すときに生じる一時的なメモリ消費を抑える。
+## Position graph
 
-## 局面と着手のグラフ
+A position adds turn and ko ban to a layout ID. Without a ban, index two `u32` slots per layout by turn. With a ban, check hash candidates against position records. A pass changes position while keeping the layout.
 
-**局面1件**は盤面 ID、手番、コウ禁の有無と点で特定する。局面 ID も `u32` の添字。コウ禁なしの局面 ID は盤面ごとに攻め番・守り番の2枠で引き、コウ禁ありの場合は局面 ID を入れたハッシュ表を使い、キーの一致は局面表で照合する。パスの前後で盤面 ID は同じだが、手番が変わるため局面 ID は異なる。
-
-| 配列の要素 | サイズ | 保存する項目 |
+| Record | Bytes | Encoding |
 | --- | ---: | --- |
-| 局面 `BoardNode` | 12バイト | 盤面 ID（4バイト）とメタデータ（8バイト）。メタデータは着手配列の開始位置40ビット、件数8ビット、コウ材付き着手の有無1ビット、盤面終端2ビット、コウ禁8ビット、手番1ビット、囲いによる死にを検査済みの印1ビット。コウ材なしの合法手数は、件数からコウ材付き着手を引く。未展開は開始位置の40ビットをすべて1にして表す。 |
-| 着手 `BoardEdge` | 6バイト | 着手先の局面 ID（4バイト）、着点と各種フラグ（2バイト）。下位8ビットは着点0〜127またはパス128。上位には不可逆、着点が過去に空いていた場合に限る不可逆、大きなアタリの各フラグを持つ。コウ材が必要かは着点と着手前のコウ禁の一致で分かる。 |
+| `BoardNode` | 12 | Four-byte layout ID. Metadata uses 40 bits for edge offset, 8 for count, 1 for threat move presence, 2 for terminal status, 8 for ban, 1 for turn and 1 for completed enclosure check |
+| `BoardEdge` | 6 | Four-byte child ID and two bytes for point (0–127 or pass 128) and flags for irreversible, conditionally irreversible and large self-atari moves |
 
-局面と探索中の終端証明は、4,096件ずつ増設するブロックに格納する。局面IDからブロックとその中の位置を求められるため、増設時に既存の表をコピーする必要がない。
+An all-ones offset denotes an unexpanded node. A move at the banned point needs a threat. Subtract its presence from the count when threats are disabled. Keep outgoing edges contiguous. Allocate positions, growing proofs, terminal statuses and ban-free ID pairs in blocks of 4,096 to avoid copying large arrays.
 
-ある局面の着手は共通の配列に連続して置く。盤面終端の作業用キャッシュには、盤面ごとに未検査・継続・生き・死にを区別して記録する。外壁で領域を分けられるときは、生きの検査を対象側の石配置と残存対象で共有する。囲いによる死には盤面全体を検査する。着手生成時に囲いによる死にに該当しなかった局面では、この検査だけを省略して生きの判定を行う。局面を展開するときは、その判定を局面の記録にも移す。
+Cache unchecked, ongoing, alive or dead per layout. Share life checks across separated regions by target-side stones and survivors. Enclosed death requires the full layout. Skip that test if already ruled out during generation and copy terminal status into the expanded node.
 
-局所展開では展開範囲の局面 ID、範囲内での添字、閉鎖済みかどうかを作業用に持つ。強連結成分を出る着手が分かると、着手の不可逆フラグに反映する。グラフを完成させるときは盤面・局面・着手の各配列をそのまま引き継ぎ、展開に使った索引や作業領域は破棄する。 [グラフと索引](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs) · [グラフの完成処理](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) · [局所展開](../crates/tsumego_core/src/solver/spec_engine/board_builder/closed_region.rs)
+[Local expansion](../crates/tsumego_core/src/solver/spec_engine/board_builder/closed_region.rs) tracks IDs, local indices and closure. Mark strongly connected component exits irreversible. Graph completion retains layout, position and edge arrays and releases temporary indices.
 
-### df-pn で保留した読み
+### Suspended comparisons
 
-`Frame` は未解決の候補、証明数・反証数、選択中の候補と次点の反証数、既に退けた手のうち最良の手と境界を持つ。`Branch` は親の着手配列内の位置、着点、初期の反証数、優先群、順位補正用の成績を保持する。子の読みを初めて中断したときだけ、その子の `Frame` を保存する。比較が終われば保留中の読みも破棄する。
+`Frame` holds unresolved moves, proof and disproof numbers, selected child, runner-up disproof number and best rejected move and bound. `Branch` stores parent edge index, point, initial disproof number, priority and ordering score. Allocate a child frame only on first suspension. Drop suspended work when the comparison finishes.
 
-### 全初手の探索中に登録を保留する手
+### Deferred registration
 
-表示局面の全合法手は従来どおり評価する。以下は全初手の値をまとめて求めるときの途中の応手に限る。手順出力やグラフ全体の構築では使わない。
+Only intermediate replies in shared first-move mode qualify. Evaluate all displayed moves normally.
 
-- コウ材なしの一手で勝ちの盤面終端に届く場合は、親局面に距離1の証明を伝播し、終端側の登録を省く。親は盤面終端にならず、再訪時の裁定は先に行う。
-- 攻めの手のうち、石を取らず、まだ同じ局面 ID がない手を対象とする。守りの手は従来どおり登録する。攻めの手は生成時に死にを検査済みで、生きの検査はその枝に入るまで待てる。パスと石を取る手は保留しない。
-- 保留中も着手は残し、子 ID の欄を `u32::MAX` とする。親の石配置に一石を加え、手番を交替し、コウ禁を消せば子を復元できる。未解決の応手も合法手数に含め、全応手の証明から漏れないようにする。
-- その手を実際に読む際に局面 ID を確定し、親子を証明表に一度だけ接続する。子の値の再利用と再訪裁定はその後に行う。コウ材が必要な着手はコウ材無効時の証明に含めない。
+- Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks.
+- Defer new noncapturing attacking placements after checking death. Life can wait. Register defense, captures and passes immediately.
+- Keep the edge with child ID `u32::MAX`. Reconstruct by adding one stone, switching turn and clearing the ban. Count pending replies when proving all moves.
+- On traversal assign an ID and link parent and child once before reuse or revisit checks. Exclude threat moves from proofs without threats.
 
-`board_layouts` は登録した石配置と残存対象の組の数。候補として調べて登録を省いた盤面は含まない。証明が他の親に届く時点が変わるため、展開局面数や着手の探索順は変わり得る。
+`board_layouts` counts registered layouts only. Timing of proof propagation can change expansion counts and order.
 
-## 再訪履歴と資源
+## History and resources
 
-探索中の `Position` は、復元した局面、グラフに登録済みなら局面 ID、資源の有効フラグ二つ、初手からの資源集計を持つ。資源の組合せを添字にするときは「パス有効 + 2 × コウ有効」で0〜3を割り当てる。初期状態から到達する順は両方有効（3）、パスのみ無効（2）、両方無効（0）。同じ再訪区間ではこの値は変わらないため、区間内の再訪は局面 ID で照合できる。
+`Position` contains the reconstructed position, optional ID, flags and cumulative resource statistics. Index flags as `pass_enabled + 2 × ko_enabled`. Play progresses from 3 to 2 to 0. Flags remain constant within an interval, so position IDs suffice there.
 
-**初手からの資源集計**は、パスとコウ材についてそれぞれ四つの `i128` を持つ。件数 `n`、符号の合計 `s`、各時点の `s` の合計 `a`、各時点の `a` の合計 `b` を、イベント `x` ごとに `n += 1`、`s += x`、`a += s`、`b += a` の順に更新する。資源が無効になった時点の長期平均と一次補正は、分子・分母ともに `i128` の既約分数で保持する。これとは別に、総手数と、無効化後も含めた総パス数を数える。
+For each of passes and threats, update four `i128` accumulators for signed event `x` in order.
 
-**再訪履歴**は、局面 ID とその局面に入ったときの資源集計・総手数・総パス数を、訪問順に配列へ積む。現在の再訪区間を末尾から照合する。グラフ外では局面そのものをキーにしたハッシュ表を使う。再訪時に現在の集計と照合し、周期内の差やパスの有無を求める。枝から戻るとその枝の記録を外す。区間の各局面で石があった点の和集合をビット集合で保持し、枝から戻る際に親の集合に戻す。着点がこの集合にないときに限り、着点に依存する不可逆フラグを使える。不可逆な着手や資源無効化の先は空の再訪履歴で読み始める。親側の履歴は他の応手を読むときに使い、新しい区間へは初手からの資源集計を引き継ぐ。 [資源集計と再訪時の評価](../crates/tsumego_core/src/solver/spec_engine/history.rs) · [探索中の履歴](../crates/tsumego_core/src/solver/spec_engine/epoch.rs)
+```text
+n += 1
+s += x
+a += s
+b += a
+```
 
-## 終端証明と値のキャッシュ
+Freeze long-run means and corrections as reduced `i128` fractions at invalidation. Separately count plies and all passes including disabled ones.
 
-**盤面終端の証明**は、局面 ID とコウ材付き着手の可否ごとに、勝つ側と証明順位（終端までの手数の上界、`u32`）を持つ。展開中の伝播では未証明の着手数と通知先の親局面も記録する。親が2件までなら子の記録内に収め、3件以上は2件目以降を共用のリンク配列に置く。通知を終えたリンクの枠は再利用する。
+Push position ID, entry totals, ply and pass count. Scan backward in the interval or use full position keys off graph. Differences give cycle balances and pass presence. Restore the parent stack and union of occupied points on return. Conditional irreversibility requires the point to have stayed vacant throughout. Irreversible moves and invalidations start fresh intervals retaining [resource totals](../crates/tsumego_core/src/solver/spec_engine/history.rs).
 
-グラフを完成させる段階では、親局面の ID とコウ材が必要な着手かどうかを、子局面ごとに引ける一時配列にまとめる。伝播と強連結成分の計算を終えたら、局面番号で引く証明表二つと着手側の不可逆フラグを残す。完成グラフで履歴との照合に使うのは、履歴内での勝者別の最小証明順位。展開中は、履歴に入った後で見つかった証明も照合する。 [証明の格納と伝播](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs) · [履歴との照合](SPEC_SEARCH.md#終端証明とキャッシュ)
+## Proofs and entries
 
-**入口の値**は、再訪履歴が空の入口に限り、`(局面 ID, 資源の有効フラグ)` で保存する。グラフ外では局面そのものを使う。グラフ上で確定した生き・死には、局面ごとの1バイトに資源状態4通りを各2ビットで詰める。各枠は未登録・攻め勝ち・守り勝ちを表す。それ以外の確定値や下界・上界はハッシュ表に1キー1件で置く。コウは長期平均・一次補正の四成分を既約分数で表し、入口以前の資源集計を外した値を保存して、参照時に現在の資源集計を合成する。無効な資源の成分は参照時に確定済みの値を戻す。 [入口キャッシュ](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) · [コウ値と入口の変換](../crates/tsumego_core/src/solver/spec_engine/history.rs)
+Keep a winner and `u32` upper bound on terminal distance per position and threat availability. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Completion temporarily indexes parents and threat requirements by child. Keep two proof tables and irreversible flags after propagation and component analysis. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
-## 順序付けと手順の補助データ
+Cache only empty-history entries by position ID or full off-graph position plus flags. Pack four two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store four reduced ko fractions relative to entry, restoring the current prefix and frozen components on lookup.
 
-| データ | 保持する単位と内容 |
-| --- | --- |
-| 着手順のヒント | グラフ上では局面ごとに資源状態別の4枠。各枠は1バイトで、未登録は0、盤上着手は点番号＋1、パスは255。兄弟候補に使う応手は、同じ親を調べている間だけ持つ。 |
-| 応手の成績 | 探索ごとに最初の記録時に確保する。手番2通り × 相手の直前の手129通り × 盤上の応手128通りの符号付き16ビット整数（64.5 KiB）。成績の初期値は0。新たな局面を展開して比較を決めた盤上の応手に限り、成績の1/8をゼロ方向に丸めて差し引き、128を加える。通常候補は「元の順位 × 256 − 成績」の昇順とし、同点なら元の順を保つ。 |
-| CNN の入力とスコア | 各交点に攻め石・守り石・着手範囲・残存対象・コウ禁・盤内の6ビットを持つ。既定の位置保持CNNは着点の5×5の近傍と、距離に応じて減衰する全盤面の特徴を使う。局面 ID と探索段階をキーに、全着点のスコアを1,024枠の表に保存する。従来の近傍モデルは着点ごとのスコアを32,768枠の表に保存する。 |
-| 有限証明の手数 | 局面 ID と証明したい側ごとに、証明できた最小の手数上限と、証明できなかった最大の手数上限を保存する。候補は着手先 ID の共通配列に並べ、途中の探索は局面・残り手数・未処理候補の範囲をスタックに積んで再開する。 |
-| 返却する手順 | 選んだ手順の各手に着手・コウ材使用の有無・着手後の盤面・残存対象を持つ。手順全体に資源無効化の位置と終端理由を付ける。全合法初手の値は別の配列で返し、出力時に元の盤面の座標へ戻す。 |
+## Ordering and output
 
-[本探索と手順の出力](../crates/tsumego_core/src/solver/spec_engine.rs) · [CNN のキャッシュ](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) · [有限証明](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs)
+- Four hint bytes per position encode missing as 0, point plus one or pass as 255. Sibling hints last for one parent.
+- Allocate zeroed signed 16-bit reply scores lazily for 2 turns × 129 previous moves × 128 replies (64.5 KiB). See [score updates](SPEC_SEARCH.md#comparisons-and-ordering).
+- [CNN features](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) encode both colors, area, targets, ban and board membership in six bits. The spatial model combines a 5×5 neighborhood and distance-decayed global features. Cache all scores by position and stage in 1,024 slots. The local model uses 32,768 individual slots.
+- [Finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) store smallest successful and largest failed depth limits by position and side. Resume from a stack of position, remaining depth and pending ranges in a shared child array.
+- Line steps carry move, threat use, resulting board and survivors. Attach invalidation points and terminal reason to the line. Return first moves separately and restore original coordinates.
 
-## メモリを読むときの目安
+## Memory estimates
 
-x86-64 Linux、Rust 1.94.0 のリリースビルドでは、盤面・局面・着手の三つの配列の要素部分は、それぞれ「盤面数 × 8または48バイト」「局面数 × 12バイト」「着手数 × 6バイト」。主な補助データの型のサイズは次のとおり。
+Release build on x86-64 Linux with Rust 1.94.0. Add hash keys, bookkeeping, parent links, scratch space and spare capacity to the array sizes above.
 
-| データ | サイズと件数の単位 |
-| --- | --- |
-| 展開中の盤面付帯情報 | 盤面1件あたり9バイト。コウ禁なしの局面 ID 2枠（8バイト）と盤面終端の判定（1バイト）は別々の配列に置く。 |
-| 展開中の証明記録 `RootFact` | 証明表1枚につき局面1件あたり16バイト。共用の親リンクは別領域。 |
-| 完成時の証明記録 `Option<BoardProof>` | 局面1件あたり8バイトずつ、コウ材の可否で2枠。未証明の局面にも枠がある。 |
-| 探索中の状態 `Position` と再訪記録 `Visit` | 現在の状態は384バイト、履歴ハッシュ表の値は過去の局面1件あたり144バイト。 |
-| 入口の値・上下界 `Bound` | ハッシュ表の値は1件あたり160バイト。専用の配列に入る生き・死には4枠で1バイト。 |
+| Auxiliary data | Bytes |
+| --- | ---: |
+| Two ban-free IDs and terminal status | 9 per layout |
+| Growing `RootFact` | 16 per position per table |
+| Complete `Option<BoardProof>` | 8 per position per table, including absent proofs |
+| `Position` and `Visit` | 384 current, 144 per history value |
+| `Bound` | 160 per hash value |
 
-実行時のメモリにはハッシュ表のキーと管理領域、親リンクや探索時の一時領域、各配列の予備容量も加わる。
-
-グラフや評価キャッシュの寿命は1回の問題計算。`board_states` は展開した局面の数なので、同じ盤面 ID でも手番やコウ禁が異なれば別に数える。同じ局面を異なる履歴で検査すると `rule_states` が増える。 [評価回数の内訳](VERIFICATION.md#ネイティブ)
+Graphs and caches last one solve. Distinct turns and bans increase `board_states` separately. Revisiting a position under different histories increases `rule_states`. See [metrics](VERIFICATION.md#native-benchmarks).

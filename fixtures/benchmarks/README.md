@@ -1,18 +1,18 @@
-# 性能ベンチマークの入力
+# Benchmark inputs
 
-[公開固定セット v1](spec-v1.json) は、仕様由来の14題と6路盤の7題で構成する。各題を値のみ・代表手順・全初手の3種類で測る。仕様例題ではセキ、コウの四成分、相互パスによる資源の無効化、曲がり四目、長生、盤面終端を確認できる。6路盤は元の3題に、探索量や結論に差が出る手番・石配置の変化を加えた。
+[Public suite v1](spec-v1.json) measures value, line and all first moves for 14 specification examples and seven 6×6 positions. Examples cover seki, four-component ko, resource invalidation by passing, bent four, eternal life and terminal boards. Four variants of the three original small boards vary work or outcome.
 
-| 追加した6路盤 | 元の問題からの変更 |
+| Added 6×6 case | Change |
 | --- | --- |
-| [元の6路盤・白番](spec-v1/6x6_life_white.sgf) | 元の6路盤を白番にする |
-| [黒 ad・黒番](spec-v1/6x6_black_ad_black.sgf) | 黒 ad を加えた白番の問題を黒番にする |
-| [黒 ae](spec-v1/6x6_black_ae.sgf) | 元の6路盤に黒 ae を置く |
-| [黒 bb](spec-v1/6x6_black_bb.sgf) | 元の6路盤に黒 bb を置く |
+| [White to play](spec-v1/6x6_life_white.sgf) | Switch the original to White |
+| [Black at ad, Black to play](spec-v1/6x6_black_ad_black.sgf) | Switch the white-to-play variant with Black at ad to Black |
+| [Black at ae](spec-v1/6x6_black_ae.sgf) | Add a black stone at ae |
+| [Black at bb](spec-v1/6x6_black_bb.sgf) | Add a black stone at bb |
 
-仕様例題の SGF は静的版と共有する。既存スイートの入力を変えると集計上の前後比較ができなくなるため、入力自体を変えるときは新しい ID またはスイート版を使う。 [計測と比較](../../docs/VERIFICATION.md#ネイティブ)
+The browser shares specification SGFs. Assign a new ID or suite version when changing inputs to preserve [benchmark comparability](../../docs/VERIFICATION.md#native-benchmarks).
 
 ## GoTools
 
-対象は Thomas Wolf の研究用配布 `ld40000.zip`。変換は外壁が単色の問題を採用し、内側の反対色で最大の連を対象にする。同数なら SGF 座標順。対象から外壁と外の領域を越えずに到達できる交点を着手範囲とする。同一の初期配置・対象・範囲は重複除外し、黒先と白先を1件ずつ作る。原典の解答は使用しない。
+Convert positions from Thomas Wolf’s `ld40000.zip` with a single-color wall. Select the largest opposite-color chain inside, breaking ties by SGF coordinate order. Use points reachable from the target without crossing the wall or exterior. Deduplicate by initial stones, target and area, then produce both turns. Ignore supplied solutions.
 
-4万題には個人利用・再配布に関する条件がある。原本・変換 SGF・個別結果は Git 管理外で扱い、計測結果は集計値を公開する。 [公式配布](https://lie.math.brocku.ca/GoTools/htdocs/download.html) · [利用条件](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs)
+The 40,000 problems have personal-use and redistribution conditions. Keep originals, converted SGFs and individual results outside Git. Publish aggregate measurements only. [Official download](https://lie.math.brocku.ca/GoTools/htdocs/download.html) · [Terms](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs)

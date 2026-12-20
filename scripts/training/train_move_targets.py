@@ -131,7 +131,7 @@ def main():
     directory = private_root(args.directory)
     train = dataset(directory, "train", outcome_only=args.outcome_only)
     dev = dataset(directory, "dev", outcome_only=args.outcome_only)
-    bundled = Path(__file__).resolve().parents[2] / "crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn"
+    bundled = Path(__file__).resolve().parents[2] / "models/bundled-order.cnn"
     params = fit(train, dev, CNN.initialize(bundled, spatial=True), args.epochs)
     path = private_path(directory, f"gotools-board-{args.name}.cnn")
     with path.open("xb") as out:

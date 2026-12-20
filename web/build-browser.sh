@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if (( $# > 1 )); then
-    echo 'Usage: build-static-preview.sh [native-tsumego-cli]' >&2
+    echo 'Usage: build-browser.sh [native-tsumego-cli]' >&2
     exit 2
 fi
 native=${1:-}
@@ -20,7 +20,7 @@ cargo build --locked --release -p tsumego_wasm --target wasm32-unknown-unknown \
 mkdir -p "$output/wasm" "$output/examples"
 wasm-bindgen --target web --no-typescript --out-dir "$output/wasm" \
     "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/tsumego_wasm.wasm"
-cp web/static-preview/{index.html,help.html,references.html,preview.js,i18n.js,initial-values.js,setup.js,style.css,worker.js} "$output/"
+cp web/browser/{index.html,help.html,references.html,preview.js,i18n.js,initial-values.js,setup.js,style.css,worker.js} "$output/"
 cp LICENSE "$output/wasm/LICENSE"
 node web/build-static-license.mjs "$output"
 node web/build-static-fixtures.mjs "$output" "$native"

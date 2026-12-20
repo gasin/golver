@@ -1,8 +1,14 @@
 # Move ordering
 
+| Weights | Role |
+| --- | --- |
+| [spatial-pair-v3.cnn](spatial-pair-v3.cnn) | Default ordering in the browser and CLI |
+| [bundled-order.cnn](bundled-order.cnn) | Earlier model trained on synthetic positions, used by training scripts and for baseline comparisons |
+| [bundled-proof-cost.cnn](bundled-proof-cost.cnn) | Orders moves in finite terminal proofs |
+
 The CLI and browser bundle `spatial-pair-v3.cnn`. This convolutional network preserves spatial information when ranking candidate moves. Its output affects search order only. The file contains a format header and 1,520 single-precision (32-bit) floating-point parameters.
 
-Training used 4,488 positions from [Thomas Wolf’s GoTools tsumego database](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs). The training labels came from golver’s own comparisons of candidate moves. See the [training procedure](../docs/VERIFICATION.md#現行仕様のcnn) and the database author’s terms at the link above.
+Training used 4,488 positions from [Thomas Wolf’s GoTools tsumego database](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs). The training labels came from golver’s own comparisons of candidate moves. See the [training procedure](../docs/VERIFICATION.md#cnn-models) and the database author’s terms at the link above.
 
 To supply a model explicitly, run the following from the repository root. Replace the model argument and its path with `--no-cnn` to disable neural move ordering.
 

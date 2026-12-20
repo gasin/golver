@@ -1,7 +1,6 @@
 /target/
-/target_cli_tmp/
-/web/node_modules/
-/web/dist/
+/web/local/node_modules/
+/web/local/dist/
 /web/dist-static/
 
 /scripts/**/__pycache__/

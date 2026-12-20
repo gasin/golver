@@ -163,7 +163,7 @@ def main():
     if path.exists():
         raise FileExistsError(path)
     train, dev = dataset(scalar, "train", args.train_sources), dataset(scalar, "dev")
-    bundled = Path(__file__).resolve().parents[2] / "crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn"
+    bundled = Path(__file__).resolve().parents[2] / "models/bundled-order.cnn"
     initial = CNN.initialize(bundled, spatial=True)
     print(json.dumps({"initial_dev": report(dev, initial)}), flush=True)
     params, epoch = fit(train, dev, initial, args.epochs, args.seed)

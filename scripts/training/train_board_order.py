@@ -257,7 +257,7 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--name", required=True)
     parser.add_argument("--bundled", type=Path, default=Path(__file__).resolve().parents[2] /
-                        "crates/tsumego_core/src/solver/spec_engine/bundled-order.cnn")
+                        "models/bundled-order.cnn")
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--cost-weight", type=float, default=2.0)
     parser.add_argument("--cutoff-cost-weight", type=float, default=0.0,
