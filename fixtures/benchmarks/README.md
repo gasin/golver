@@ -9,7 +9,9 @@
 | [Black at ae](spec-v1/6x6_black_ae.sgf) | Add a black stone at ae |
 | [Black at bb](spec-v1/6x6_black_bb.sgf) | Add a black stone at bb |
 
-The browser shares specification SGFs. Assign a new ID or suite version when changing inputs to preserve [benchmark comparability](../../docs/VERIFICATION.md#native-benchmarks).
+Match inputs by SGF content when comparing with [browser examples](../tsumego-spec.json). The benchmark keeps the [original eternal life position](spec-v1/chosei-001.sgf). The [browser variant](../samples/chosei-001.sgf) also places White at J8 and allows play at G9, H9 and J9. Both use the ID `chosei-001`.
+
+Assign a new ID or suite version when changing benchmark inputs to preserve [comparability](../../docs/benchmarks/README.md#metrics).
 
 ## GoTools
 

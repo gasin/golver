@@ -1,12 +1,12 @@
 # Development tools
 
-Run the tools as Python modules from the repository root. Use `--help` on any command below for its arguments. Build the native solver with `cargo build --release --locked -p tsumego_cli` before running solver workloads.
+Run the tools as Python modules from the repository root. Use the commands below to inspect arguments and the linked guides for runnable examples. Build the native solver with `cargo build --release --locked -p tsumego_cli` before running solver workloads.
 
-| Task | Command | Guide |
+| Task | Command help | Guide |
 | --- | --- | --- |
-| Measure the public suite | `python3 -m scripts.benchmarks.spec_benchmark run` | [Compare with the baseline](../docs/benchmarks/README.md) |
-| Generate original positions | `python3 -m scripts.generation.generate_forced` | [Generation, ranking and reduction](../docs/GENERATION.md) |
-| Train a model on synthetic positions | `python3 -m scripts.training.train_bundled_cnn` | [Model training](../docs/VERIFICATION.md#cnn-models) |
+| Measure the public suite | `python3 -m scripts.benchmarks.spec_benchmark run --help` | [Compare with the baseline](../docs/benchmarks/README.md) |
+| Generate original positions | `python3 -m scripts.generation.generate_forced --help` | [Generation, ranking and reduction](../docs/GENERATION.md) |
+| Train a model on synthetic positions | `python3 -m scripts.training.train_bundled_cnn --help` | [Model training](../models/TRAINING.md#synthetic-positions) |
 
 The public benchmarks and tests use the Python standard library. Training requires NumPy. The optional residual model also uses PyTorch. The [model overview](../models/README.md) describes the weights shipped with golver.
 

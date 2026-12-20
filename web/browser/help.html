@@ -17,24 +17,26 @@
   <main class="reference-page">
     <ul class="reference-list" data-language="en" hidden>
       <li>golver is a proof-based tsumego solver that runs in your browser without KataGo. A neural network helps order moves. Proof-number search determines the outcome.</li>
-      <li>Choose a problem and play on the board to explore variations. Alive, Dead and Ko describe the marked group under optimal play. Blue marks a best move for the player to move.</li>
+      <li>Choose a problem and play on the board to explore variations. Alive, Dead and Ko describe the marked group under optimal play. Blue marks a best move unless every move loses. In that case all moves are red.</li>
       <li>To set up a problem, choose Edit board, then New problem. Place the stones, set the first player, select one Target stone and mark the allowed playing Area. Choose Analyze to start.</li>
-      <li>The solver considers legal first moves in the selected area and passes. Deeper in the search it skips some moves, including certain moves by the defender that fill the target’s liberties.</li>
+      <li>The rectangle covering all stones and the playing area must fit in 128 intersections, including a one-point margin wherever the board allows.</li>
+      <li>If the position is already settled, the list of first moves is empty. Otherwise the solver checks each legal first move in the selected area, including pass. Deeper in the search it skips some moves, including certain moves by the defender that fill the target’s liberties.</li>
       <li>Results depend on the selected position, area, move restrictions and early adjudication rules. The solver may establish life or death before capture or another formal end condition. Time or memory limits can leave results unresolved.</li>
       <li>For ko, μ and β follow the <a href="https://gasin.github.io/tsumego-spec/introduction.html">tsumego specification (Japanese)</a>.</li>
       <li>golver uses the <a href="./license.html">MIT License</a>. Include the copyright and permission notices when redistributing the software or substantial portions of it.</li>
-      <li>Report issues to <a href="https://x.com/_gacin">@_gacin</a> with a screenshot and steps to reproduce.</li>
+      <li>Report issues on <a href="https://github.com/gasin/golver/issues/new/choose">GitHub</a> or contact <a href="https://x.com/_gacin">@_gacin on X</a>. Include steps to reproduce. Share only positions you can publish and omit GoTools data, including screenshots.</li>
     </ul>
     <ul class="reference-list" data-language="ja">
-      <li>生存対象として選べる石は1つです。</li>
+      <li>生存対象として選べる石は1つです。「生き」「死に」「コウ」はその石を含む連の結果です。最善手は青で示しますが、どの手を選んでも負ける場合はすべて赤で示します。</li>
       <li>問題を解くときは、着手範囲を手動で指定する必要があります。</li>
+      <li>すべての石と着手範囲を囲む最小の長方形に、盤端を越えない範囲で上下左右に1路ずつ余白を加えたとき、交点数の上限は128です。</li>
       <li>計算はブラウザ内で行います。端末の性能やメモリ・時間の上限によって、難しい問題では結果が確定しないことがあります。</li>
-      <li>初手の比較と試し打ちでは、指定した着手範囲内の合法手とパスを扱います。各初手の先を読むときは、守り側の対象駄目などを候補から省きます。</li>
-      <li>「生き」「死に」「コウ」の確定結果は、指定した局面・着手範囲と、Golver の着手制限・早期判定を前提に計算します。</li>
+      <li>生死をすぐに判定できる局面では、初手の一覧は表示されません。それ以外の局面では、着手範囲内の合法手とパスを比較します。各初手の先を読むときは、守り側の対象駄目などを候補から省きます。</li>
+      <li>「生き」「死に」「コウ」の確定結果は、指定した局面・着手範囲と、golver の着手制限・早期判定を前提に計算します。</li>
       <li>コウの μ と β は<a href="https://gasin.github.io/tsumego-spec/introduction.html" data-en="Model (JA)">詰碁仕様</a>の表記に従います。</li>
       <li>盤面から先の生死を確定できる場合は、対象石の捕獲など、詰碁仕様で定める終端に至る前に生き・死にを判定することがあります。</li>
       <li>golver は<a href="./license.html">MITライセンス</a>で提供しています。ソフトウェアの複製または重要な部分を再配布する際は、著作権表示と許諾表示を含めてください。</li>
-      <li>不具合は、盤面のスクリーンショットや再現手順を添えて<a href="https://x.com/_gacin">@_gacin</a>にご報告ください。</li>
+      <li>不具合は再現手順を添えて<a href="https://github.com/gasin/golver/issues/new/choose">GitHub</a> または X の <a href="https://x.com/_gacin">@_gacin</a> にご報告ください。共有する局面は公開できるものに限ってください。GoTools の問題は画像も含めて掲載しないでください。</li>
     </ul>
   </main>
 </body>

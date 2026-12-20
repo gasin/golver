@@ -1,6 +1,6 @@
 # Solver benchmarks
 
-The [public suite](../../fixtures/benchmarks/spec-v1.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [baseline](spec-v1-three-modes.json) records results from commit `89eda88` with the bundled model and a release build.
+The [public suite](../../fixtures/benchmarks/spec-v1.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [baseline](spec-v1-three-modes.json) records results from commit `89eda88` with the bundled model and a release build. It is a historical reference, so the current version may visit fewer or more positions.
 
 | Output requested | Complete positions | Total evaluations |
 | --- | ---: | ---: |
@@ -10,18 +10,48 @@ The [public suite](../../fixtures/benchmarks/spec-v1.json) contains 21 positions
 
 ## Reproduce the comparison
 
-Run from the repository root with Rust and Python 3 installed.
+Run in a POSIX shell from the root of a Git checkout with Rust and Python 3.11 or later. The benchmark records the commit and refuses to overwrite a snapshot. Use a fresh directory for each comparison.
 
 ```sh
-cargo build --release --locked -p tsumego_cli
-python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output /tmp/golver-candidate.json
-python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json /tmp/golver-candidate.json
+out=$(mktemp -d) &&
+  cargo build --release --locked -p tsumego_cli &&
+  python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output "$out/candidate.json" &&
+  python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json "$out/candidate.json"
 ```
 
 Compare exact values, including all four ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.
 
 For browser measurements, keep the Chromium version and Wasm memory limit fixed. Compare completion counts and timings for positions completed by both builds.
 
+## Metrics
+
+Add `--details` to compare individual cases. Use `run --no-cnn` for old snapshots with CNN disabled.
+
+Choose `--mode value`, `value-line` or `initial-values`. Default `all` matches CI. Use `--mode value --breadth-first` for breadth-first expansion. See [entry points](../SPEC_SEARCH.md#entry-points).
+
+| Metric | What it counts |
+| --- | --- |
+| `rule_states` | History-aware checks across root, line and first moves, plus finite proof queries requiring fresh work beyond cached proofs or bounds |
+| `attack_states` | Simulated attack-only checks during terminal evaluation |
+| `board_states` | Expanded positions distinguished by stones, survivors, turn and ban |
+| `evaluations` | Sum of the three preceding counters |
+| `generated_moves` | Legal candidates including pass, discarded moves and regeneration. Cached reads add nothing |
+| `board_layouts` | Registered stone and survivor sets, even before expansion. Zero without a graph |
+| `median_ms` | Median solve time per position and mode excluding input, model loading, setup and formatting |
+| `peak_rss_kib` | Linux process `VmHWM` per case and maximum across the suite |
+
+For search changes match input SHA-256, specification commit, budget and CNN settings. Compare ko using all four exact fractions.
+
+- Exit 1 signals changed established values or first moves, lost values or incomplete previously complete output. Line, invalidation and terminal reason changes appear separately.
+- Exit 2 signals incompatible budgets, inputs, modes or CNN settings. Compare time and memory under identical conditions and run counts.
+- For specification changes record `run --spec-revision <commit>`, compare semantics on identical inputs and save the new baseline with the revision. Version the suite when changing inputs.
+
+Compare timing and RSS separately for cases complete on both versions, unresolved on both, or established but missing detail on both. Check changed cases individually. Use suite RSS if older snapshots lack per-case data.
+
+[CI](../../.github/workflows/checks.yml) runs one timed repetition after warm-up and saves the JSON for that commit. For local timing, omit `--runs 1` to use three timed repetitions.
+
+Compare `board_states` for expansion and `rule_states` for repeated work or finite proofs at similar expansion counts. Sum counters across problems. Missing historical metrics remain unmeasured. With identical counts profile lookups and allocation costs.
+
 ## Optional private suites
 
-The public checks run without GoTools data. The private suites include 60 positions across three difficulty levels for first-move timing, 24 positions for value comparisons, 12 difficult positions and 512 positions with both starting players. See [input selection and terms](../../fixtures/benchmarks/README.md#gotools) and [local measurement instructions](../VERIFICATION.md#local-gotools-measurements). Keep the inputs and individual results outside Git. Run both builds locally when using private positions.
+The public tests and benchmarks run without GoTools. For private measurements, see [input selection and terms](../../fixtures/benchmarks/README.md#gotools) and the [local benchmark guide](GOTOOLS.md). Only publish aggregate measurements.

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="177" viewBox="0 0 232 177" role="img" aria-labelledby="title desc">
+  <title id="title">Local life at the upper edge</title>
+  <desc id="desc">White surrounds three black stones. The two liberties are at column two, row two and column three, row three, counted from the upper left.</desc>
+  <g transform="translate(0 0)">
+    <rect width="232" height="177" rx="9" fill="#f2d3a2"/>
+    <path d="M0 26H232 M0 66H232 M0 106H232 M0 146H232 M36 26V177 M76 26V177 M116 26V177 M156 26V177 M196 26V177" fill="none" stroke="#705535" stroke-width="1.5"/>
+    <g fill="#21252b" stroke="#121419" stroke-width="1.4">
+      <circle cx="116" cy="26" r="17.8"/>
+      <circle cx="156" cy="26" r="17.8"/>
+      <circle cx="116" cy="66" r="17.8"/>
+    </g>
+    <g fill="#fffefa" stroke="#827461" stroke-width="1.4">
+      <circle cx="36" cy="26" r="17.8"/>
+      <circle cx="76" cy="26" r="17.8"/>
+      <circle cx="196" cy="26" r="17.8"/>
+      <circle cx="36" cy="66" r="17.8"/>
+      <circle cx="156" cy="66" r="17.8"/>
+      <circle cx="196" cy="66" r="17.8"/>
+      <circle cx="36" cy="106" r="17.8"/>
+      <circle cx="76" cy="106" r="17.8"/>
+      <circle cx="156" cy="106" r="17.8"/>
+      <circle cx="196" cy="106" r="17.8"/>
+      <circle cx="36" cy="146" r="17.8"/>
+      <circle cx="76" cy="146" r="17.8"/>
+      <circle cx="116" cy="146" r="17.8"/>
+      <circle cx="156" cy="146" r="17.8"/>
+      <circle cx="196" cy="146" r="17.8"/>
+    </g>
+  </g>
+</svg>
