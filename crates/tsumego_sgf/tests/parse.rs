@@ -24,3 +24,22 @@ fn an_empty_area_is_explicit_and_survives_roundtrip() {
     let saved = setup.to_sgf();
     assert_eq!(parse_setup(&saved).unwrap().move_points, Some(vec![]));
 }
+
+#[test]
+fn later_nodes_and_variations_cannot_change_the_root_position() {
+    let root = "(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])";
+    for sgf in [
+        "(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab];PL[W])",
+        "(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab](;B[ab])(;PL[W]AW[cc]TR[cc]XQ[bc]))",
+        r"(;SZ[3]C[escaped \] and (;)]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab];B[ab]TR[ab])",
+    ] {
+        assert_eq!(parse_setup(sgf).unwrap().to_sgf(), root);
+    }
+}
+
+#[test]
+fn later_nodes_cannot_supply_a_missing_playing_area() {
+    let draft = parse_setup("(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa];B[ab]XQ[ab])").unwrap();
+    assert!(draft.move_points.is_none());
+    assert!(draft.game().err().unwrap().contains("Missing XQ"));
+}

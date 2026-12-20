@@ -48,24 +48,8 @@ fn parse_node<I: Iterator<Item = char>>(
     loop {
         skip_whitespace(it);
         match it.peek().copied() {
-            None | Some(')') => return Ok(()),
-            Some('(') => {
-                it.next();
-                skip_whitespace(it);
-                if it.next() != Some(';') {
-                    return Err(SgfError::Parse("expected ';' in variation".into()).into());
-                }
-                parse_node(it, root)?;
-                skip_whitespace(it);
-                if it.next() != Some(')') {
-                    return Err(SgfError::Parse("expected ')'".into()).into());
-                }
-                continue;
-            }
-            Some(';') => {
-                it.next();
-                continue;
-            }
+            // Only delimiters outside property values end the root node.
+            None | Some(')' | '(' | ';') => return Ok(()),
             Some(c) if c.is_ascii_alphabetic() => {
                 let id = read_ident(it);
                 let values = read_prop_values(it)?;

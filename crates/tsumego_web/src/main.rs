@@ -85,7 +85,7 @@ fn fixture_write_allowed() -> bool {
 
 fn preview_from_sgf_str(sgf: &str) -> PreviewResponse {
     match parse_setup(sgf) {
-        Ok(setup) => preview_setup(&setup, None),
+        Ok(setup) => preview_setup(&setup),
         Err(e) => PreviewResponse {
             actual_load: e.stable_tag().to_string(),
             actual_validate: "-".into(),
@@ -96,14 +96,14 @@ fn preview_from_sgf_str(sgf: &str) -> PreviewResponse {
     }
 }
 
-fn preview_setup(setup: &Setup, generated_sgf: Option<String>) -> PreviewResponse {
+fn preview_setup(setup: &Setup) -> PreviewResponse {
     let (actual_validate, actual_life) = evaluate_problem(setup);
     PreviewResponse {
         actual_load: "ok".into(),
         actual_validate,
         actual_life,
         board_text: Some(format_problem(&setup.problem)),
-        generated_sgf,
+        generated_sgf: None,
     }
 }
 
@@ -254,10 +254,11 @@ async fn preview_draft(Json(draft): Json<ProblemDraft>) -> impl IntoResponse {
         Ok(setup) => setup,
         Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
     };
-    let preview = preview_setup(&setup, Some(setup.to_sgf()));
+    let mut preview = preview_setup(&setup);
     if preview.actual_validate != "ok" {
         return (StatusCode::BAD_REQUEST, preview.actual_validate).into_response();
     }
+    preview.generated_sgf = Some(setup.to_sgf());
     Json(preview).into_response()
 }
 
@@ -356,6 +357,16 @@ mod tests {
         let preview = preview_from_sgf_str(&checked_sgf(&draft).unwrap());
         assert_eq!(preview.actual_validate, "ok");
         assert_eq!(preview.actual_life, "Dead");
+    }
+
+    #[tokio::test]
+    async fn preview_rejects_out_of_bounds_moves_before_sgf_encoding() {
+        let mut draft = draft::import_sgf("(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])").unwrap();
+        for point in [(3, 0), (0, u8::MAX)] {
+            draft.move_points = Some(vec![point]);
+            let response = preview_draft(Json(draft.clone())).await.into_response();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
     }
 
     #[test]

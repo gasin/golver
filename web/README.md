@@ -30,7 +30,9 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 
 ## Local fixture editor
 
-The Axum server uses the [current specification](https://github.com/gasin/tsumego-spec) for problems with `XQ`, with a limit of ten million evaluations. You can import a draft without `XQ`. Mark the playing area before requesting analysis or saving a fixture. The local editor accepts one target stone. Use the CLI or the public browser solver for multiple targets.
+The Axum server uses the [current specification](https://github.com/gasin/tsumego-spec) for problems with `XQ`, with a limit of ten million evaluations. You can import a draft without `XQ`. Mark the playing area before requesting analysis or saving a fixture.
+
+Both the local editor and the public browser editor let you select one target stone. To analyze several groups of the same color, use the CLI and mark one stone per group in the SGF, for example `TR[aa][cc]`.
 
 1. From the repository root, run `cargo run --release -p tsumego_web`. The API listens on port 3000 and scans `fixtures/sgf/cases/*/case.toml`.
 2. In a second terminal, run `cd web/local`, `npm ci` and `npm run dev`. Vite proxies `/api` to port 3000.
