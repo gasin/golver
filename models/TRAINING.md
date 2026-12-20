@@ -10,7 +10,7 @@ cargo build --release --locked -p tsumego_cli
 
 ## Spatial pair model (v3)
 
-These steps use the architecture of `spatial-pair-v3.cnn` to train new weights. The output can differ from the shipped file.
+These steps use the architecture of `spatial-pair-v3.cnn` to train new weights. The [trainer](../scripts/training/train_board_order.py) initializes its local filters, biases and output weights from `bundled-order.cnn` and starts the spatial context weights at zero. Keep that file in `models/` when training. The output can differ from the shipped file.
 
 ### Private training data
 
@@ -33,39 +33,32 @@ target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
 
 ## Synthetic positions
 
-The earlier `bundled-order.cnn` used 3,072 synthetic training positions and 512 validation positions. The training pairs compare successful and failed cutoffs within the same search window. Use a fresh output path.
+Train a proof-cost model without an external database. The script generates 3,072 training positions and 512 validation positions by default. Use `--proof-cost` to collect comparisons from finite proofs.
 
 ```sh
 out=$(mktemp -d) &&
   OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn \
-    --solver target/release/tsumego_cli --output "$out/bundled-order.cnn"
+    --solver target/release/tsumego_cli --proof-cost --budget 4096 \
+    --output "$out/bundled-proof-cost.cnn" &&
+  target/release/tsumego_cli solve --finite-proof --sgf fixtures/sgf/cases/one_move_capture/problem.sgf \
+    --model "$out/bundled-proof-cost.cnn"
 ```
 
-## Earlier models and experiments
+The example should print `Dead`. The synthetic v1 weights used to initialize v3 came from an earlier cutoff collector. The current default collection run without `--proof-cost` yields no usable pairs for that training recipe.
 
-Use separate owner-only directories outside Git for `CNN_DATA_DIR`, `MOVE_VALUES_DIR` and `RESIDUAL_RUN_DIR` when running experiments with [private data](#private-training-data). Use `--cnn-raw-order` with the CLI to disable hand adjustments to ordinary CNN ordering.
+## Other experiments
 
-### Pair comparisons (v1 and v2)
+For experiments using [private data](#private-training-data), choose fresh owner-only directories outside Git for `MOVE_VALUES_DIR` and `RESIDUAL_RUN_DIR`.
 
-- **v2** uses pooled board features. Reuse the [v3 comparison data](#collect-pairs-and-train) and run `python3 -m scripts.training.train_board_order "$BOARD_CNN_DIR" --name full` to produce `gotools-board-full.cnn`. For a 5×5 local control use `--name local --local-only`.
-- **v1** uses local features and a separate collector. These commands write `gotools-spec-order.cnn` in `CNN_DATA_DIR`.
+### Comparing architectures
 
-```sh
-python3 -m scripts.training.collect_spec_cnn "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR" \
-  --solver target/release/tsumego_cli
-OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_spec_cnn "$CNN_DATA_DIR"
-```
+Reuse the [v3 comparison data](#collect-pairs-and-train). Run `python3 -m scripts.training.train_board_order "$BOARD_CNN_DIR" --name full` for pooled board features (v2) or replace `--name full` with `--name local --local-only` for a 5×5 local model (v1). Use `--cnn-raw-order` with a custom CLI model to disable hand adjustments to ordinary CNN ordering.
 
 ### Finite proofs
 
 Experimental `solve --finite-proof` seeks a bounded terminal win using the proof-cost CNN. Ko and exhausted searches return `Unknown`. Benchmark with `run --finite-proof --mode value`. With `--collect-cnn`, start each placement with empty caches and pair established proof costs, omitting exhausted candidates.
 
 Experimental `solve --shared-proof` alternates finite proofs and breadth-first expansion, handling ko and repetition on the same graph. Use `run --shared-proof --mode value`. Here `--model` changes finite ordering while history comparisons use bundled df-pn weights.
-
-```sh
-out=$(mktemp -d) &&
-  OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn --solver target/release/tsumego_cli --proof-cost --budget 4096 --output "$out/bundled-proof-cost.cnn"
-```
 
 ### Move values and proof sizes
 
