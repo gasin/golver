@@ -1,13 +1,5 @@
-use std::path::{Path, PathBuf};
-use tsumego_sgf::{load_setup, load_sgf_fixture_cases};
-
-fn sgf_fixture_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sgf")
-}
-
-fn fixture_path(rel: &str) -> PathBuf {
-    sgf_fixture_root().join(rel)
-}
+use tsumego_fixtures::{load_sgf_fixture_cases, sgf_fixture_root};
+use tsumego_sgf::load_setup;
 
 #[test]
 fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
@@ -16,7 +8,7 @@ fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
     };
 
     for name in ["cap-001", "chosei-001", "ko-001"] {
-        let path = fixture_path(&format!("../benchmarks/spec-v1/{name}.sgf"));
+        let path = sgf_fixture_root().join(format!("../benchmarks/spec-v1/{name}.sgf"));
         let game = load_setup(&path).unwrap().game().unwrap();
         let exact = game
             .solve_breadth_first(
@@ -80,7 +72,8 @@ fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
 
 #[test]
 fn multiple_targets_need_an_area_but_can_be_imported_as_a_draft() {
-    let mut setup = load_setup(&fixture_path("cases/target_multiple/problem.sgf")).unwrap();
+    let mut setup =
+        load_setup(&sgf_fixture_root().join("cases/target_multiple/problem.sgf")).unwrap();
     assert_eq!(setup.targets.len(), 2);
     assert!(setup.game().err().unwrap().contains("Missing XQ"));
     setup.move_points = Some(vec![tsumego_core::Point::new(1, 2)]);
@@ -89,10 +82,11 @@ fn multiple_targets_need_an_area_but_can_be_imported_as_a_draft() {
 
 #[test]
 fn cases_manifest_validate_and_life() {
-    use tsumego_core::solver::tsumego_spec::OutputMode;
-    for case in load_sgf_fixture_cases(&sgf_fixture_root()).unwrap() {
+    use tsumego_core::solver::tsumego_spec::{OutputMode, DEFAULT_MOVE_BUDGET};
+    let root = sgf_fixture_root();
+    for case in load_sgf_fixture_cases(&root).unwrap() {
         let name = &case.slug;
-        let setup = match load_setup(&fixture_path(&case.file)) {
+        let setup = match load_setup(&root.join(&case.file)) {
             Ok(setup) => setup,
             Err(error) => {
                 assert_eq!(case.expected_load, error.stable_tag(), "{name}");
@@ -112,7 +106,7 @@ fn cases_manifest_validate_and_life() {
         };
         assert_eq!(case.expected_validate, "ok", "{name}");
         if case.expected_life != "-" {
-            let report = game.solve(10_000_000, OutputMode::Value).unwrap();
+            let report = game.solve(DEFAULT_MOVE_BUDGET, OutputMode::Value).unwrap();
             let status = report.solution.map_or("Unknown", |s| s.value.status_name());
             assert_eq!(case.expected_life, status, "{name}");
         }

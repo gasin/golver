@@ -59,7 +59,7 @@ Run `target/release/tsumego_cli solve --help` to see output options, move orderi
 | [tsumego_cli](crates/tsumego_cli) | Native command-line solver |
 | [web/browser](web/browser) and [tsumego_wasm](crates/tsumego_wasm) | Public browser UI and WebAssembly bindings |
 | [web/local](web/local) and [tsumego_web](crates/tsumego_web) | React fixture editor and native Axum server |
-| [tsumego_integration](crates/tsumego_integration) and [fixtures](fixtures/README.md) | Integration tests, examples and benchmark inputs |
+| [tsumego_fixtures](crates/tsumego_fixtures) and [fixtures](fixtures/README.md) | Case manifests, integration tests, examples and benchmark inputs |
 | [models](models/README.md) | Move-ordering weights and their provenance |
 | [scripts](scripts/README.md) | Python tools for benchmarks, training and problem generation |
 | [docs](docs/README.md) | Algorithm, assumptions and verification procedures |

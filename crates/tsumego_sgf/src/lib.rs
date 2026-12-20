@@ -2,13 +2,11 @@
 
 mod encode;
 mod error;
-mod fixture_cases;
 mod parse;
 
 use std::path::Path;
 
 pub use error::{LoadProblemError, SgfError};
-pub use fixture_cases::{load_sgf_fixture_cases, CaseToml, ExpectToml, SgfFixtureCase};
 
 use tsumego_core::{Board, Color, Point, Problem, Stone, ValidationError};
 

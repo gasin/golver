@@ -3,13 +3,17 @@ resolver = "2"
 members = [
     "crates/tsumego_core",
     "crates/tsumego_sgf",
-    "crates/tsumego_integration",
+    "crates/tsumego_fixtures",
     "crates/tsumego_cli",
     "crates/tsumego_web",
     "crates/tsumego_wasm",
 ]
 
 [workspace.package]
+version = "0.1.0"
+edition = "2021"
+repository = "https://github.com/gasin/golver"
+publish = false
 license = "MIT"
 
 # Let LLVM optimize across the board, proof and search modules together.

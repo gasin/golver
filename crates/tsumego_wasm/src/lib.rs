@@ -6,8 +6,6 @@ use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_setup, Setup as SgfSetup};
 use wasm_bindgen::prelude::*;
 
-const PREVIEW_MOVE_BUDGET: u64 = 10_000_000;
-
 #[cfg(target_arch = "wasm32")]
 mod memory;
 
@@ -19,7 +17,7 @@ fn work_budget(explicit: Option<u32>) -> u64 {
     if tsumego_spec::wasm_memory_stop_enabled() {
         return tsumego_spec::MAX_WORK;
     }
-    PREVIEW_MOVE_BUDGET
+    tsumego_spec::DEFAULT_MOVE_BUDGET
 }
 
 #[derive(Serialize)]

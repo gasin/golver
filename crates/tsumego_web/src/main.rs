@@ -14,7 +14,8 @@ use serde::Serialize;
 use tower_http::services::{ServeDir, ServeFile};
 use tsumego_core::format_problem;
 use tsumego_core::solver::tsumego_spec;
-use tsumego_sgf::{load_setup, load_sgf_fixture_cases, parse_setup, Setup, SgfFixtureCase};
+use tsumego_fixtures::{load_sgf_fixture_cases, sgf_fixture_root, SgfFixtureCase};
+use tsumego_sgf::{load_setup, parse_setup, Setup};
 
 #[derive(Clone)]
 struct AppState {
@@ -67,10 +68,6 @@ struct SaveOkResponse {
     slug: String,
 }
 
-fn fixture_sgf_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sgf")
-}
-
 fn web_dist_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/local/dist")
 }
@@ -115,7 +112,10 @@ fn evaluate_problem(setup: &Setup) -> (String, String) {
         Ok(game) => game,
         Err(error) => return (error.into(), "-".into()),
     };
-    let status = match game.solve(10_000_000, tsumego_spec::OutputMode::Value) {
+    let status = match game.solve(
+        tsumego_spec::DEFAULT_MOVE_BUDGET,
+        tsumego_spec::OutputMode::Value,
+    ) {
         Ok(report) => report
             .solution
             .map_or("Unknown", |s| s.value.status_name())
@@ -134,7 +134,7 @@ fn checked_sgf(draft: &ProblemDraft) -> Result<String, String> {
 #[tokio::main]
 async fn main() {
     let state = AppState {
-        fixture_sgf_root: fixture_sgf_root(),
+        fixture_sgf_root: sgf_fixture_root(),
     };
 
     let api = Router::new()
@@ -311,7 +311,7 @@ async fn save_fixture_case(
     };
     let toml = match format_case_toml(&draft) {
         Ok(text) => text,
-        Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+        Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
     };
     let case_dir = state.fixture_sgf_root.join("cases").join(&slug);
     if let Err(e) = std::fs::create_dir_all(&case_dir) {
@@ -370,7 +370,7 @@ mod tests {
         draft.note = "First line\nQuoted \"note\"".into();
         draft.expect_life = "Dead".into();
         let text = format_case_toml(&draft).unwrap();
-        let case: tsumego_sgf::CaseToml = toml::from_str(&text).unwrap();
+        let case = tsumego_fixtures::CaseToml::parse(&text).unwrap();
         assert_eq!(case.note, draft.note);
         assert_eq!(case.expect.life, "Dead");
         assert_eq!(case.sgf, None);

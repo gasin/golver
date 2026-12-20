@@ -1,5 +1,9 @@
 //! First-revisit adjudication and exact resource evaluation from tsumego-spec.
 mod forced_line;
+
+/// Default evaluation limit for a solve without an explicit budget.
+pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;
+
 use super::spec_engine as engine;
 use crate::{Board, Color, Point, Stone};
 pub use forced_line::{ForcedLine, ForcedStep, Refutation};

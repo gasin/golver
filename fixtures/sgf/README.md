@@ -2,8 +2,8 @@
 
 Each [case](cases/README.md) pairs a root-node SGF with expected results. The loader and solver have separate responsibilities.
 
-1. `cargo test -p tsumego_sgf` checks parsing and setup errors against `expect.load`.
-2. `cargo test -p tsumego_integration` checks [game construction](../../docs/DESIGN.md#entry-points) against `expect.validate` and solves valid cases with the same value mode as the CLI and server.
+1. `cargo test -p tsumego_fixtures --test sgf_load` checks parsing and setup errors against `expect.load`.
+2. `cargo test -p tsumego_fixtures --test sgf_acceptance` checks [game construction](../../docs/DESIGN.md#entry-points) against `expect.validate` and solves valid cases with the same value mode as the CLI and server.
 
 [Missing XQ](cases/missing_xq/) is a valid draft but cannot be analyzed. [No liberties](cases/dead_no_eye/) is an invalid initial position. Compare [one-move capture](cases/one_move_capture/), where the target still has a liberty.
 

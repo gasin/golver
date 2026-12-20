@@ -14,6 +14,7 @@ Install [rustup](https://rustup.rs/) and Python 3. From the repository root, run
 
 ```sh
 rustup toolchain install
+cargo fmt --all -- --check
 cargo test --workspace --release --locked
 python3 -m unittest discover -s scripts -t . -p 'test_*.py'
 python3 scripts/gotools_private.py --check-index

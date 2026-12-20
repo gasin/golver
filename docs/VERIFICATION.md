@@ -3,6 +3,7 @@
 ## Tests
 
 ```sh
+cargo fmt --all -- --check
 cargo test --workspace --release --locked
 python3 -m unittest discover -s scripts -t . -p 'test_*.py'
 cargo build --release --locked -p tsumego_cli
@@ -19,7 +20,7 @@ Record the ID, conditions, dependencies, preserved values and [proof status](SEA
 
 Hold board, turn, trial sequence, other rules and budget fixed. Compare whole values and each legal move including pass separately. Distinguish early termination preventing enumeration, mismatches and unresolved values. Supply reproduction steps and the violated condition for counterexamples.
 
-The [K2 and K3 tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs) prohibit reusing points within or across layers. For shared intermediate chains and three-layer examples, play reserved connections against every defense including pass until capture or insufficient eye potential against actual walls. Earlier revisit history is excluded.
+The [K2 and K3 tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/tests.rs) prohibit reusing points within or across layers. For shared intermediate chains and three-layer examples, play reserved connections against every defense including pass until capture or insufficient eye potential against actual walls. Earlier revisit history is excluded.
 
 Run `cargo test --release --locked -p tsumego_core --lib suicide_bridge -- --nocapture` for K4. Check priority for two chains over one and immediate connection against every reply. Exclude defensive captures at the bridge and conflicting spare liberties.
 

@@ -1,5 +1,5 @@
 //! Per-case manifests under `fixtures/sgf/cases/<slug>/case.toml`.
-//! 規約: 同ディレクトリに **`problem.sgf`** を同居（`sgf = "..."` による共有パスは例外用）。
+//! Keep problem.sgf beside the manifest unless the sgf field points to a shared file.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ pub struct SgfFixtureCase {
     pub file: String,
     pub expected_load: String,
     pub expected_validate: String,
-    /// 死活の期待（`Alive` / `Dead` / `Unknown` / `Ko` / `-`）。
+    /// Expected status (Alive, Dead, Unknown, Ko or a dash for skipped analysis).
     pub expected_life: String,
     pub note: String,
 }
@@ -33,6 +33,16 @@ pub struct ExpectToml {
     pub load: String,
     pub validate: String,
     pub life: String,
+}
+
+impl CaseToml {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        toml::from_str(text).map_err(|error| error.to_string())
+    }
+
+    pub fn to_toml(&self) -> Result<String, String> {
+        toml::to_string(self).map_err(|error| error.to_string())
+    }
 }
 
 /// Load every `fixtures/sgf/cases/*/case.toml` under `fixtures_sgf_root`, sorted by `slug`.
@@ -65,7 +75,7 @@ pub fn load_sgf_fixture_cases(fixtures_sgf_root: &Path) -> Result<Vec<SgfFixture
         let text = std::fs::read_to_string(&case_toml)
             .map_err(|e| format!("read {}: {}", case_toml.display(), e))?;
         let parsed: CaseToml =
-            toml::from_str(&text).map_err(|e| format!("parse {}: {}", case_toml.display(), e))?;
+            CaseToml::parse(&text).map_err(|e| format!("parse {}: {}", case_toml.display(), e))?;
 
         let problem_here = dir.join("problem.sgf");
         let file = if problem_here.is_file() {

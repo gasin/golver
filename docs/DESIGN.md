@@ -6,6 +6,8 @@ The CLI, Wasm and Axum solve SGF positions with an explicit playing area (`XQ`) 
 
 [SGF parsing](../crates/tsumego_sgf/src/lib.rs) can load an unfinished draft. `Setup::game` requires an explicit `XQ` area for CLI validation, analysis and server-side fixture saves. Wasm accepts the area from SGF or the editor. All paths construct the same `Game`. An omitted area and an explicitly empty area (`XQ[]`) are distinct.
 
+The [fixture crate](../crates/tsumego_fixtures/src/lib.rs) handles TOML manifests for the local editor and regression tests. Its tests use the core and SGF crates as development dependencies. The CLI and Wasm builds need only the core and SGF crates from this workspace.
+
 ## Current search
 
 Depth-first proof-number search (df-pn) compares values. By default the solver expands positions on demand. It reconstructs an optimal line once the value is known. To evaluate every legal first move it shares a graph across moves and retains the same comparison procedure when memory limits force it to split the work.

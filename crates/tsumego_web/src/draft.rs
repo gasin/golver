@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
-use tsumego_sgf::{parse_setup, CaseToml, ExpectToml, Setup};
+use tsumego_fixtures::{CaseToml, ExpectToml};
+use tsumego_sgf::{parse_setup, Setup};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ProblemDraft {
@@ -92,7 +93,7 @@ pub fn draft_to_setup(d: &ProblemDraft) -> Result<Setup, String> {
 pub fn load_case_folder(case_dir: &std::path::Path) -> Result<ProblemDraft, String> {
     let toml_str = std::fs::read_to_string(case_dir.join("case.toml"))
         .map_err(|e| format!("read case.toml: {}", e))?;
-    let tom: CaseToml = toml::from_str(&toml_str).map_err(|e| format!("parse case.toml: {}", e))?;
+    let tom = CaseToml::parse(&toml_str).map_err(|e| format!("parse case.toml: {}", e))?;
     let sgf_str = std::fs::read_to_string(case_dir.join("problem.sgf"))
         .map_err(|e| format!("read problem.sgf: {}", e))?;
     setup_to_draft(parse_setup(&sgf_str).map_err(|e| e.stable_tag())?, tom)
@@ -152,8 +153,8 @@ fn setup_to_draft(setup: Setup, tom: CaseToml) -> Result<ProblemDraft, String> {
     })
 }
 
-pub fn format_case_toml(d: &ProblemDraft) -> Result<String, toml::ser::Error> {
-    toml::to_string(&CaseToml {
+pub fn format_case_toml(d: &ProblemDraft) -> Result<String, String> {
+    CaseToml {
         sgf: None,
         note: d.note.clone(),
         expect: ExpectToml {
@@ -161,5 +162,6 @@ pub fn format_case_toml(d: &ProblemDraft) -> Result<String, toml::ser::Error> {
             validate: d.expect_validate.clone(),
             life: d.expect_life.clone(),
         },
-    })
+    }
+    .to_toml()
 }

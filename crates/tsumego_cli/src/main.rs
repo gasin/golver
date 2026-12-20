@@ -342,7 +342,9 @@ fn main() {
                 game
             };
             let start = Instant::now();
-            let work = move_budget.unwrap_or(10_000_000) as u64;
+            let work = move_budget
+                .map(|n| n as u64)
+                .unwrap_or(tsumego_spec::DEFAULT_MOVE_BUDGET);
             let minimum = cnn_min_candidates.unwrap_or(DEFAULT_CNN_MIN_CANDIDATES);
             let output = if show_value_line {
                 OutputMode::ValueLine

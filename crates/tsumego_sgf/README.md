@@ -16,4 +16,4 @@ See the [worked example](../../README.md#solve-an-sgf-from-the-command-line) and
 
 [`SgfError`](src/error.rs) distinguishes parsing and I/O errors. Their stable tags are `SgfParse` and `Io`. [`LoadProblemError`](src/error.rs) delegates `stable_tag` to its underlying SGF or [validation error](../tsumego_core/src/validation_error.rs).
 
-[`load_sgf_fixture_cases`](src/fixture_cases.rs) reads [shared cases](../../fixtures/sgf/cases/README.md). The [loader tests](tests/fixtures.rs) check only `[expect].load`. The [integration tests](../tsumego_integration/tests/sgf_acceptance.rs) check `[expect].validate` and the expected life status.
+[`load_sgf_fixture_cases`](../tsumego_fixtures/src/fixture_cases.rs) reads [shared cases](../../fixtures/sgf/cases/README.md). The [loader tests](../tsumego_fixtures/tests/sgf_load.rs) check only `[expect].load`. The [integration tests](../tsumego_fixtures/tests/sgf_acceptance.rs) check `[expect].validate` and the expected life status.

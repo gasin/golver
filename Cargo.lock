@@ -779,9 +779,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "tsumego_integration"
+name = "tsumego_fixtures"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "toml",
  "tsumego_core",
  "tsumego_sgf",
 ]
@@ -790,9 +792,7 @@ dependencies = [
 name = "tsumego_sgf"
 version = "0.1.0"
 dependencies = [
- "serde",
  "thiserror",
- "toml",
  "tsumego_core",
 ]
 
@@ -814,9 +814,9 @@ dependencies = [
  "axum",
  "serde",
  "tokio",
- "toml",
  "tower-http",
  "tsumego_core",
+ "tsumego_fixtures",
  "tsumego_sgf",
 ]
 
