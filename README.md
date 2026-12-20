@@ -1,29 +1,57 @@
 # golver
 
-明示した着手範囲で詰碁の死活を計算する。SGF の `XQ` は着手範囲、`TR` は生存対象、`PL` は初手番。`XQ` がある問題を [tsumego-spec](https://github.com/gasin/tsumego-spec) で評価し、生き・死に・コウを返す。値の確定前に探索予算を使い切ると `Unknown` を返す。
+A proof-based solver for Go life-and-death problems (tsumego). It runs in your browser via WebAssembly and has no dependency on KataGo.
 
-## 使う
+[Try Sample 1](https://golver.pages.dev/?lang=en&example=generated-001) · [Browser guide](https://golver.pages.dev/help.html?lang=en) · [Formal specification (Japanese)](https://gasin.github.io/tsumego-spec/introduction.html) · [Developer docs](docs/README.md)
+
+## What can the defender achieve?
+
+Choose a group and a local playing area. For each legal first move, including a pass, golver asks whether the defender can live, force a ko, or be killed under best play. Try a move on the board to see the replies.
+
+The default search uses depth-first proof-number search (df-pn). A small neural network helps decide which moves to explore first. The search determines the result. If it runs out of resources before establishing a value, the result is `Unknown`.
+
+## Set up a position
+
+Choose **Edit board → New problem**. Place the stones, including the surrounding walls, and set the first player. Select one **Target** stone in the group you want to save or kill. Mark the **Area** where either side may play, then choose **Analyze**.
+
+The boundary matters. If a book assumes a surrounding wall continues off the diagram, check that your setup closes the same escape routes. Include any outside liberties where a player needs to play. A winning move outside the marked area will never be considered.
+
+## Solve an SGF from the command line
+
+With [rustup](https://rustup.rs/) installed, run this from the repository root. The repository pins the Rust toolchain.
 
 ```sh
-cargo run --release --locked -p tsumego_cli -- solve --sgf fixtures/sgf/cases/one_move_capture/problem.sgf --show-value-line
+cargo run --release --locked -p tsumego_cli -- solve \
+  --sgf fixtures/sgf/cases/one_move_capture/problem.sgf --show-value-line
 ```
 
-| CLI | 出力 |
+The [input](fixtures/sgf/cases/one_move_capture/problem.sgf) is a 3×3 board. Black can take the white corner stone by playing directly below it at `ab`. The expected result for White is **Dead**.
+
+```sgf
+(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])
+```
+
+| Property | Meaning in golver |
 | --- | --- |
-| `solve` | 局面全体の値 |
-| `--show-value-line` | 最善値と、双方が最善値を保つ手順を1例 |
-| `--show-initial-values` | パスを含む各合法初手の最善値 |
+| `PL[B]` | Black plays first |
+| `AB[ba]AW[aa]` | Black at ba and White at aa |
+| `TR[aa]` | The white stone at aa identifies the defending group |
+| `XQ[ab]` | Only ab is in the playing area. List multiple points as `XQ[ab][bb]` |
 
-コウ値の四成分はパスの長期平均、コウ材の長期平均、パスの一次補正、コウ材の一次補正の順。 [手順と探索予算](docs/SPEC_SEARCH.md#手順初手別の値探索予算)
+**Include `XQ` for the current solver.** This is a golver extension. Without it, the CLI and local server use a compatibility engine that derives its own area. The SGF reader uses the root position.
 
-ブラウザ版は盤面を編集したり試し打ちしたりすると、各合法初手の最善値を自動で計算する。 [golver](https://golver.pages.dev/) · [Webの使い方](web/README.md)
+Omit `--show-value-line` for the value alone, or replace it with `--show-initial-values` to evaluate every legal first move. Use `--no-cnn` to disable neural move ordering or `--model PATH` to supply weights.
 
-## 開発する
+## Interpreting results
 
-現行ソルバは石・着手範囲・隣接点を保って空白を切り詰め、最大128交点を扱う。仕様例題の値と手順は Rust と Wasm で照合する。 [ビルドと検証](docs/VERIFICATION.md)
+- The defender prefers life over ko and ko over death. For ko, the four components are the long-run averages for passes and ko threats (μ), followed by their first-order corrections (β) in the same order.
+- The current solver supports up to 128 intersections after trimming unused space while retaining stones, the playing area and adjacent points.
+- [tsumego-spec](https://github.com/gasin/tsumego-spec) defines game values. The implementation applies [move restrictions and early decisions](docs/SEARCH_RULES.md) during search. Some rules still rely on assumptions. We welcome [positions that challenge those rules](CONTRIBUTING.md).
 
-`XQ` のある問題の通常探索では、CLIとブラウザ版でGoTools学習済みの位置保持CNNを使う。CLIは `solve --model <重みファイル>` で差し替え、`solve --no-cnn` で無効化できる。`XQ` のない問題は従来の互換解析を使う。 [重みと学習元](models/README.md) · [学習と計測](docs/VERIFICATION.md#現行仕様のcnn)
+## Development and license
 
-探索の改善は公開固定21題と、ローカルの GoTools 固定セットで比較する。 [現行ソルバの探索仕様](docs/SPEC_SEARCH.md) · [性能基準](docs/benchmarks/README.md) · [計測と比較の手順](docs/VERIFICATION.md#ネイティブ)
+[Build the browser version](web/README.md) · [Explore the architecture](docs/DESIGN.md) · [Run tests and contribute](CONTRIBUTING.md)
 
-[詰碁の自動生成と選別](docs/GENERATION.md)
+The [bundled model](models/README.md) was trained on positions from Thomas Wolf’s [GoTools database](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs). The database is distributed separately by its author.
+
+The [golver License](LICENSE) permits commercial use and requires credit when providing analysis to others through an application or service. See the license for the exact wording and redistribution terms.

@@ -13,7 +13,7 @@
 - **`load` / `validate` の期待文字列**は、それぞれ [`LoadProblemError::stable_tag`](../../crates/tsumego_sgf/src/error.rs) / [`ValidationError::stable_tag`](../../crates/tsumego_core/src/validation_error.rs) と一致させる。成功時は **`ok`**。
 - **`life`**: 死活の期待（**`Alive`** / **`Dead`** / **`Unsettled`** / **`Ko`** / **`-`**）。
 
-`XQ` 付きの問題は履歴ベースの探索、`XQ` のない問題は互換の死活判定で照合する。 [ソルバの入口](../../docs/DESIGN.md#ソルバの入口)
+`XQ` 付きの問題は履歴ベースの探索、`XQ` のない問題は互換の死活判定で照合する。 [ソルバの入口](../../docs/DESIGN.md#entry-points)
 
 - **`[expect].load`**: `cargo test -p tsumego_sgf` の `tests/fixtures.rs`
 - **`[expect].validate` / `[expect].life`**: `cargo test -p tsumego_integration` の `tests/sgf_acceptance.rs`

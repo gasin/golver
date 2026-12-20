@@ -1,27 +1,31 @@
-# golver の構成
+# Solver architecture
 
-## ソルバの入口
+## Entry points
 
-`XQ` で着手範囲を指定した SGF は、CLI・Wasm・Axum が共通の `tsumego_spec::Game` を通して解く。結果は生き、死に、四成分つきのコウ。値が確定する前に予算を使い切ると `Unknown` になる。 [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html) · [SGF と探索の接続](../crates/tsumego_core/src/solver/tsumego_spec.rs)
+The CLI, Wasm and Axum solve SGF positions with an explicit playing area (`XQ`) through the same [`tsumego_spec::Game` entry point](../crates/tsumego_core/src/solver/tsumego_spec.rs). Results are life, death or ko with four components, as defined by [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html). If the budget runs out before the value is established, the result is `Unknown`.
 
-CLI と Axum は `XQ` を省いた入力を、着手範囲を導出する互換の死活解析で扱う。旧モデルの資料は `LocalGame` と `game_model` による回帰検証の説明を含む。 [互換解析の実装](../crates/tsumego_core/src/solver/static_life.rs) · [互換モデルの探索](SEARCH.md)
+Without `XQ`, the CLI and Axum call the [compatibility solver](../crates/tsumego_core/src/solver/static_life.rs), which derives a playing area. The [older search notes](SEARCH.md) cover regression checks using `LocalGame` and `game_model`.
 
-## 現行の探索
+## Current search
 
-値の比較はすべて深さ優先証明数探索（df-pn）で行う。既定では必要になった局面から展開する。代表手順は値の確定後に復元する。全初手の計算では各合法初手を共有グラフ上で評価し、メモリ上限による分割後も同じ比較を使う。 [現行ソルバの探索仕様](SPEC_SEARCH.md) · [データ構造](SEARCH_DATA.md)
+Depth-first proof-number search (df-pn) compares values. By default the solver expands positions on demand. It reconstructs an optimal line once the value is known. To evaluate every legal first move it shares a graph across moves and retains the same comparison procedure when memory limits force it to split the work.
 
-## 履歴と結果を再利用する条件
+See the [search algorithm](SPEC_SEARCH.md), [move restrictions](SEARCH_RULES.md) and [data structures](SEARCH_DATA.md).
 
-合法手と盤面終端は履歴と独立したデータとして保持する。有限手で盤面終端に至る証明は、再訪との照合を経て使う。値の上下界と確定値は、再訪用の履歴が空の入口で再利用する。 [終端証明とキャッシュ](SPEC_SEARCH.md#終端証明とキャッシュ)
+## History and reuse
 
-## 実装の担当
+Legal moves and terminal board evaluations are independent of history. Before using a finite proof that reaches a terminal board, the solver checks it against the revisit history. It reuses bounds and exact values at entry points with empty revisit history. See [terminal proofs and caching](SPEC_SEARCH.md#終端証明とキャッシュ).
 
-| ファイル | 担当 |
+## Implementation map
+
+| Source | Responsibility |
 | --- | --- |
-| [spec_engine.rs](../crates/tsumego_core/src/solver/spec_engine.rs) | 盤面操作、終端判定、値の比較と結果の組み立て。 |
-| [history.rs](../crates/tsumego_core/src/solver/spec_engine/history.rs) | 資源の消費、再訪時の判定、コウの有理数評価。 |
-| [board_graph.rs](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs)・[board_builder.rs](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | 盤面と局面の索引、展開、強連結成分、盤面終端の証明。 |
-| [entry_cache.rs](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | 再訪履歴が空の入口で使う上下界と確定値。 |
-| [finite_proof.rs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs)・[cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | 手数を限った有限証明と候補手の順位付け。 |
+| [spec_engine.rs](../crates/tsumego_core/src/solver/spec_engine.rs) | Board operations, terminal checks, value comparisons and result assembly |
+| [history.rs](../crates/tsumego_core/src/solver/spec_engine/history.rs) | Resource consumption, revisits and rational ko values |
+| [board_graph.rs](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs), [board_builder.rs](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Board and position indices, expansion, strongly connected components and terminal proofs |
+| [entry_cache.rs](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Bounds and exact values for entries with empty revisit history |
+| [finite_proof.rs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs), [cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | Depth-limited proofs and move ordering |
 
-探索の改善は、値のみ・代表手順・全初手を分けて、確定値・初手別の値・手順を照合する。ルール評価、盤面終端の評価、局面展開を個別に比べると、改善対象を絞れる。 [検証手順](VERIFICATION.md) · [性能基準](benchmarks/README.md) · [Web の構成](../web/README.md)
+Check value-only, optimal-line and all-first-move modes separately. Compare exact values, values per move and lines. Count rule evaluations, terminal board evaluations and expansions separately to isolate performance changes.
+
+[Verification](VERIFICATION.md) · [Benchmarks](benchmarks/README.md) · [Web clients](../web/README.md)

@@ -1,133 +1,86 @@
-# golver のWeb版
+# Web clients
 
-- [静的版](#静的版をビルドする)は、WebAssembly でブラウザ内の死活判定を行う。 [golver](https://golver.pages.dev/)
-- サーバー版は、Rust / Axum のフィクスチャビューアと React / Vite の編集画面を使う。
+The [public site](https://golver.pages.dev/?lang=en) runs the Rust solver in the browser via WebAssembly. The separate [local server](#local-fixture-editor) provides an Axum fixture viewer and a React/Vite editor.
 
-## サーバー版を開発する
+## Build the static site
 
-Axum 版は、`XQ` がある問題を CLI と同じ [現行仕様](https://github.com/gasin/tsumego-spec) で評価します。探索上限は1,000万評価です。`XQ` がない問題は互換解析を使います。
+Run from the repository root with rustup, Node.js 22 and Python 3 available. Match the wasm-bindgen CLI to Cargo.lock.
 
-1. バックエンドを起動（API のみ、ポート 3000）。フィクスチャは `fixtures/sgf/cases/*/case.toml` を走査します。
+```sh
+rustup toolchain install
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.108 --locked
+cargo build --release --locked -p tsumego_cli
+bash web/build-static-preview.sh target/release/tsumego_cli
+python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
+```
 
-   ```bash
-   cargo run -p tsumego_web
-   ```
+[Open Sample 1 locally](http://127.0.0.1:8000/?lang=en&example=generated-001). The build uses a 10-million-evaluation verification budget. Passing the native CLI enables comparisons against Wasm for the value, an optimal line and the values of all legal first moves. Run `node web/bench-static-fixtures.mjs 5` after building to measure performance.
 
-2. 別ターミナルでフロントを起動（Vite が `/api` を 3000 にプロキシ）:
+### Browser behavior
 
-   ```bash
-   cd web
-   npm install
-   npm run dev
-   ```
+- The language defaults to Japanese for Japanese browsers and English otherwise. The language switch saves a preference locally. The URL parameter `?lang=en` or `?lang=ja` takes precedence.
+- The picker includes examples in specification order, two 3×3 problems and five [generated problems](../docs/GENERATION.md). New positions start on a 9×9 board. Users can edit and save them in the browser.
+- Built-in examples have precomputed results. Opening a saved problem or leaving edit mode starts analysis. Trial moves preserve the history from the original position. A new move cancels the previous calculation.
+- Colors on the board and pass button show the value of each first move. Ko results show μ and β, each in pass and ko-threat order. If the solver establishes the overall value before running out of resources, it can display that value even when some moves remain unresolved.
+- The settings menu offers Wasm linear memory limits of 128 MiB, 256 MiB (default), 512 MiB, 1 GiB and 2 GiB. Search stops short of the limit and has a 120-second timeout. The analysis worker exits after each calculation. A separate worker handles trial moves.
+- With evaluation enabled, `preview_setup` and `preview_sgf` return the value alone. Use `preview_value_line` for an optimal line and `preview_initial_values` for the per-move display.
 
-3. ブラウザで **http://127.0.0.1:5173** を開く。
+## Local fixture editor
 
-ナビの **エディタ** からフィクスチャ編集 UI（`/editor`）に移動できます。
+The Axum server uses the [current specification](https://github.com/gasin/tsumego-spec) for problems with `XQ`, with a limit of ten million evaluations. Without `XQ` it uses compatibility analysis.
 
-### フィクスチャをディスクに保存する
+1. From the repository root, run `cargo run -p tsumego_web`. The API listens on port 3000 and scans `fixtures/sgf/cases/*/case.toml`.
+2. In a second terminal, run `cd web`, `npm install` and `npm run dev`. Vite proxies `/api` to port 3000.
+3. Open the [editor](http://127.0.0.1:5173/editor). In the initial position, Black captures White at `ab`. Choose **サーバでプレビュー** to check for `Dead`. Use **SGF を貼り付け** to paste SGF and **着手点 (XQ)** to mark the playing area.
 
-`PUT /api/fixtures/cases/{slug}` は既定で無効です。保存ボタンを使うときはバックエンドを次のように起動します。
+### Write fixtures to disk
 
-```bash
+The server disables `PUT /api/fixtures/cases/{slug}` by default. To enable saving, start the backend with the following command.
+
+```sh
 TSUMEGO_ALLOW_FIXTURE_WRITE=1 cargo run -p tsumego_web
 ```
 
-（PowerShell: `$env:TSUMEGO_ALLOW_FIXTURE_WRITE=1`）
+In PowerShell, set `$env:TSUMEGO_ALLOW_FIXTURE_WRITE=1` before starting the server. Use lowercase ASCII letters, digits and underscores for the slug. Saving writes `problem.sgf` and `case.toml` under `fixtures/sgf/cases/<slug>/`. Reopen the case from the list or [solve the SGF with the CLI](../README.md#solve-an-sgf-from-the-command-line).
 
-- `slug` は `a-z` / `0-9` / `_` のみ。
-- 書き込み先: `fixtures/sgf/cases/<slug>/problem.sgf` と `case.toml`。
+### Serve the UI and API together
 
-エディタの初期盤面は、黒が `ab` に打つと白の対象石が取れる例です。「サーバでプレビュー」で `Dead` を確認し、slug を入力して保存します。手元の SGF は「SGF を貼り付け」から読み込めます。「着手点 (XQ)」を選んで盤上の交点をクリックすると、そこが着手領域に加わります。保存したケースは一覧から開けます。
+Run `npm install` and `npm run build` in `web/`, then run `cargo run -p tsumego_web` from the repository root. Axum serves `web/dist` and the API at <http://127.0.0.1:3000>.
 
-`XQ[ab][bb]` はこのリポジトリ独自の SGF プロパティで、着手を許す交点を列挙します。`TR` は守り側の対象の代表点、`PL` は初手です。保存した SGF は CLI でも評価できます。
+### Codespaces
 
-```bash
-cargo run -p tsumego_cli -- solve --sgf fixtures/sgf/cases/one_move_capture/problem.sgf
-```
+Create a Codespace from [main](https://github.com/gasin/golver/tree/main) via **Code → Codespaces**. The first setup builds the server. It starts on creation and resume. If the preview does not open automatically, open port 3000 from **Ports**. Keep visibility **Private** and use the same GitHub account on mobile. Open **エディタ** to register and solve problems. Saved SGFs live in the Codespace working tree.
 
-## 本番ビルド（Rust から静的配信）
+The forwarded URL works while the Codespace runs. [Resume a Codespace](https://github.com/codespaces) or use **Rebuild Container** in VS Code to apply configuration changes. See [port forwarding](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).
 
-```bash
-cd web
-npm install
-npm run build
-```
+## Cloudflare Pages
 
-その後、リポジトリルートから:
+### Initial setup
 
-```bash
-cargo run -p tsumego_web
-```
+Connect `gasin/golver` under **Workers & Pages → Pages → Connect GitHub**. Grant the GitHub App access to this repository. When migrating from Direct Upload, create a new Pages project.
 
-**http://127.0.0.1:3000** で UI と API が同一オリジンになります（`web/dist` を配信）。
+| Setting | Value |
+| --- | --- |
+| Production branch | `release/web` |
+| Framework preset | None |
+| Root directory | Leave blank for the repository root |
+| Build command | `bash web/build-cloudflare-pages.sh` |
+| Build output directory | `web/dist-static` |
+| Build system | Version 3 |
+| Environment variable | `SKIP_DEPENDENCY_INSTALL=1` |
 
-## 静的版をビルドする
+The script installs Rust and wasm-bindgen and uses Node.js and Python from the build image. Under **Settings → Build → Branch control**, enable automatic production deployments and set preview branches to **None**. Verify a sample on the new Pages URL before moving `golver.gasin.dev` from an existing project to the new project's custom domains.
 
-公開画面ではブラウザの言語が日本語なら日本語、それ以外なら英語で表示します。画面上部の言語ボタンで切り替えると、設定をブラウザに保存します。URL の `?lang=en` または `?lang=ja` が最優先です。例題指定とも併用できます（`?lang=en&example=generated-001`）。
+### Release
 
-静的版では Rust ソルバが WebAssembly としてブラウザ内で動きます。盤面を編集してブラウザに登録できます。判定は生き・死に・コウで表示し、コウでは μ と β をパス・コウ材の順で併記します。
-
-「問題を選ぶ」の「仕様書の例題」には、仕様書の盤面付き例題を掲載順に収録しています。「その他のサンプル」には3×3の詰碁2題と、[生成した詰碁](../docs/GENERATION.md)5題があります。新規作成時は9路盤で始まります。
-
-問題を開いたときや、試し打ちで局面が変わったときに各合法初手の最善値を表示します。盤上の交点とパスボタンには評価を色で表示します。
-
-ブラウザ内の探索は Wasm の線形メモリで制限します。歯車アイコンの「メモリ設定」から 128 MiB、256 MiB（既定）、512 MiB、1 GiB、2 GiB を選べます。探索を上限より手前で止め、計算後は探索用 Worker を終了します。試し打ちには別の Worker を再利用します。探索には120秒のタイムアウトもあります。
-
-例題を開くと計算済みの結果を表示します。登録済みの問題を開くか、編集中の問題を閲覧に切り替えると自動で計算します。試し打ちでは盤面を更新した後、元の問題からの着手履歴を引き継いで自動で計算します。続けて着手すると直前の計算を中止します。初手別の値が予算内にそろわない場合は、確定した局面全体の値を表示します。
-
-Rust の `wasm32-unknown-unknown` ターゲット、`wasm-bindgen` CLI 0.2.108、Node.js 22 を用意し、次のコマンドを実行します。出力は `web/dist-static/` です。
-
-```sh
-cargo build --release --locked -p tsumego_cli
-bash web/build-static-preview.sh target/release/tsumego_cli
-node web/bench-static-fixtures.mjs 5
-```
-
-Wasm の `preview_setup` と `preview_sgf` は、計算を有効にすると値のみを返します。代表手順は `preview_value_line`、画面で使う初手別の値は `preview_initial_values` で求めます。
-
-ビルドでは検証用に1,000万評価を使い、値のみ・代表手順・全初手の3種類を CLI と Wasm で照合します。公開版は [golver](https://golver.pages.dev/) で確認できます。
-
-### サーバー版を Codespaces で使う
-
-1. [main](https://github.com/gasin/golver/tree/main) の **Code → Codespaces** から Codespace を作成します。初回はビルドが自動で走り、作成後や再開時に Web サーバーが起動します。
-2. プレビューが自動で開かない場合は **Ports** の **golver プレビュー**（`3000`）をブラウザで開きます。公開範囲は **Private** のまま使います。
-3. 同じ GitHub アカウントで、スマホからその URL を開きます。**エディタ**に進むと、SGF の登録と死活計算を試せます。
-
-URL は Codespace の起動中に使えます。停止したら [Codespaces の一覧](https://github.com/codespaces) から再開します。すでに作成済みの環境に設定を反映する場合は、VS Code のメニューから **Rebuild Container** を選びます。登録した SGF は Codespace の作業ツリーに保存されます。 [GitHub のポート転送手順](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace)
-
-## Cloudflare Pages で公開する
-
-Cloudflare Pages は公開ブランチ `release/web` をビルドします。GitHub Actions の **Solver checks** で検証したコミットを、公開するときにだけ `release/web` に反映します。
-
-### 初回の設定
-
-1. Cloudflare の **Workers & Pages → Pages → Connect GitHub** で、`gasin/golver` を接続します。GitHub App が参照できるリポジトリに `gasin/golver` を追加します。既存の Direct Upload プロジェクトから切り替える場合は、新しい Pages プロジェクトを作成します。
-2. Pages のビルド設定を次のようにします。
-
-   | 項目 | 値 |
-   | --- | --- |
-   | Production branch | `release/web` |
-   | Framework preset | None |
-   | Root directory | リポジトリのルート（空欄） |
-   | Build command | `bash web/build-cloudflare-pages.sh` |
-   | Build output directory | `web/dist-static` |
-   | Build system | Version 3 |
-   | Environment variable | `SKIP_DEPENDENCY_INSTALL=1` |
-
-   Version 3 に含まれる Node.js と Python を使います。スクリプトが Rust と wasm-bindgen を用意して静的版をビルドします。
-3. **Settings → Build → Branch control** で、Production の自動デプロイをオン、Preview branches を **None** にします。
-4. 新しい `*.pages.dev` の URL で例題を選び、死活計算ができることを確認します。その後、既存プロジェクトから `golver.gasin.dev` を外し、新しいプロジェクトの **Custom domains** に追加します。
-
-### 更新を公開する
-
-`main` の公開したいコミットで **Solver checks** が通ったら、このコミットをマージコミットを作らず `release/web` に進めます。
+For a production release, choose a commit on `main` that passed **Solver checks**. Fast-forward `release/web` to that commit, substituting its SHA below.
 
 ```sh
 git fetch origin
-git push origin <検証済みのコミットSHA>:refs/heads/release/web
+git push origin <verified-commit-sha>:refs/heads/release/web
 ```
 
-Cloudflare Pages で本番デプロイの成功とコミット SHA を確認します。
+Confirm deployment success and the commit SHA in Pages.
 
-[Cloudflare Pages の Git 連携](https://developers.cloudflare.com/pages/get-started/git-integration/) · [ブランチ設定](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) · [独自ドメインの設定](https://developers.cloudflare.com/pages/configuration/custom-domains/)
+[Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) · [Branch controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) · [Custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/)
