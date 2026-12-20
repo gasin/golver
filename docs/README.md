@@ -9,6 +9,7 @@
 | Run the solver locally | [Command line](../README.md#solve-an-sgf-from-the-command-line) · [Browser build](../web/README.md#build-the-static-site) · [Fixture editor](../web/README.md#local-fixture-editor) |
 | Understand a result | [Game values](../README.md#interpreting-results) · [Search rules and assumptions](SEARCH_RULES.md) |
 | Change the search | [Architecture](DESIGN.md) · [Algorithm](SPEC_SEARCH.md) · [Data structures](SEARCH_DATA.md) |
+| Change a cutoff or move restriction | [Life and death checks](TERMINAL.md) · [Proof status](SEARCH_RULES.md#proof-status) · [Rule tests](VERIFICATION.md#changing-move-restrictions-or-early-decisions) |
 | Test a change | [Verification](VERIFICATION.md) · [Regression cases](../fixtures/README.md) · [Benchmarks](benchmarks/README.md) |
 | Work with problems and models | [Generate problems](GENERATION.md) · [Model weights](../models/README.md) · [Training](../models/TRAINING.md) |
 

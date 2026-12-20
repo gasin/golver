@@ -12,7 +12,7 @@ The [fixture crate](../crates/tsumego_fixtures/src/lib.rs) handles TOML manifest
 
 Depth-first proof-number search (df-pn) compares values. By default the solver expands positions on demand. In line mode it reconstructs one value-preserving sequence after establishing the value. Tied moves may produce lines of different lengths. To evaluate every legal first move it shares a graph across moves and retains the same comparison procedure when memory limits force it to split the work.
 
-See the [search algorithm](SPEC_SEARCH.md), [move restrictions](SEARCH_RULES.md) and [data structures](SEARCH_DATA.md).
+See the [search algorithm](SPEC_SEARCH.md), [life and death checks](TERMINAL.md), [move restrictions](SEARCH_RULES.md) and [data structures](SEARCH_DATA.md).
 
 ## History and reuse
 

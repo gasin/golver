@@ -20,14 +20,22 @@ Coordinates start at `aa` in the upper left. The first letter is the column and 
 
 ## Preparing a position
 
+The root must specify `SZ`, `PL` and at least one `TR` on a stone. To analyze the position, also supply `XQ`.
+
 - Use a board size from 1 to 19. The rectangle containing all stones and playing points, plus a one-point margin wherever the board allows, must fit in 128 intersections.
 - Mark one stone per target chain. The CLI accepts multiple chains of the same color, for example `TR[aa][cc]`. The defender needs only one to live. Both editors select a single target.
-- Set the playing area explicitly with golver’s `XQ` extension, for example `XQ[ab][bb]`. Include points that may become empty after captures. `MA` marks are preserved for display and do not define walls.
+- Set the playing area explicitly with golver’s `XQ` extension, for example `XQ[ab][bb]`. Include points that may become empty after captures. `MA` marks are for display only and must fall on stones. They do not define walls.
 - A missing `XQ` is valid in a draft. Analysis requires an area. `XQ[]` explicitly allows no board plays.
 
-[Run the CLI example](../../README.md#solve-an-sgf-from-the-command-line) or use `tsumego_cli validate --sgf problem.sgf` to check the setup without solving it.
+From the repository root, check the example without solving it. Successful validation prints `Ok`.
 
-Use `solve` for the overall result, `solve --show-value-line` for one optimal sequence or `solve --show-initial-values` for the value of each legal first move. All three require `--sgf FILE`. See `tsumego_cli solve --help` for search limits and [model options](../../models/README.md).
+```sh
+cargo run --release --locked -p tsumego_cli -- validate --sgf fixtures/sgf/cases/one_move_capture/problem.sgf
+```
+
+[Run the solver](../../README.md#solve-an-sgf-from-the-command-line) or replace the example path with your SGF.
+
+Use `solve` for the overall result, `solve --show-value-line` for one optimal sequence or `solve --show-initial-values` for the value of each legal first move. All three require `--sgf FILE`. See `target/release/tsumego_cli solve --help` for search limits and [model options](../../models/README.md).
 
 ## Rust API
 

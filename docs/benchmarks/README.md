@@ -10,12 +10,13 @@ The [public suite](../../fixtures/benchmarks/spec-v1.json) contains 21 positions
 
 ## Reproduce the comparison
 
-Run from the repository root with Rust and Python 3 installed.
+Run in a POSIX shell from the root of a Git checkout with Rust and Python 3.11 or later. The benchmark records the commit and refuses to overwrite a snapshot. Use a fresh directory for each comparison.
 
 ```sh
-cargo build --release --locked -p tsumego_cli
-python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output /tmp/golver-candidate.json
-python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json /tmp/golver-candidate.json
+out=$(mktemp -d) &&
+  cargo build --release --locked -p tsumego_cli &&
+  python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output "$out/candidate.json" &&
+  python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json "$out/candidate.json"
 ```
 
 Compare exact values, including all four ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.

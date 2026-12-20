@@ -1,6 +1,6 @@
 # golver
 
-golver is a proof-based solver for Go life-and-death problems (tsumego). It uses the [Tsumego Specification](https://gasin.github.io/tsumego-spec/introduction.html) to evaluate life, death and ko. Explore every legal first move, including a pass, and play out replies in your browser. Analysis runs on your device.
+golver is a proof-based solver for Go life-and-death problems (tsumego). It uses the [Tsumego Specification](https://gasin.github.io/tsumego-spec/introduction.html) to evaluate life, death and ko. Compare first moves and play out replies in your browser. Analysis runs on your device.
 
 [Open golver](https://golver.pages.dev/?lang=en) · [日本語で開く](https://golver.pages.dev/?lang=ja) · [Developer guide](docs/README.md) · [Report a problem](CONTRIBUTING.md)
 
@@ -23,13 +23,15 @@ Black can kill by passing. Try A8 instead to see White’s replies, then choose 
 3. Choose **Area** and mark where either player may play. Include occupied points that could become playable after a capture.
 4. Choose **Analyze**. Results appear as each move is solved.
 
-An empty point outside the area still counts as a liberty. Neither player can fill it. If a group lives unexpectedly, check for an unmarked escape route.
+An empty point outside the area still counts as a liberty. Neither player can fill it. Check for unmarked escape routes if a group lives unexpectedly. The rectangle covering all stones and playing points, with a one-point margin wherever the board allows, must fit in 128 intersections.
 
 ## Interpreting results
 
 The defender prefers **Alive** (including seki) over **Ko**, and **Ko** over **Dead**. The attacker prefers the reverse.
 
-**Unknown** means the solver has not established a result. Time or memory limits can also leave some moves unresolved even when the overall value is known.
+If the solver settles the position immediately, it shows the result with no first moves. Otherwise it evaluates each legal first move, including pass.
+
+**Unresolved** (`Unknown` in the CLI) means the solver could not establish the result. Time or memory limits can leave some moves unresolved even when the overall result is known.
 
 For two ko results, compare the two μ entries first, then the two β entries. Each pair lists passes before ko threats. At the first difference, a higher number favors the defender. See the [Tsumego Specification](https://gasin.github.io/tsumego-spec/spec/valuation.html) (Japanese) for the calculation.
 

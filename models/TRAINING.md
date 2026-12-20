@@ -1,6 +1,6 @@
-# Move-ordering experiments
+# Training move-ordering models
 
-For the weights shipped with golver, see [models and provenance](README.md). Training is optional. The [public benchmark](../docs/benchmarks/README.md) runs with the bundled weights.
+The [shipped model](README.md) uses spatial features and pair comparisons (v3). Training is optional. The [public benchmark](../docs/benchmarks/README.md) uses the bundled weights. To train without external data, start with [synthetic positions](#synthetic-positions).
 
 Run from the repository root with Python 3.11 or later and NumPy. Only the residual model experiment needs PyTorch. Build the CLI once.
 
@@ -8,40 +8,17 @@ Run from the repository root with Python 3.11 or later and NumPy. Only the resid
 cargo build --release --locked -p tsumego_cli
 ```
 
-## Synthetic positions
+## Spatial pair model (v3)
 
-The earlier `bundled-order.cnn` used 3,072 synthetic training positions and 512 validation positions. The training pairs compare successful and failed cutoffs within the same search window. Use a fresh output path.
+These steps use the architecture of `spatial-pair-v3.cnn` to train new weights. The output can differ from the shipped file.
 
-```sh
-OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn \
-  --solver target/release/tsumego_cli --output /tmp/golver-bundled-order.cnn
-```
+### Private training data
 
-## Finite proofs
+Follow the [GoTools preparation steps](../docs/benchmarks/GOTOOLS.md#prepare-the-data). Set `BOARD_CNN_DIR` to a fresh, owner-only directory outside Git and `PROBLEM_SGF` to a test input. Keep derived positions, labels and experimental weights private.
 
-Experimental `solve --finite-proof` seeks a bounded terminal win using the proof-cost CNN. Ko and exhausted searches return `Unknown`. Benchmark with `run --finite-proof --mode value`. With `--collect-cnn`, start each placement with empty caches and pair established proof costs, omitting exhausted candidates.
+### Collect pairs and train
 
-Experimental `solve --shared-proof` alternates finite proofs and breadth-first expansion, handling ko and repetition on the same graph. Use `run --shared-proof --mode value`. Here `--model` changes finite ordering while history comparisons use bundled df-pn weights.
-
-```sh
-OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn --solver target/release/tsumego_cli --proof-cost --budget 4096 --output /tmp/golver-bundled-proof-cost.cnn
-```
-
-## Private training data
-
-Follow the [GoTools preparation steps](../docs/benchmarks/GOTOOLS.md#prepare-the-data) first. Use separate owner-only output directories outside Git for `CNN_DATA_DIR`, `BOARD_CNN_DIR`, `MOVE_VALUES_DIR` and `RESIDUAL_RUN_DIR`. Set `PROBLEM_SGF` to an input for testing. Keep all derived positions, labels and experimental weights private.
-
-### Pair comparisons
-
-The spatial model learns from moves compared in the same df-pn search. The commands below train new weights. They do not reproduce the published model byte for byte.
-
-```sh
-python3 -m scripts.training.collect_spec_cnn "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR" \
-  --solver target/release/tsumego_cli
-OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_spec_cnn "$CNN_DATA_DIR"
-```
-
-For global features, freeze splits grouping both turns and symmetric boards before collecting train and validation comparisons. Include proven differences and independent searches with matching thresholds and history. Reserve `--split test` until settings are final.
+Group both turns and symmetric boards into the same split before collecting comparisons. Reserve the test split until settings are final. The solver compares moves during df-pn search. Use `--spatial` to preserve their locations.
 
 ```sh
 python3 -m scripts.training.collect_board_order "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" plan
@@ -49,14 +26,50 @@ for split in train dev; do
   python3 -m scripts.training.collect_board_order "$GOTOOLS_DATA_DIR/prepared" "$BOARD_CNN_DIR" \
     collect --split "$split" --solver target/release/tsumego_cli
 done
-OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_board_order "$BOARD_CNN_DIR" --name full
+OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_board_order "$BOARD_CNN_DIR" --name spatial --spatial
 target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
-  --model "$BOARD_CNN_DIR/gotools-board-full.cnn" --move-budget 1000000
+  --model "$BOARD_CNN_DIR/gotools-board-spatial.cnn" --move-budget 1000000
 ```
 
-Use `--local-only` for a 5×5 control and `--cnn-raw-order` to disable hand adjustments to ordinary CNN ordering.
+## Synthetic positions
 
-For result and proof-size supervision reuse the split with `collect --move-targets --split train` and `collect --move-targets --split dev`. Train spatial weights via `OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_move_targets "$BOARD_CNN_DIR"`. To train on pairs with spatial features, run `python3 -m scripts.training.train_board_order "$BOARD_CNN_DIR" --name spatial --spatial`.
+The earlier `bundled-order.cnn` used 3,072 synthetic training positions and 512 validation positions. The training pairs compare successful and failed cutoffs within the same search window. Use a fresh output path.
+
+```sh
+out=$(mktemp -d) &&
+  OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn \
+    --solver target/release/tsumego_cli --output "$out/bundled-order.cnn"
+```
+
+## Earlier models and experiments
+
+Use separate owner-only directories outside Git for `CNN_DATA_DIR`, `MOVE_VALUES_DIR` and `RESIDUAL_RUN_DIR` when running experiments with [private data](#private-training-data). Use `--cnn-raw-order` with the CLI to disable hand adjustments to ordinary CNN ordering.
+
+### Pair comparisons (v1 and v2)
+
+- **v2** uses pooled board features. Reuse the [v3 comparison data](#collect-pairs-and-train) and run `python3 -m scripts.training.train_board_order "$BOARD_CNN_DIR" --name full` to produce `gotools-board-full.cnn`. For a 5×5 local control use `--name local --local-only`.
+- **v1** uses local features and a separate collector. These commands write `gotools-spec-order.cnn` in `CNN_DATA_DIR`.
+
+```sh
+python3 -m scripts.training.collect_spec_cnn "$GOTOOLS_DATA_DIR/prepared" "$CNN_DATA_DIR" \
+  --solver target/release/tsumego_cli
+OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_spec_cnn "$CNN_DATA_DIR"
+```
+
+### Finite proofs
+
+Experimental `solve --finite-proof` seeks a bounded terminal win using the proof-cost CNN. Ko and exhausted searches return `Unknown`. Benchmark with `run --finite-proof --mode value`. With `--collect-cnn`, start each placement with empty caches and pair established proof costs, omitting exhausted candidates.
+
+Experimental `solve --shared-proof` alternates finite proofs and breadth-first expansion, handling ko and repetition on the same graph. Use `run --shared-proof --mode value`. Here `--model` changes finite ordering while history comparisons use bundled df-pn weights.
+
+```sh
+out=$(mktemp -d) &&
+  OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn --solver target/release/tsumego_cli --proof-cost --budget 4096 --output "$out/bundled-proof-cost.cnn"
+```
+
+### Move values and proof sizes
+
+For result and proof-size supervision reuse the split with `collect --move-targets --split train` and `collect --move-targets --split dev`. Train spatial weights via `OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_move_targets "$BOARD_CNN_DIR"`.
 
 Compare exact child values to the parent optimum. For outright wins measure minimum proof tree size. Add one to the minimum provable child size on winning turns or sum of children on opposing turns. Count terminals and revisits as leaves and repeated branches separately. Keep only the value when minimality exceeds the work cap.
 

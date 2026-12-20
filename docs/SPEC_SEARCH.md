@@ -10,7 +10,7 @@ The SGF supplies an explicit playing area (`XQ`). The defender owns the targets 
 | --- | --- | --- |
 | `Value` | CLI default or Axum | Expand positions as comparisons require them. The CLI also supports `--breadth-first` |
 | `ValueLine` | `--show-value-line` | Establish the value, then reconstruct one optimal line with history |
-| `InitialValues` | `--show-initial-values` or browser | Compare every legal move on a shared graph and take the optimum |
+| `InitialValues` | `--show-initial-values` or browser | If the board check leaves play open, compare all legal moves including pass and take the optimum |
 
 Dynamic value and line searches propagate terminal proofs separately with and without ko threats. With the CNN enabled they also try [finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) on the same graph and budget. Order by predicted proof cost and double the depth after trying both sides. A root proof settles the value.
 
@@ -38,10 +38,24 @@ Resume suspended branches at the same comparison and history. With multiple cand
 
 Trim to stones, playable points and their on-board neighbors, up to 128 points. A board comprises stones and surviving representatives, one per initial target chain. A captured target stays gone if a stone returns. Position adds turn and ko ban. State adds resource flags, current revisit interval and resource valuation from the beginning.
 
-[Move generation](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) uses the [reduced area and dame rules](SEARCH_RULES.md#geometry), allowing paths through capturable stones. Use original `XQ` for liberties, capture, trial play and displayed first moves. `MA` is a mark. A move needs a liberty after capture. Passing always switches turns and clears the ban. Immediate recapture consumes one active ko threat. Extending the external wall resets the interval.
+Trial plays and displayed first moves use the full `XQ` area. Chains, liberties and captures use the whole board, including points outside `XQ`. `MA` is a display mark. A move needs a liberty after capture. Only internal [move generation](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) applies the [reduced area and dame rules](SEARCH_RULES.md#geometry), allowing paths through capturable stones.
 
-1. [Check the board](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs). Losing every target means death. One survivor immune even to consecutive attacks means life. Check external liberties and simulated liberty-filling captures of targets and other defending chains. During generation also recognize complete capture, external liberties and independent eyes. The shortcuts below use alternating play.
-2. For a new position, continue play. For a repeat, compare the cycle since the previous identical position, including turn and ban. Resource flags remain constant within an interval. Apply the first matching row.
+Passing always switches turns and clears the ban. Immediate recapture consumes one active ko threat. Extending the external wall resets the interval.
+
+Run the [life and death checks](TERMINAL.md) first. During move generation, complete capture, external liberties and independent eyes can settle a child immediately.
+
+### Resource balances
+
+Count only events that affect an active resource. Each resource has its own event sequence. An ordinary placement contributes to neither. See [storage](SEARCH_DATA.md#history-and-resources) and the [derivation of μ and β](https://gasin.github.io/tsumego-spec/spec/valuation.html).
+
+| Event | Defender | Attacker |
+| --- | ---: | ---: |
+| Pass while the pass resource is active | +1 | −1 |
+| Recapture spending a ko threat | −1 | +1 |
+
+### Repetition
+
+For a new position, continue play. For a repeat, sum each resource's events since the previous identical position, including turn and ban. Resource flags remain constant within an interval. Apply the first matching row.
 
 | Cycle | Decision |
 | --- | --- |
@@ -52,133 +66,15 @@ Trim to stones, playable points and their on-board neighbors, up to 128 points. 
 | Ko resource active | Freeze threat valuation, disable threats and continue |
 | Both disabled | Life |
 
-[Resource invalidation](../crates/tsumego_core/src/solver/spec_engine/history.rs) clears revisit history without advancing play. Keep the position and accrued valuation. Passes remain legal with zero balance change when disabled. Pass-only cycles follow the same table.
-
-After defense, two separate regions bounded only by one target chain and board edges suffice if all their empty points touch the chain. Each region retains a liberty while the chain stands and one move cannot fill both. Regions may contain attackers.
-
-For L1, two adjacent empty points enclosed by two defending chains, each touching both points, can share an eye if the region touches at most one board edge. Virtually connect at one point and test life. After an invasion, defense can connect at the other point and capture. This relies on alternating replies.
-
-### Local life
-
-L2 uses a connected four- to six-point pocket of empties and attackers entirely in the area, bounded by a single actual target chain and board edges. Every point must touch that chain. Defense can pass after outside play. The build table requires at least two empty points and a defensive extension after every legal internal attack. After captures, removing the extension must split the pocket or leave one smaller qualifying pocket. Each component retains an empty point. Replies connect directly and require no threat.
-
-```text
-───────  board edge
-○ ○ ● ● ○
-○ ・ ● ○ ○
-○ ○ ・ ○ ○
-○ ○ ○ ○ ○
-```
-
-White is the target. After Black fills one vacancy, White captures four at the other. The remaining path can split into two eyes. Use the [pocket key](#pocket-table) regardless of outside liberties. A miss leaves other checks available. See [L1 and L2 obligations](SEARCH_RULES.md#proof-status).
-
-## Enclosed targets
-
-### Eye potential
-
-[Enclosed death](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs) assumes K1 at the **first cutoff**. The test ignores turn, ko ban and resources. [Later histories can differ](SEARCH_RULES.md#why-history-matters). A potential eye can stay empty while the target connects to all its on-board neighbors. Include reachable capturable stones as future empty points. A false eye fails if connection requires filling it.
-
-Use [geometry notation](SEARCH_RULES.md#geometry) and `Comp(U)` for connected components. With no survivors the caller declares death. Otherwise take the first surviving point `g` in row-major order. Require `G ⊆ T` and `L ⊆ M`.
-
-```text
-T = Reach(D, {g})                 target chain
-L = E ∩ N(T)                      liberties
-W = Reach(A, H_A ∪ N(E \ M))     attacking wall
-I = A \ W                         other attackers
-U = P ∖ (T ∪ W)
-Q₀(C) = { p ∈ C ∖ N(W) | N({p}) ⊆ Reach((T ∪ C) ∖ {p}, T) }
-J = ⋃ { C ∈ Comp(U) | C ⊆ M ∧ Q₀(C) = ∅ }
-L′ = L ∖ J
-S = ⋃ { C ∈ Comp(D ∖ T) | L′ ⊆ N(C) }    if L′ ≠ ∅, else ∅
-V = T ∪ S                                  if S ⊆ M, else T
-Lᵥ = E ∩ N(V)
-```
-
-Ignore closed eyeless regions only when comparing shared liberties. Keep all liberties in open or potentially eyed regions. Include a sharing chain once, without iterating, and retain its own liberties. Dame generation stays unchanged.
-
-```text
-F = { C ∈ Comp(P ∖ (V ∪ W)) | C ∩ N(V) ≠ ∅ }
-B(C) = N(C) ∖ (C ∪ V)
-K = { C ∈ F | B(C) = ∅ }                  internal pockets
-R = ⋃ { C | C ∈ F ∖ K }                   exterior
-Q = { p ∈ R ∖ N(W) | N({p}) ⊆ Reach((V ∪ R) ∖ {p}, V) }
-```
-
-Combine internal shapes and exterior eye potential only under all these conditions.
-
-```text
-∅ ≠ Lᵥ ⊆ M
-V ∩ H_D = ∅
-|K| ≤ 1
-∀ C ∈ F, C ⊆ M
-∀ C ∈ K, C ∩ D = ∅ ∧ AtMostOneEye(C, C ∩ I)
-∀ C ∈ F ∖ K, C ∩ I ≠ ∅ ⇒ C ∩ Q = ∅
-```
-
-With one pocket require `Q = ∅` for death. With none require no nonadjacent pair in `Q`. An exterior containing removable attackers must remain eyeless after removal. The area condition excludes routes to external defenders since they touch an external liberty. If decomposition fails, revert to actual `T` and test the closed reachable exterior with no pocket. Neither moves nor shared board data change.
-
-`AtMostOneEye(C,J)` accepts X2 or the following shapes, where `J` denotes attackers inside and `d` counts internal neighbors.
-
-| Shape | Condition |
-| --- | --- |
-| One or two points | Always |
-| Three points | Attacker at degree two |
-| Four-cycle | Except exactly two opposite attackers |
-| Four-point path | Exactly both middle points occupied by attackers |
-| Degree sequence 1,1,1,3 | Attacker at the junction with at least two empty neighbors |
-
-### Virtual walls
-
-Use actual `T`, attacking wall `W₀`, `U₀ = Reach(T ∪ (M ∖ W₀), T)` and reservations `S₀ = ∅`. Closed means `N(Uᵢ) ⊆ M ∪ T ∪ Wᵢ`. Temporarily extend the wall for eye testing only.
-
-**K4** runs once before paired connections in initially closed regions. Consider `p ∈ E ∩ M ∩ U₀ ∩ N(W₀)` surrounded on board by attackers. Prefer points touching multiple distinct non-wall chains, then single chains, in index order. Require an unreserved point and all adjacent non-wall chains still unassigned. In order of smallest touching stone index, reserve one distinct spare liberty per chain from unused `E ∩ M ∩ U₀` excluding `p`, lowest index first. Roll back the entire attempt on failure without backtracking. On success reserve `p`, add the chains, then update the wall, reservations and reachability before K2. Playing at `p` first would be suicide for defense. Filling a spare allows attack to connect at `p`.
-
-**K2 and K3** scan remaining reachable attacking chains by index. Reserve the first two unused empty points touching both chain and current wall in `Uᵢ ∩ M`, skipping chains without a pair. For added chains `Jᵢ` and points `Lᵢ` update
-
-```text
-Wᵢ₊₁ = Wᵢ ∪ Jᵢ
-Sᵢ₊₁ = Sᵢ ∪ Lᵢ
-Uᵢ₊₁ = Reach(Uᵢ ∖ Jᵢ, T)
-```
-
-Repeat until no addition. Each addition consumes at least two points. Test for insufficient nonadjacent eyes. Originally open regions allow only one layer and require closure, insufficient eyes and all of the following for `R₁ = U₁ ∖ T`.
-
-```text
-U₁ = U₀ ∖ J₀
-L₀ ⊆ R₁ ⊆ N(T)
-|R₁ ∩ E ∩ N(W₁)| ≥ 2
-```
-
-Answer an invaded pair at its partner, prioritize K4 responses, otherwise connect any outstanding pair. Reservations never overlap and connections depend on earlier layers only. This local argument leaves [history and K1 open](SEARCH_RULES.md#proof-status).
-
-### Pocket table
-
-X2 accepts listed pockets up to six points including attackers, excluding pockets touching opposite edges. Apply the same exterior test `Q`. [Build-time enumeration](../crates/tsumego_core/build.rs) groups connected shapes by translation, numbers points in row-major order and keys rows by internal adjacency. Bit `i` of a `u64` records the attacker mask `i`. Use central-board contact `d(p) < 4` and require success both with and without outside dame. Beyond the direct shapes this adds 18 shapes and 78 configurations up to symmetry, or 517 oriented configurations.
-
-1. Defense moves first. Every vacancy must touch the target. Remove each defensive play from the pocket. Skip empty remainders and reject splits. Remove captured attackers and require the attack test for every reply. Also require it on the same pocket after filling outside dame.
-2. With one vacancy, attack succeeds without outside dame. With dame, test defense with dame on the same pocket. Otherwise require a play leaving a liberty and passing the next defense test.
-
-Defensive moves shrink the pocket and attacks reduce vacancies. Aggregating passes and outside fills, applying the central table at edges where defense may fail to connect, and preserving history remain open. See [oracle tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs).
-
-### Corner bent four
-
-After revisit handling, with empty interval history and no ban, these five-point corner forms and their symmetries give optimal death for either turn and any resource stage. Keep all first moves. The shortcut does not mark a terminal board. All targets share one enclosing chain. The L lies entirely inside the area, stops short of other corners and leaves no external target liberties or other playable vacancies.
-
-```text
-A           B         B′
-● ● ● ・ ○   ● ● ・ ○   ・ ● ・ ○
-・ ○ ○ ○ ○   ● ○ ○ ○   ● ○ ○ ○
-○ ○ ○ ○ ○   ・ ○ ○ ○   ・ ○ ○ ○
-            ○ ○ ○ ○   ○ ○ ○ ○
-```
-
-Black attacks. Filling an end lets Black capture at the other. The vacant corner in B′ is suicidal for White. Black can wait for threats to expire. In `bent-001` Black passing yields death, `ab` ko and `da` life.
+[Resource invalidation](../crates/tsumego_core/src/solver/spec_engine/history.rs) clears revisit history without advancing play. Keep the position and accrued valuation. Passes remain legal with zero balance change when disabled. Pass-only cycles follow the same table. If play continues, the [corner bent four shortcut](TERMINAL.md#corner-bent-four) may settle a value at the start of an interval.
 
 ## Comparisons and ordering
 
 Check compatible proofs and immediate terminal wins before hints or CNN scoring. A threat-backed recapture that permits another back to the previous position in this interval bounds the value after terminal and repetition checks. Defense recapturing first gives an upper bound, attack a lower bound. Skip registration if that settles the comparison.
 
-Use row-major ties by default. Test category 1 first, then 11, then attacking eye fills in 7. Otherwise use the highest applicable priority.
+**Classification.** When a move fits several categories, check category 1 first, then 11, then attacking eye fills in 7. Otherwise use the highest applicable priority.
+
+**Search order.** Try the resulting categories from 1 to 11. Category 11 comes after pass. Break ties in row-major order unless specified below.
 
 1. Winning terminal moves, then revisits with a final value. Resource invalidation continues in normal order.
 2. Previous best comparison move for the same position and resource flags, including cutoff hints.
@@ -212,5 +108,5 @@ Reset interval history after target growth or loss, acquiring external liberties
 ## Output and budget
 
 - `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Recheck hints under actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record invalidations, terminal reason and, on repetition, prior ply and cycle balances.
-- `--show-initial-values` includes pass and every legal `XQ` move with inherited history. Terminal boards return an empty list.
+- `--show-initial-values` uses the inherited history for every legal `XQ` move and pass. If a [board check](TERMINAL.md#board-checks) settles the root first, the CLI prints the value without any `move` lines. This includes [early decisions](SEARCH_RULES.md#why-history-matters) where the specification would still allow play.
 - Share the default ten million evaluations between value and details. Return `Unknown` before establishing the value, otherwise keep it with `pv=Unknown` or `initial=Unknown` for incomplete detail. Use `--move-budget` and `--stats` for [accounting](benchmarks/README.md#metrics).

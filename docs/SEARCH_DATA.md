@@ -60,7 +60,7 @@ Only intermediate replies in shared first-move mode qualify. Evaluate all displa
 
 `Position` contains the reconstructed position, optional ID, flags and cumulative resource statistics. Index flags as `pass_enabled + 2 × ko_enabled`. Play progresses from 3 to 2 to 0. Flags remain constant within an interval, so position IDs suffice there.
 
-For each of passes and threats, update four `i128` accumulators for signed event `x` in order.
+Keep separate `i128` accumulators for passes and ko threats. For each [signed event](SPEC_SEARCH.md#resource-balances) `x`, update only the affected resource. Its `n` counts events for that resource, so ordinary moves and passes after pass invalidation leave both sets unchanged.
 
 ```text
 n += 1

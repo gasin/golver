@@ -4,11 +4,11 @@ Use the [public suite](README.md) for reproducible comparisons from a fresh chec
 
 ## Prepare the data
 
-Read the [terms and selection rules](../../fixtures/benchmarks/README.md#gotools). Use Python 3.11 or later on a POSIX filesystem. Set `GOTOOLS_DATA_DIR` to an owner-only directory outside Git and place `ld40000.zip` there. Run commands from the repository root. Skip preparation if `prepared/` already exists.
+Read the [terms and selection rules](../../fixtures/benchmarks/README.md#gotools). Use Python 3.11 or later on a POSIX filesystem. Set `GOTOOLS_DATA_DIR` to an owner-only directory outside Git and place `ld40000.zip` there. Run commands from the repository root. Reuse `prepared/` only if `prepared/source.json` records `min_target_stones` as `5` and `selection` as `largest-enclosed-chain-v3`. Otherwise choose a fresh data directory for preparation.
 
 ```sh
 cargo build --release --locked -p tsumego_cli
-python3 -m scripts.benchmarks.gotools_prepare --min-target-stones 5
+python3 -m scripts.benchmarks.gotools_prepare --data-dir "$GOTOOLS_DATA_DIR" --min-target-stones 5
 ```
 
 ## Fixed sample

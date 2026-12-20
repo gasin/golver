@@ -8,7 +8,7 @@
 
 The CLI and browser bundle `spatial-pair-v3.cnn`. This convolutional network preserves spatial information when ranking candidate moves. Its output affects search order only. The file contains a format header and 1,520 single-precision (32-bit) floating-point parameters.
 
-Training used 4,488 positions from [Thomas Wolf’s GoTools tsumego database](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs). The training labels came from golver’s own comparisons of candidate moves. See the [training experiments](TRAINING.md) and the database author’s terms at the link above.
+Training used 4,488 positions from [Thomas Wolf’s GoTools tsumego database](https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs). The training labels came from golver’s own comparisons of candidate moves. See the [v3 training guide](TRAINING.md#spatial-pair-model-v3) and the database author’s terms at the link above.
 
 The CLI can pick up `gotools-default-order.cnn` from the working directory for value and line searches. Use `--bundled-cnn` to force the shipped weights. Use `--cnn-min-candidates` to change the default threshold of four ordinary moves.
 

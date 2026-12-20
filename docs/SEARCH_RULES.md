@@ -14,7 +14,7 @@ Let `h` denote a legal history and its state, including ko ban, resources, revis
 | First moves, including after trial play | Enumerate all of `L(h)`, including pass. Play each move unrestricted and require `V_S(h·a) = V(h·a)` for every established result |
 | Early decision | At every first cutoff, return `V(h)`, even if the cutoff precedes revisit adjudication |
 
-A correct root value says little about a suboptimal move. An early cutoff also stops enumeration. Whether the UI still lists every move allowed by the specification is a separate question.
+A correct root value says little about a suboptimal move. A [board decision](TERMINAL.md#board-checks) before enumeration leaves the first-move list empty, even if the specification still allows moves. Check this gap separately from incorrect or [incomplete results](SPEC_SEARCH.md#output-and-budget).
 
 With downstream values fixed to the specification, a restriction from `M₀` to `M₁` preserves the local optimum exactly when
 
@@ -37,16 +37,16 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | D2 | [Keep one attacking target dame](#attacking-dame) | Assumed | Can a fixed order change revisits or ko values? |
 | D3 | [Skip defensive fills in small pockets](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
 | R1 | [Skip disconnected regions](#geometry) | Open | Remote play may affect board equality and pass consumption |
-| K1 | [Insufficient eye potential](SPEC_SEARCH.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
-| K2 | [One layer of two-point connections](SPEC_SEARCH.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
-| K3 | Multiple layers in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
-| K4 | Reserve an unplayable bridge and spare liberties in a closed region | Open | Check life and revisits before connecting, including interactions with K1 and K3 |
-| L1 | Life after virtual connection through a shared two-point eye | Open | Can the defender answer every attack under alternating play? |
-| L2 | [Local life in a four- to six-point pocket](SPEC_SEARCH.md#local-life) | Open | Check revisits while waiting outside and competing cutoffs |
-| X1 | A four-point path with attackers on both middle points gives at most one eye | Open | Verify K1 with end plays and passes |
-| X2 | [Pocket table](SPEC_SEARCH.md#pocket-table) for up to six points plus K1 outside | Open | Check board edges, false eyes and exterior ko interfering with local replies |
+| K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
+| K2 | [One layer of two-point connections](TERMINAL.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
+| K3 | [Multiple layers](TERMINAL.md#virtual-walls) in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
+| K4 | [Reserve an unplayable bridge](TERMINAL.md#virtual-walls) and spare liberties in a closed region | Open | Check life and revisits before connecting, including interactions with K1 and K3 |
+| L1 | [Life after virtual connection](TERMINAL.md#independent-and-shared-eyes) through a shared two-point eye | Open | Can the defender answer every attack under alternating play? |
+| L2 | [Local life in a four- to six-point pocket](TERMINAL.md#local-life) | Open | Check revisits while waiting outside and competing cutoffs |
+| X1 | A [four-point path](TERMINAL.md#eye-potential) with attackers on both middle points gives at most one eye | Open | Verify K1 with end plays and passes |
+| X2 | [Pocket table](TERMINAL.md#pocket-table) for up to six points plus K1 outside | Open | Check board edges, false eyes and exterior ko interfering with local replies |
 
-[Corner bent four](SPEC_SEARCH.md#corner-bent-four) short-circuits X2 only at the start of a revisit interval. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md).
+[Corner bent four](TERMINAL.md#corner-bent-four) short-circuits X2 only at the start of a revisit interval. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md#x2-and-corner-bent-four).
 
 ### Why history matters
 
@@ -56,7 +56,7 @@ Black attacks the marked white stone. Only the top left two points are playable.
 (;SZ[3]PL[B]AB[ca][ab][bb][cb]AW[aa]TR[aa]XQ[aa][ba])
 ```
 
-Black can capture at `ba` immediately. K1 correctly returns death at the first cutoff. If play continues under the specification, repeated passes invalidate the pass resource on move two and the ko resource on move four. After Black passes on move five, White can pass to repeat and live. The same stones can therefore have different values under different histories.
+Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. If play continues under the specification, repeated passes invalidate the pass resource on move two and the ko resource on move four. After Black passes on move five, White can pass to repeat and live. The same stones can therefore have different values under different histories.
 
 ## Geometry
 
@@ -89,8 +89,8 @@ D1–D3 apply from the root in value and line modes. Trial moves and enumerated 
 
 ## Other stopping conditions
 
-- Check capture, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](SPEC_SEARCH.md). Repetition can decide a value or disable a resource.
+- Check capture, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](TERMINAL.md). Repetition can decide a value or disable a resource.
 - One immediate best terminal move suffices unless other outputs are required. After terminal and revisit checks, use a compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a proven child. With both resources disabled on a complete graph, failure to force capture in finite play implies life.
-- A single witness for defense or counterexample for attack settles a comparison. A threat-backed recapture returning to the preceding position can bound it before candidate generation. At a displayed root evaluate each legal move separately.
+- A single witness for defense or counterexample for attack settles a comparison. A threat-backed recapture returning to the preceding position can bound it before candidate generation. If the displayed root is still open after board checks, evaluate each legal move separately.
 - [Proof-number thresholds](SPEC_SEARCH.md#proof-number-search) suspend work on the same history and comparison. Only coincident bounds establish an exact value. Empty-history entries reuse compatible bounds and compose the resource prefix for ko.
 - [Finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) reuse successful and failed depth bounds. See [graph expansion](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs).

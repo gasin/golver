@@ -12,9 +12,13 @@ python3 -m unittest discover -s scripts -t . -p 'test_*.py'
 python3 scripts/gotools_private.py --check-index
 ```
 
-For browser changes, follow the [static build guide](../web/README.md#build-the-static-site). Supplying the native CLI checks 22 examples in three modes against Wasm. Try a move, pass and undo in both languages. Confirm that the board and move list agree after each step.
+## Solver changes
 
-For solver changes, [compare the 21-position benchmark](benchmarks/README.md#reproduce-the-comparison) before measuring speed. A different optimal line can be valid when several moves tie. A changed value for any legal first move needs investigation.
+[Compare the 21-position benchmark](benchmarks/README.md#reproduce-the-comparison) before measuring speed. A different optimal line can be valid when several moves tie. A changed value for any legal first move needs investigation.
+
+### Checking all first moves
+
+Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all four ko components. On exhaustion, check that reported moves are unique and match completed results.
 
 ## Changing move restrictions or early decisions
 
@@ -22,9 +26,20 @@ Record the ID, conditions, dependencies, preserved values and [proof status](SEA
 
 Hold board, turn, trial sequence, other rules and budget fixed. Compare whole values and each legal move including pass separately. Distinguish early termination preventing enumeration, mismatches and unresolved values. Supply reproduction steps and the violated condition for counterexamples.
 
-The [K2 and K3 tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/tests.rs) prohibit reusing points within or across layers. For shared intermediate chains and three-layer examples, play reserved connections against every defense including pass until capture or insufficient eye potential against actual walls. Earlier revisit history is excluded.
+Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset of checks. The filters below refer to the [move tests](../crates/tsumego_core/src/solver/spec_engine/tests.rs), [enclosure tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/tests.rs) and [pocket tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs).
 
-Run `cargo test --release --locked -p tsumego_core --lib suicide_bridge -- --nocapture` for K4. Check priority for two chains over one and immediate connection against every reply. Exclude defensive captures at the bridge and conflicting spare liberties.
+### D1–D3 and R1
+
+| Rule | Filter | Check |
+| --- | --- | --- |
+| D1 | `defending_dame` | Only dame bounded by a target chain are excluded |
+| D2 | `attack_dame` | Each first move is reported and a separate ko recapture survives |
+| D3 | `small_target_eyes` | Defensive pruning leaves trial moves and first moves legal |
+| R1 | `outside_the_search_region` | First moves include legal placements outside the reduced area |
+
+### K1 and K4
+
+Use `suicide_bridge` for the [virtual wall](TERMINAL.md#virtual-walls) and small-corner tests. Check priority for two chains over one and immediate connection against every reply. Exclude defensive captures at the bridge and conflicting spare liberties.
 
 Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded on the right and bottom by attacking walls. Try each legal defending chain as target. Among death decisions check K4 reservations, K1 virtual merges and capturable exterior attackers. Leave one point vacant at a time and verify surrounding reachability, regional liberty sets, exclusion of target dame and agreement with chain-by-chain merging.
 
@@ -32,17 +47,29 @@ Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded
 - As for X2, allow unlimited immediate defensive ko recaptures. Attack cannot pass and can take a nontarget only once while connecting to a friendly chain.
 - If inconclusive, start with empty history and no ban at each of three resource stages. Apply revisit rules. While threats remain, restrict attack to capture of the target, wall contact or pass. Require actual capture within 26 plies in this test.
 
-For L2 run `cargo test --release --locked -p tsumego_core --lib live_pocket -- --nocapture`. Check legal single-chain enclosures up to six points at center, edge and corner using real captures. Check table lookup, conflicting death shapes and excluded nonadjacent attackers. In the five-point example, waiting answers both attacks even where playing first loses. Outside sequences and arbitrary histories remain untested.
+### K2 and K3
 
-For X2 run `cargo test --release --locked -p tsumego_core --lib pocket_oracle -- --nocapture`. Compare all 307 shapes against center recursion with and without dame. For every orientation at center, edge and corner, check actual capture from both turns with zero to two simple outside dame and the attack limits above. Exterior false eyes with ko may need further analysis.
+Use `closed_dame::tests` for the reservation tests. Check that the solver rejects reuse of points within or across layers. For shared intermediate chains and three-layer examples, play reserved connections against every defense including pass until capture or insufficient eye potential against actual walls. Earlier revisit history is excluded.
 
-`x2_bent_four` selects only A, B and B′ among all orientations of four- and five-point corner L shapes with vacancies. Test both turns and all three stages without shortcuts, restrictions or proof tables. While threats remain allow only attacking passes and target captures. Require capture within 32 plies against all replies in this test alone. Also check life by answering a preceding attacking pass with pass.
+### L1 and L2
+
+For [L1](TERMINAL.md#independent-and-shared-eyes), use `two_point_eye`, `the_other_chain` and `a_shared_pair`. Check that either chain can supply the second eye and both chains must touch both points.
+
+For [L2](TERMINAL.md#local-life), use `live_pocket`. Check legal single-chain enclosures up to six points at center, edge and corner using real captures. Check table lookup, conflicting death shapes and excluded nonadjacent attackers. In the five-point example, waiting answers both attacks even where playing first loses. Outside sequences and arbitrary histories remain untested.
+
+### X1 and X2
+
+Use `only_the_middle_pair` to check X1 in both turns. For [X2](TERMINAL.md#pocket-table), use `pocket_oracle`. Compare all 307 shapes against center recursion with and without dame. For every orientation at center, edge and corner, check actual capture from both turns with zero to two simple outside dame and the attack limits above. Exterior false eyes with ko may need further analysis.
 
 `x2_uses_the_same_exterior_eye_test_as_smaller_pockets` varies exterior false-eye connectivity around a fixed four-point pocket. Check whether removing an attacker creates an eye. This leaves arbitrary histories and bans open.
 
-## Checking all first moves
+### X2 and corner bent four
 
-Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all four ko components. On exhaustion, check that reported moves are unique and match completed results.
+`x2_bent_four` selects only [A, B and B′](TERMINAL.md#corner-bent-four) among all orientations of four- and five-point corner L shapes with vacancies. Test both turns and all three stages without shortcuts, restrictions or proof tables. While threats remain allow only attacking passes and target captures. Require capture within 32 plies against all replies in this test alone. Also check life by answering a preceding attacking pass with pass.
+
+## Browser checks
+
+For browser changes, follow the [static build guide](../web/README.md#build-the-static-site). Supplying the native CLI checks 22 examples in three modes against Wasm. Try a move, pass and undo in both languages. Confirm that the board and move list agree after each step.
 
 The browser build simulates memory exhaustion in a direct ko before and after trial passes and recapture. Compare Wasm branches split by first move and by reply against shared search.
 
