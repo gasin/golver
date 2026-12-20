@@ -66,7 +66,7 @@ For result and proof-size supervision reuse the split with `collect --move-targe
 
 Compare exact child values to the parent optimum. For outright wins measure minimum proof tree size. Add one to the minimum provable child size on winning turns or sum of children on opposing turns. Count terminals and revisits as leaves and repeated branches separately. Keep only the value when minimality exceeds the work cap.
 
-Label optimal moves 1 and others 0. Add $1/(2(1+\log_2 N))$ for known size $N$. Otherwise accept predictions in the corresponding interval of width 0.5.
+Label optimal moves 1 and others 0. Add $\frac{1}{2(1+\log_2 N)}$ for known size $N$. Otherwise accept predictions in the corresponding interval of width 0.5.
 
 ### Scalar move values
 

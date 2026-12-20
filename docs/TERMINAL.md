@@ -22,13 +22,7 @@ For **L1**, two adjacent empty points enclosed by two defending chains, each tou
 
 **L2** uses a connected four- to six-point pocket of empties and attackers entirely in the area, bounded by a single actual target chain and board edges. Every point must touch that chain. Defense can pass after outside play. The build table requires at least two empty points and a defensive extension after every legal internal attack. After captures, removing the extension must split the pocket or leave one smaller qualifying pocket. Each component retains an empty point. Replies connect directly and require no threat.
 
-```text
-───────  board edge
-○ ○ ● ● ○
-○ ・ ● ○ ○
-○ ○ ・ ○ ○
-○ ○ ○ ○ ○
-```
+![White encloses three black stones and two liberties along the top edge.](images/local-life.svg)
 
 White is the target. After Black fills one vacancy, White captures four at the other. The remaining path can split into two eyes. Use the [pocket key](#pocket-table) regardless of outside liberties. A miss leaves other checks available. See [L1 and L2 obligations](SEARCH_RULES.md#proof-status).
 
@@ -40,46 +34,92 @@ First evaluate eye potential with the actual wall. [Virtual walls](#virtual-wall
 
 [Enclosed death](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs) assumes **K1** at the **first cutoff**. The test ignores turn, ko ban and resources. [Later histories can differ](SEARCH_RULES.md#why-history-matters). A potential eye can stay empty while the target connects to all its on-board neighbors. Include reachable capturable stones as future empty points. A false eye fails if connection requires filling it.
 
-Use [geometry notation](SEARCH_RULES.md#geometry) and `Comp(U)` for connected components. With no survivors the caller declares death. Otherwise take the first surviving point `g` in row-major order. Require `G ⊆ T` and `L ⊆ M`.
+Use the [geometry notation](SEARCH_RULES.md#geometry). Write $\operatorname{Comp}(U)$ for the connected components of $U$. With no survivors the caller declares death. Otherwise let $g$ be the first surviving representative in row-major order.
 
-```text
-T = Reach(D, {g})                 target chain
-L = E ∩ N(T)                      liberties
-W = Reach(A, H_A ∪ N(E \ M))     attacking wall
-I = A \ W                         other attackers
-U = P ∖ (T ∪ W)
-Q₀(C) = { p ∈ C ∖ N(W) | N({p}) ⊆ Reach((T ∪ C) ∖ {p}, T) }
-J = ⋃ { C ∈ Comp(U) | C ⊆ M ∧ Q₀(C) = ∅ }
-L′ = L ∖ J
-S = ⋃ { C ∈ Comp(D ∖ T) | L′ ⊆ N(C) }    if L′ ≠ ∅, else ∅
-V = T ∪ S                                  if S ⊆ M, else T
-Lᵥ = E ∩ N(V)
+**Target and wall.** Let $T$ be the target chain, $L$ its liberties, $W$ the attacking wall and $I$ the other attackers. Require $G \subseteq T$ and $L \subseteq M$.
+
+```math
+\begin{aligned}
+T &= \operatorname{Reach}(D,\{g\}) \\
+L &= E \cap N(T) \\
+W &= \operatorname{Reach}(A,H_A \cup N(E \setminus M)) \\
+I &= A \setminus W \\
+U &= P \setminus (T \cup W)
+\end{aligned}
 ```
 
-Ignore closed eyeless regions only when comparing shared liberties. Keep all liberties in open or potentially eyed regions. Include a sharing chain once, without iterating, and retain its own liberties. Dame generation stays unchanged.
+**Shared liberties.** In each component $C$ of $U$, test whether the target can reach every neighbor of $p$ while leaving $p$ vacant. Exclude points adjacent to the wall.
 
-```text
-F = { C ∈ Comp(P ∖ (V ∪ W)) | C ∩ N(V) ≠ ∅ }
-B(C) = N(C) ∖ (C ∪ V)
-K = { C ∈ F | B(C) = ∅ }                  internal pockets
-R = ⋃ { C | C ∈ F ∖ K }                   exterior
-Q = { p ∈ R ∖ N(W) | N({p}) ⊆ Reach((V ∪ R) ∖ {p}, V) }
+```math
+\begin{aligned}
+Q_0(C) = \{\,p &\in C \setminus N(W) \mid \\
+  N(\{p\}) &\subseteq \operatorname{Reach}((T \cup C) \setminus \{p\},T)\,\}
+\end{aligned}
 ```
 
-Combine internal shapes and exterior eye potential only under all these conditions.
+Ignore closed eyeless regions $J$ only when comparing shared liberties. Keep all liberties in open or potentially eyed regions.
 
-```text
-∅ ≠ Lᵥ ⊆ M
-V ∩ H_D = ∅
-|K| ≤ 1
-∀ C ∈ F, C ⊆ M
-∀ C ∈ K, C ∩ D = ∅ ∧ AtMostOneEye(C, C ∩ I)
-∀ C ∈ F ∖ K, C ∩ I ≠ ∅ ⇒ C ∩ Q = ∅
+```math
+\begin{aligned}
+J &= \bigcup_{\substack{C \in \operatorname{Comp}(U),\ C \subseteq M \\ Q_0(C) = \varnothing}} C \\
+L' &= L \setminus J
+\end{aligned}
 ```
 
-With one pocket require `Q = ∅` for death. With none require no nonadjacent pair in `Q`. An exterior containing removable attackers must remain eyeless after removal. The area condition excludes routes to external defenders since they touch an external liberty. If decomposition fails, revert to actual `T` and test the closed reachable exterior with no pocket. Neither moves nor shared board data change.
+A chain qualifies if it touches every remaining liberty. Take the union $S$ of these chains once, without iterating. The virtual target $V$ retains the added chains' own liberties. Its liberties are $L_V = E \cap N(V)$. Dame generation stays unchanged.
 
-`AtMostOneEye(C,J)` accepts X2 or the following shapes, where `J` denotes attackers inside and `d` counts internal neighbors.
+```math
+S =
+\begin{cases}
+\displaystyle\bigcup_{\substack{C \in \operatorname{Comp}(D \setminus T) \\ L' \subseteq N(C)}} C
+  & L' \ne \varnothing \\
+\varnothing & L' = \varnothing
+\end{cases}
+```
+
+```math
+V =
+\begin{cases}
+T \cup S & S \subseteq M \\
+T & \text{otherwise}
+\end{cases}
+```
+
+**Pockets and exterior.** Let $U_V = P \setminus (V \cup W)$. Collect the components of $U_V$ touching $V$ in $F$. An internal pocket has no boundary outside $V$. Let $K$ be the set of pockets and $R$ the union of the other components.
+
+```math
+\begin{aligned}
+F &= \{ C \in \operatorname{Comp}(U_V) \mid C \cap N(V) \ne \varnothing \} \\
+B(C) &= N(C) \setminus (C \cup V) \\
+K &= \{ C \in F \mid B(C) = \varnothing \} \\
+R &= \bigcup_{C \in F \setminus K} C
+\end{aligned}
+```
+
+Test exterior eye potential with the virtual target.
+
+```math
+\begin{aligned}
+Q = \{\,p &\in R \setminus N(W) \mid \\
+  N(\{p\}) &\subseteq \operatorname{Reach}((V \cup R) \setminus \{p\},V)\,\}
+\end{aligned}
+```
+
+**Death test.** Combine the internal shape and exterior eye potential only when all the following conditions hold.
+
+```math
+\begin{aligned}
+&\varnothing \ne L_V \subseteq M,\quad V \cap H_D = \varnothing,\quad \lvert K\rvert \le 1 \\
+&\forall C \in F,\quad C \subseteq M \\
+&\forall C \in K,\quad C \cap D = \varnothing \\
+&\forall C \in K,\quad \operatorname{AtMostOneEye}(C,C \cap I) \\
+&\forall C \in F \setminus K,\ C \cap I \ne \varnothing \Rightarrow C \cap Q = \varnothing
+\end{aligned}
+```
+
+With one pocket require $Q = \varnothing$ for death. With none require no nonadjacent pair in $Q$. An exterior containing removable attackers must remain eyeless after removal. The area condition excludes routes to external defenders since they touch an external liberty. If decomposition fails, revert to actual $T$ and test the closed reachable exterior with no pocket. Neither moves nor shared board data change.
+
+$\operatorname{AtMostOneEye}(C,C \cap I)$ accepts [X2](#pocket-table) or the following shapes. Degree counts neighbors inside $C$.
 
 | Shape | Condition |
 | --- | --- |
@@ -91,31 +131,42 @@ With one pocket require `Q = ∅` for death. With none require no nonadjacent pa
 
 ### Virtual walls
 
-Use actual `T`, attacking wall `W₀`, `U₀ = Reach(T ∪ (M ∖ W₀), T)` and reservations `S₀ = ∅`. Closed means `N(Uᵢ) ⊆ M ∪ T ∪ Wᵢ`. Temporarily extend the wall for eye testing only.
+Start with the actual target $T$, attacking wall $W_0 = W$ and no reserved points. Extend the wall for eye testing only.
 
-**K4** runs once before paired connections in initially closed regions. Consider `p ∈ E ∩ M ∩ U₀ ∩ N(W₀)` surrounded on board by attackers. Prefer points touching multiple distinct non-wall chains, then single chains, in index order. Require an unreserved point and all adjacent non-wall chains still unassigned. In order of smallest touching stone index, reserve one distinct spare liberty per chain from unused `E ∩ M ∩ U₀` excluding `p`, lowest index first. Roll back the entire attempt on failure without backtracking. On success reserve `p`, add the chains, then update the wall, reservations and reachability before K2. Playing at `p` first would be suicide for defense. Filling a spare allows attack to connect at `p`.
-
-**K2 and K3** scan remaining reachable attacking chains by index. Reserve the first two unused empty points touching both chain and current wall in `Uᵢ ∩ M`, skipping chains without a pair. For added chains `Jᵢ` and points `Lᵢ` update
-
-```text
-Wᵢ₊₁ = Wᵢ ∪ Jᵢ
-Sᵢ₊₁ = Sᵢ ∪ Lᵢ
-Uᵢ₊₁ = Reach(Uᵢ ∖ Jᵢ, T)
+```math
+U_0 = \operatorname{Reach}(T \cup (M \setminus W_0),T),
+\qquad S_0 = \varnothing
 ```
 
-Repeat until no addition. Each addition consumes at least two points. Test for insufficient nonadjacent eyes. Originally open regions allow only one layer and require closure, insufficient eyes and all of the following for `R₁ = U₁ ∖ T`.
+The region is closed at layer $i$ if $N(U_i) \subseteq M \cup T \cup W_i$.
 
-```text
-U₁ = U₀ ∖ J₀
-L₀ ⊆ R₁ ⊆ N(T)
-|R₁ ∩ E ∩ N(W₁)| ≥ 2
+**K4** runs once before paired connections in initially closed regions. Consider $p \in E \cap M \cap U_0 \cap N(W_0)$ surrounded on board by attackers. Prefer points touching multiple distinct non-wall chains, then single chains, in index order. Require an unreserved point and all adjacent non-wall chains still unassigned. In order of smallest touching stone index, reserve one distinct spare liberty per chain from unused $E \cap M \cap U_0$ excluding $p$, lowest index first. Roll back the entire attempt on failure without backtracking. On success reserve $p$, add the chains, then update the wall, reservations and reachability before K2. Playing at $p$ first would be suicide for defense. Filling a spare allows attack to connect at $p$.
+
+**K2 and K3** scan remaining reachable attacking chains by index. Reserve the first two unused empty points touching both chain and current wall in $U_i \cap M$, skipping chains without a pair. For added chains $J_i$ and reserved points $L_i$, update the wall, reservations and reachable region together.
+
+```math
+\begin{aligned}
+W_{i+1} &= W_i \cup J_i \\
+S_{i+1} &= S_i \cup L_i \\
+U_{i+1} &= \operatorname{Reach}(U_i \setminus J_i,T)
+\end{aligned}
+```
+
+Repeat until no addition. Each addition consumes at least two points. Test for insufficient nonadjacent eyes. Originally open regions allow only one layer and require closure, insufficient eyes and all of the following for $R_1 = U_1 \setminus T$.
+
+```math
+\begin{aligned}
+U_1 &= U_0 \setminus J_0 \\
+L_0 &\subseteq R_1 \subseteq N(T) \\
+\lvert R_1 \cap E \cap N(W_1)\rvert &\ge 2
+\end{aligned}
 ```
 
 Answer an invaded pair at its partner, prioritize K4 responses, otherwise connect any outstanding pair. Reservations never overlap and connections depend on earlier layers only. This local argument leaves [history and K1 open](SEARCH_RULES.md#proof-status).
 
 ### Pocket table
 
-**X2** accepts listed pockets up to six points including attackers, excluding pockets touching opposite edges. Apply the same exterior test `Q`. [Build-time enumeration](../crates/tsumego_core/build.rs) groups connected shapes by translation, numbers points in row-major order and keys rows by internal adjacency. Bit `i` of a `u64` records the attacker mask `i`. Use central-board contact `d(p) < 4` and require success both with and without outside dame. Beyond the direct shapes this adds 18 shapes and 78 configurations up to symmetry, or 517 oriented configurations.
+**X2** accepts listed pockets up to six points including attackers, excluding pockets touching opposite edges. Apply the same exterior test $Q$. [Build-time enumeration](../crates/tsumego_core/build.rs) groups connected shapes by translation, numbers points in row-major order and keys rows by internal adjacency. Bit $i$ of a `u64` records the attacker mask $i$. Count a point as touching the target on the central board when $d(p) < 4$, where $d(p)$ counts neighbors inside the pocket. Require success both with and without outside dame. Beyond the direct shapes this adds 18 shapes and 78 configurations up to symmetry, or 517 oriented configurations.
 
 1. Defense moves first. Every vacancy must touch the target. Remove each defensive play from the pocket. Skip empty remainders and reject splits. Remove captured attackers and require the attack test for every reply. Also require it on the same pocket after filling outside dame.
 2. With one vacancy, attack succeeds without outside dame. With dame, test defense with dame on the same pocket. Otherwise require a play leaving a liberty and passing the next defense test.
@@ -126,12 +177,6 @@ Defensive moves shrink the pocket and attacks reduce vacancies. Aggregating pass
 
 After revisit handling, with empty interval history and no ban, the solver assumes death for these five-point corner forms and their symmetries for either turn and any resource stage. Keep all first moves. The shortcut does not mark a terminal board. All targets share one enclosing chain. The L lies entirely inside the area, stops short of other corners and leaves no external target liberties or other playable vacancies.
 
-```text
-A           B         B′
-● ● ● ・ ○   ● ● ・ ○   ・ ● ・ ○
-・ ○ ○ ○ ○   ● ○ ○ ○   ● ○ ○ ○
-○ ○ ○ ○ ○   ・ ○ ○ ○   ・ ○ ○ ○
-            ○ ○ ○ ○   ○ ○ ○ ○
-```
+![Upper-left corner forms A, B and B′. A has unequal arms, B has equal arms and B′ leaves the corner empty.](images/corner-bent-four.svg)
 
 Black attacks. Filling an end lets Black capture at the other. The vacant corner in B′ is suicidal for White. Black can wait for threats to expire. In `bent-001` Black passing yields death, `ab` ko and `da` life.

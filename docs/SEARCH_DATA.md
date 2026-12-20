@@ -58,15 +58,17 @@ Only intermediate replies in shared first-move mode qualify. Evaluate all displa
 
 ## History and resources
 
-`Position` contains the reconstructed position, optional ID, flags and cumulative resource statistics. Index flags as `pass_enabled + 2 × ko_enabled`. Play progresses from 3 to 2 to 0. Flags remain constant within an interval, so position IDs suffice there.
+`Position` contains the reconstructed position, optional ID, flags and cumulative resource statistics. With Boolean flags $p$ for passes and $k$ for ko threats, the index is $p + 2k$. Play progresses through $3 \to 2 \to 0$. Flags remain constant within an interval, so position IDs suffice there.
 
-Keep separate `i128` accumulators for passes and ko threats. For each [signed event](SPEC_SEARCH.md#resource-balances) `x`, update only the affected resource. Its `n` counts events for that resource, so ordinary moves and passes after pass invalidation leave both sets unchanged.
+Keep separate `i128` accumulators for passes and ko threats. For each [signed event](SPEC_SEARCH.md#resource-balances) $x$, update only the affected resource. Its $n$ counts events for that resource, so ordinary moves and passes after pass invalidation leave both sets unchanged. Primes denote the new values.
 
-```text
-n += 1
-s += x
-a += s
-b += a
+```math
+\begin{aligned}
+n' &= n + 1 \\
+s' &= s + x \\
+a' &= a + s' \\
+b' &= b + a'
+\end{aligned}
 ```
 
 Freeze long-run means and corrections as reduced `i128` fractions at invalidation. Separately count plies and all passes including disabled ones.
@@ -82,7 +84,7 @@ Cache only empty-history entries by position ID or full off-graph position plus 
 ## Ordering and output
 
 - Four hint bytes per position encode missing as 0, point plus one or pass as 255. Sibling hints last for one parent.
-- Allocate zeroed signed 16-bit reply scores lazily for 2 turns × 129 previous moves × 128 replies (64.5 KiB). See [score updates](SPEC_SEARCH.md#comparisons-and-ordering).
+- Allocate zeroed signed 16-bit reply scores lazily for $2 \times 129 \times 128$ entries (turn, previous move, reply), totaling 64.5 KiB. See [score updates](SPEC_SEARCH.md#comparisons-and-ordering).
 - [CNN features](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) encode both colors, area, targets, ban and board membership in six bits. The spatial model combines a 5×5 neighborhood and distance-decayed global features. Cache all scores by position and stage in 1,024 slots. The local model uses 32,768 individual slots.
 - [Finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) store smallest successful and largest failed depth limits by position and side. Resume from a stack of position, remaining depth and pending ranges in a shared child array.
 - Line steps carry move, threat use, resulting board and survivors. Attach invalidation points and terminal reason to the line. Return first moves separately and restore original coordinates.

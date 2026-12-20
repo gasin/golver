@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="588" height="212" viewBox="0 0 588 212" role="img" aria-labelledby="title desc">
+  <title id="title">Corner bent four</title>
+  <desc id="desc">A has unequal arms. B has equal arms. In both, Black occupies the three inner points of the path. In B prime the corner is also empty.</desc>
+  <g transform="translate(0 0)">
+    <rect width="212" height="172" rx="9" fill="#f2d3a2"/>
+    <path d="M25 61H212 M25 101H212 M25 141H212 M25 61V172 M65 61V172 M105 61V172 M145 61V172 M185 61V172" fill="none" stroke="#705535" stroke-width="1.5"/>
+    <path d="M-7 8 0 -8 7 8 M-4 2H4" transform="translate(106 22)" stroke="#242a2a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <g fill="#21252b" stroke="#121419" stroke-width="1.4">
+      <circle cx="25" cy="61" r="17.8"/>
+      <circle cx="65" cy="61" r="17.8"/>
+      <circle cx="105" cy="61" r="17.8"/>
+    </g>
+    <g fill="#fffefa" stroke="#827461" stroke-width="1.4">
+      <circle cx="185" cy="61" r="17.8"/>
+      <circle cx="65" cy="101" r="17.8"/>
+      <circle cx="105" cy="101" r="17.8"/>
+      <circle cx="145" cy="101" r="17.8"/>
+      <circle cx="185" cy="101" r="17.8"/>
+      <circle cx="25" cy="141" r="17.8"/>
+      <circle cx="65" cy="141" r="17.8"/>
+      <circle cx="105" cy="141" r="17.8"/>
+      <circle cx="145" cy="141" r="17.8"/>
+      <circle cx="185" cy="141" r="17.8"/>
+    </g>
+  </g>
+  <g transform="translate(228 0)">
+    <rect width="172" height="212" rx="9" fill="#f2d3a2"/>
+    <path d="M25 61H172 M25 101H172 M25 141H172 M25 181H172 M25 61V212 M65 61V212 M105 61V212 M145 61V212" fill="none" stroke="#705535" stroke-width="1.5"/>
+    <path d="M-5 -8V8H1C10 8 10 0 1 0H-5 M-5 -8H1C9 -8 9 0 1 0" transform="translate(86 22)" stroke="#242a2a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <g fill="#21252b" stroke="#121419" stroke-width="1.4">
+      <circle cx="25" cy="61" r="17.8"/>
+      <circle cx="65" cy="61" r="17.8"/>
+      <circle cx="25" cy="101" r="17.8"/>
+    </g>
+    <g fill="#fffefa" stroke="#827461" stroke-width="1.4">
+      <circle cx="145" cy="61" r="17.8"/>
+      <circle cx="65" cy="101" r="17.8"/>
+      <circle cx="105" cy="101" r="17.8"/>
+      <circle cx="145" cy="101" r="17.8"/>
+      <circle cx="65" cy="141" r="17.8"/>
+      <circle cx="105" cy="141" r="17.8"/>
+      <circle cx="145" cy="141" r="17.8"/>
+      <circle cx="25" cy="181" r="17.8"/>
+      <circle cx="65" cy="181" r="17.8"/>
+      <circle cx="105" cy="181" r="17.8"/>
+      <circle cx="145" cy="181" r="17.8"/>
+    </g>
+  </g>
+  <g transform="translate(416 0)">
+    <rect width="172" height="212" rx="9" fill="#f2d3a2"/>
+    <path d="M25 61H172 M25 101H172 M25 141H172 M25 181H172 M25 61V212 M65 61V212 M105 61V212 M145 61V212" fill="none" stroke="#705535" stroke-width="1.5"/>
+    <path d="M-5 -8V8H1C10 8 10 0 1 0H-5 M-5 -8H1C9 -8 9 0 1 0 M12 -9L10 -3" transform="translate(83 22)" stroke="#242a2a" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <g fill="#21252b" stroke="#121419" stroke-width="1.4">
+      <circle cx="65" cy="61" r="17.8"/>
+      <circle cx="25" cy="101" r="17.8"/>
+    </g>
+    <g fill="#fffefa" stroke="#827461" stroke-width="1.4">
+      <circle cx="145" cy="61" r="17.8"/>
+      <circle cx="65" cy="101" r="17.8"/>
+      <circle cx="105" cy="101" r="17.8"/>
+      <circle cx="145" cy="101" r="17.8"/>
+      <circle cx="65" cy="141" r="17.8"/>
+      <circle cx="105" cy="141" r="17.8"/>
+      <circle cx="145" cy="141" r="17.8"/>
+      <circle cx="25" cy="181" r="17.8"/>
+      <circle cx="65" cy="181" r="17.8"/>
+      <circle cx="105" cy="181" r="17.8"/>
+      <circle cx="145" cy="181" r="17.8"/>
+    </g>
+  </g>
+</svg>

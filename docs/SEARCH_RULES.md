@@ -6,23 +6,27 @@ These rules restrict moves or decide a value early. See [Search](SPEC_SEARCH.md)
 
 The [formal model](https://gasin.github.io/tsumego-spec/spec/formal-model.html) ends a board when all targets have been captured or at least one survivor is unconditionally alive. An earlier decision relying on alternating play needs a separate argument.
 
-Let `h` denote a legal history and its state, including ko ban, resources, revisits and the sequence used to value resources. Write `L(h)` for the legal moves, `h·a` for the state after `a`, `V(h)` for the optimal value including terminal decisions, revisits and resource invalidation, and `V_S` for search under rule set `S`. Equality of established values includes all four ko components. It excludes budget exhaustion, line length and tie breaking.
+Let $h$ denote a legal history and its state, including ko ban, resources, revisits and the sequence used to value resources. Write $L(h)$ for the legal moves, $h \cdot a$ for the state after move $a$, $V(h)$ for the optimal value under the specification and $V_S(h)$ for the value under rule set $S$. Equality of established values includes all four ko components. It excludes budget exhaustion, line length and tie breaking.
 
 | Output | Obligation |
 | --- | --- |
-| Whole problem | `V_S(h₀) = V(h₀)` for every initial state |
-| First moves, including after trial play | Enumerate all of `L(h)`, including pass. Play each move unrestricted and require `V_S(h·a) = V(h·a)` for every established result |
-| Early decision | At every first cutoff, return `V(h)`, even if the cutoff precedes revisit adjudication |
+| Whole problem | $V_S(h_0) = V(h_0)$ for every initial state |
+| First moves, including after trial play | Enumerate all of $L(h)$, including pass. Play each move unrestricted and require $V_S(h \cdot a) = V(h \cdot a)$ for every established result |
+| Early decision | At every first cutoff, return $V(h)$, even if the cutoff precedes revisit adjudication |
 
 A correct root value says little about a suboptimal move. A [board decision](TERMINAL.md#board-checks) before enumeration leaves the first-move list empty, even if the specification still allows moves. Check this gap separately from incorrect or [incomplete results](SPEC_SEARCH.md#output-and-budget).
 
-With downstream values fixed to the specification, a restriction from `M₀` to `M₁` preserves the local optimum exactly when
+With downstream values fixed to the specification, restricting the original moves $M_0(h)$ to a nonempty subset $M_1(h)$ preserves the local optimum exactly when at least one best move remains.
 
-```text
-∅ ≠ M₁(h) ⊆ M₀(h)
-∃ a ∈ M₁(h), ∀ b ∈ M₀(h),
-  defender: V(h·a) ≥ V(h·b)
-  attacker: V(h·a) ≤ V(h·b)
+```math
+\begin{aligned}
+&\varnothing \ne M_1(h) \subseteq M_0(h) \\
+&\exists a \in M_1(h),\ \forall b \in M_0(h), \\
+&\quad \begin{cases}
+V(h \cdot a) \ge V(h \cdot b) & \text{defender to play} \\
+V(h \cdot a) \le V(h \cdot b) & \text{attacker to play}
+\end{cases}
+\end{aligned}
 ```
 
 If this and the cutoff condition hold everywhere reached, backward induction on the finite tree suffices, assuming correct legality and revisit handling. Check combined restrictions against the actual sets at each step.
@@ -36,7 +40,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | D1 | [Skip defensive target dame](#defensive-dame) | Assumed | Does a preserving strategy exist after fixing each first move? |
 | D2 | [Keep one attacking target dame](#attacking-dame) | Assumed | Can a fixed order change revisits or ko values? |
 | D3 | [Skip defensive fills in small pockets](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
-| R1 | [Skip disconnected regions](#geometry) | Open | Remote play may affect board equality and pass consumption |
+| R1 | [Skip disconnected regions](#external-walls-and-search-area) | Open | Remote play may affect board equality and pass consumption |
 | K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
 | K2 | [One layer of two-point connections](TERMINAL.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
 | K3 | [Multiple layers](TERMINAL.md#virtual-walls) in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
@@ -60,30 +64,67 @@ Black can capture at `ba` immediately. K1 returns death before enumerating eithe
 
 ## Geometry
 
-Let `P` be the board, `M ⊆ P` the `XQ` area, `A,D` the attacking and defending stones before play, `E = P \ (A ∪ D)` and `G ⊆ D` the surviving target representatives. Subscript `₀` means initial.
+Let $P$ be the board, $M \subseteq P$ the `XQ` area, $A$ and $D$ the attacking and defending stones before play, $E = P \setminus (A \cup D)$ the empty points and $G \subseteq D$ the surviving target representatives. Subscript $0$ denotes the initial position.
 
-- `N(S)` contains on-board orthogonal neighbors. The boundary is `∂S = N(S) \ S`. `Reach(U,S)` floods through `U` from `S ∩ U`, including the seeds.
-- Chains are maximal orthogonally connected components of one color. A defending chain meeting `G` is a target chain.
-- External liberties are adjacent points in `E \ M`. For each color `S`, initial external stones are `H_S = Reach(S₀,N(E₀ \ M))`. Current external stones are `W_S = Reach(S,H_S ∪ N(E \ M))`. Both colors form the wall.
-- R1 recomputes the search area as walls grow. If external empty points exist, use `M ∩ Reach(P \ ((E \ M) ∪ W_A ∪ W_D), G)`. Otherwise use `M`. First-move enumeration uses all of `M`.
+- $N(S)$ contains on-board orthogonal neighbors. The boundary is $\partial S = N(S) \setminus S$.
+- $\operatorname{Reach}(U,S)$ floods through $U$ from $S \cap U$, including the seeds.
+- Chains are maximal orthogonally connected components of one color. A defending chain meeting $G$ is a target chain.
 
-A maximal component `R` of `E ∩ M` is a **dame region** if every point touches `W_A` and a single defending chain `C` touches every point with `∂R ⊆ W_A ∪ C`. All its points are dame. They are **target dame** if `C ∩ G ≠ ∅`. The same test applies at board edges. See [walls](../crates/tsumego_core/src/solver/spec_engine.rs) and [dame](../crates/tsumego_core/src/solver/spec_engine/defense_order.rs).
+### External walls and search area
+
+External liberties are adjacent points in $E \setminus M$. For each color $S$ (either $A$ or $D$), let $H_S$ be the initial external stones and $W_S$ the current external stones. Both colors form the wall.
+
+```math
+\begin{aligned}
+H_S &= \operatorname{Reach}(S_0,N(E_0 \setminus M)) \\
+W_S &= \operatorname{Reach}(S,H_S \cup N(E \setminus M))
+\end{aligned}
+```
+
+**R1** recomputes the search area as walls grow. If there are external empty points, remove them and the walls from the traversable set $U$.
+
+```math
+\begin{aligned}
+U &= P \setminus ((E \setminus M) \cup W_A \cup W_D) \\
+M_{\mathrm{search}} &= M \cap \operatorname{Reach}(U,G)
+\end{aligned}
+```
+
+Otherwise use all of $M$. First-move enumeration always uses all of $M$ when the board is open for play.
+
+### Dame regions
+
+A maximal component $R$ of $E \cap M$ is a **dame region** if every point touches both the attacking wall and the same defending chain $C$, and these stones account for its entire on-board boundary.
+
+```math
+R \subseteq N(W_A) \cap N(C),
+\qquad \partial R \subseteq W_A \cup C
+```
+
+All points in $R$ are dame. They are **target dame** if $C \cap G \ne \varnothing$. The same test applies at board edges. See [walls](../crates/tsumego_core/src/solver/spec_engine.rs) and [dame](../crates/tsumego_core/src/solver/spec_engine/defense_order.rs).
 
 ### Small pockets
 
-D3 skips defensive plays in `R ∩ E` for a maximal component `R` of `P \ D` wholly in `M`, with one or two points and `∅ ≠ ∂R ⊆ C` for one target chain. A board edge may enclose the pocket. An area boundary cannot. This covers one or two empty points and the capture of a single attacker next to one empty point. We assume an optimal reply survives after other restrictions.
+D3 skips defensive plays in $R \cap E$ for a maximal component $R$ of $P \setminus D$ satisfying the following conditions for one target chain $C$.
+
+```math
+R \subseteq M,\qquad 1 \le \lvert R\rvert \le 2,\qquad
+\varnothing \ne \partial R \subseteq C
+```
+
+A board edge may enclose the pocket. An area boundary cannot. This covers one or two empty points and the capture of a single attacker next to one empty point. We assume an optimal reply survives after other restrictions.
 
 ### Defensive dame
 
-Let `B = S ∖ {D1}`. From the remaining moves `L_B(h)`, D1 removes defensive plays on current target dame, including moves using a ko threat. Attacking choices stay unchanged.
+Let $B = S \setminus \lbrace\mathrm{D1}\rbrace$. From the remaining moves $L_B(h)$, D1 removes defensive plays on current target dame, including moves using a ko threat. Attacking choices stay unchanged.
 
-Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least `V_B(h₀)` against every legal attack without ever playing target dame. Under this assumption the restricted value equals `V_B(h₀)` because the strategy survives and fewer defensive choices cannot improve the optimum. At intermediate histories a target dame can be the sole best move. The assumption concerns initial values only.
+Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least $V_B(h_0)$ against every legal attack without ever playing target dame. Under this assumption the restricted value equals $V_B(h_0)$ because the strategy survives and fewer defensive choices cannot improve the optimum. At intermediate histories a target dame can be the sole best move. The assumption concerns initial values only.
 
 ### Attacking dame
 
 With one surviving representative, D2 keeps only the first target dame in row-major order from the upper left, regardless of ko resource availability. Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every target dame touches an external attacker, so D2 retains ko recaptures.
 
-For `B = S ∖ {D2}`, assume the attacker can guarantee at most `V_B(h₀)` with that fixed order throughout play. This covers ko comparison values but makes no claim about length.
+For $B = S \setminus \lbrace\mathrm{D2}\rbrace$, assume the attacker can guarantee at most $V_B(h_0)$ with that fixed order throughout play. This covers ko comparison values but makes no claim about length.
 
 D1–D3 apply from the root in value and line modes. Trial moves and enumerated first moves use normal legality. Restrictions resume after each such move.
 
