@@ -42,7 +42,9 @@ pub fn load_setup(path: &Path) -> Result<Setup, LoadProblemError> {
 
 pub fn parse_setup(s: &str) -> Result<Setup, LoadProblemError> {
     let root = parse::parse_sgf(s)?;
-    let size = root.size.ok_or_else(|| SgfError::Parse("SZ missing".into()))?;
+    let size = root
+        .size
+        .ok_or_else(|| SgfError::Parse("SZ missing".into()))?;
     if size == 0 || size > 19 {
         return Err(SgfError::Parse(format!("invalid SZ: {}", size)).into());
     }
@@ -90,7 +92,9 @@ pub fn parse_setup(s: &str) -> Result<Setup, LoadProblemError> {
     if let Some(points) = &root.move_points {
         for &point in points {
             if !board.in_bounds(point) {
-                return Err(ValidationError::InvalidCoordinate(format!("XQ move point {point:?}")).into());
+                return Err(
+                    ValidationError::InvalidCoordinate(format!("XQ move point {point:?}")).into(),
+                );
             }
         }
     }

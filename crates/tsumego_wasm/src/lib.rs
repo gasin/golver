@@ -123,11 +123,16 @@ extern "C" {
     pub type InitialValueCallback;
 
     #[wasm_bindgen(method, catch, js_name = call)]
-    fn notify(this: &InitialValueCallback, receiver: &JsValue, progress: &str) -> Result<(), JsValue>;
+    fn notify(
+        this: &InitialValueCallback,
+        receiver: &JsValue,
+        progress: &str,
+    ) -> Result<(), JsValue>;
 }
 
 fn observe_initial_values(
-    game: tsumego_spec::Game, callback: Option<InitialValueCallback>,
+    game: tsumego_spec::Game,
+    callback: Option<InitialValueCallback>,
 ) -> tsumego_spec::Game {
     #[cfg(target_arch = "wasm32")]
     if let Some(callback) = callback {
@@ -143,12 +148,18 @@ fn observe_initial_values(
 }
 
 fn compute_setup(
-    input: &str, output: Option<OutputMode>, work: u64, callback: Option<InitialValueCallback>,
+    input: &str,
+    output: Option<OutputMode>,
+    work: u64,
+    callback: Option<InitialValueCallback>,
 ) -> Result<String, String> {
     let setup = read_setup(input)?;
     evaluate_preview(
-        &setup, output, work,
-        output.map(|_| MoveRanker::bundled()), callback,
+        &setup,
+        output,
+        work,
+        output.map(|_| MoveRanker::bundled()),
+        callback,
     )
 }
 
@@ -193,7 +204,11 @@ fn read_setup(input: &str) -> Result<SgfSetup, String> {
         to_play: setup.turn.into(),
         target,
     };
-    Ok(SgfSetup { problem, targets, move_points: points })
+    Ok(SgfSetup {
+        problem,
+        targets,
+        move_points: points,
+    })
 }
 
 fn board_cells(board: &Board) -> Vec<Option<Intersection>> {
@@ -296,7 +311,10 @@ pub fn solve_ranked_sgf(
     model: Option<Vec<u8>>,
     work: Option<u32>,
 ) -> Result<String, JsValue> {
-    let ranker = model.as_deref().map(MoveRanker::from_bytes).transpose()
+    let ranker = model
+        .as_deref()
+        .map(MoveRanker::from_bytes)
+        .transpose()
         .map_err(JsValue::from_str)?;
     compute_preview(
         sgf,
@@ -304,7 +322,8 @@ pub fn solve_ranked_sgf(
         Some(OutputMode::Value),
         work_budget(work),
         ranker.as_ref(),
-    ).map_err(|error| JsValue::from_str(&error))
+    )
+    .map_err(|error| JsValue::from_str(&error))
 }
 
 #[wasm_bindgen]
@@ -312,7 +331,8 @@ pub fn preview_setup(input: &str, calculate: bool, work: Option<u32>) -> Result<
     compute_setup(
         input,
         calculate.then_some(OutputMode::Value),
-        work_budget(work), None,
+        work_budget(work),
+        None,
     )
     .map_err(|error| JsValue::from_str(&error))
 }
@@ -327,15 +347,25 @@ pub fn preview_value_line(input: &str, work: Option<u32>) -> Result<String, JsVa
 /// Calculate each legal first move's exact value without building a line.
 #[wasm_bindgen]
 pub fn preview_initial_values(
-    input: &str, work: Option<u32>, callback: Option<InitialValueCallback>,
+    input: &str,
+    work: Option<u32>,
+    callback: Option<InitialValueCallback>,
 ) -> Result<String, JsValue> {
-    compute_setup(input, Some(OutputMode::InitialValues), work_budget(work), callback)
-        .map_err(|error| JsValue::from_str(&error))
+    compute_setup(
+        input,
+        Some(OutputMode::InitialValues),
+        work_budget(work),
+        callback,
+    )
+    .map_err(|error| JsValue::from_str(&error))
 }
 
 #[wasm_bindgen]
 pub fn preview_continuation(
-    input: &str, moves: &str, output: Option<String>, callback: Option<InitialValueCallback>,
+    input: &str,
+    moves: &str,
+    output: Option<String>,
+    callback: Option<InitialValueCallback>,
 ) -> Result<String, JsValue> {
     let setup = read_setup(input)?;
     let output = match output.as_deref() {
@@ -346,26 +376,41 @@ pub fn preview_continuation(
         _ => return Err("実行モードが無効です".into()),
     };
     let prefix: Vec<Option<String>> = serde_json::from_str(moves).map_err(|e| e.to_string())?;
-    let prefix: Vec<_> = prefix.iter().map(|p| p.as_deref().map(setup_point).transpose())
+    let prefix: Vec<_> = prefix
+        .iter()
+        .map(|p| p.as_deref().map(setup_point).transpose())
         .collect::<Result<_, _>>()?;
     let game = preview_game(&setup)?;
     let game = observe_initial_values(game, callback);
     let work = work_budget(None);
-    let state = game.continue_after(&prefix, work, output).map_err(|e| match e {
-        "illegal continuation move" => "その交点には着手できません。",
-        "move after the end of the game" => "すでに終端に達しています。",
-        _ => e,
-    })?;
+    let state = game
+        .continue_after(&prefix, work, output)
+        .map_err(|e| match e {
+            "illegal continuation move" => "その交点には着手できません。",
+            "move after the end of the game" => "すでに終端に達しています。",
+            _ => e,
+        })?;
     let mut preview = initial_preview(&setup);
     preview.board = board_cells(&state.board);
     preview.turn = state.turn.as_str();
     preview.targets = state.targets.into_iter().map(Point::to_sgf).collect();
-    preview.legal_moves = Some(state.legal_moves.into_iter().map(|p| p.map(Point::to_sgf)).collect());
+    preview.legal_moves = Some(
+        state
+            .legal_moves
+            .into_iter()
+            .map(|p| p.map(Point::to_sgf))
+            .collect(),
+    );
     if let Some(report) = state.report {
         if output.is_some() {
             preview.search_work = Some(SearchWork::new(&report, work));
         }
-        preview.apply_report(report, output.unwrap_or(OutputMode::Value), state.turn, game.defender());
+        preview.apply_report(
+            report,
+            output.unwrap_or(OutputMode::Value),
+            state.turn,
+            game.defender(),
+        );
     }
     serde_json::to_string(&preview).map_err(|e| e.to_string().into())
 }
@@ -404,14 +449,19 @@ fn evaluate_preview(
     ranker: Option<&MoveRanker>,
     callback: Option<InitialValueCallback>,
 ) -> Result<String, String> {
-    if setup.move_points.as_ref().is_some_and(|points| points.iter().any(|&point| !setup.problem.board.in_bounds(point))) {
+    if setup.move_points.as_ref().is_some_and(|points| {
+        points
+            .iter()
+            .any(|&point| !setup.problem.board.in_bounds(point))
+    }) {
         return Err("着手点が盤の外にあります".into());
     }
     let mut preview = initial_preview(setup);
     if let Some(output) = output {
         let game = preview_game(setup)?;
         let game = observe_initial_values(game, callback);
-        let (report, _) = game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
+        let (report, _) =
+            game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
         preview.search_work = Some(SearchWork::new(&report, work));
         preview.apply_report(report, output, setup.problem.to_play, game.defender());
     }
@@ -426,7 +476,10 @@ fn initial_preview(setup: &SgfSetup) -> Preview {
         target: problem.target.to_sgf(),
         targets: setup.targets.iter().copied().map(Point::to_sgf).collect(),
         turn: problem.to_play.as_str(),
-        move_points: setup.move_points.as_ref().map(|points| points.iter().copied().map(Point::to_sgf).collect()),
+        move_points: setup
+            .move_points
+            .as_ref()
+            .map(|points| points.iter().copied().map(Point::to_sgf).collect()),
         sgf: setup.to_sgf(),
         result: None,
         ko: None,
@@ -443,12 +496,23 @@ fn summarize_initial_value(point: Option<Point>, value: Value) -> (String, Value
         Value::Ko(values) => Some(values.map(|v| v.to_string())),
         _ => None,
     };
-    (point.map_or_else(|| "pass".to_owned(), Point::to_sgf),
-        ValueSummary { result: value.status_name(), ko })
+    (
+        point.map_or_else(|| "pass".to_owned(), Point::to_sgf),
+        ValueSummary {
+            result: value.status_name(),
+            ko,
+        },
+    )
 }
 
 impl Preview {
-    fn apply_report(&mut self, report: tsumego_spec::Report, output: OutputMode, turn: Color, defender: Color) {
+    fn apply_report(
+        &mut self,
+        report: tsumego_spec::Report,
+        output: OutputMode,
+        turn: Color,
+        defender: Color,
+    ) {
         if let Some(mut solution) = report.solution {
             self.result = Some(solution.value.status_name());
             if let Value::Ko(values) = solution.value {
@@ -456,9 +520,15 @@ impl Preview {
             }
             let show_initial = output == OutputMode::InitialValues && solution.initial_complete;
             self.initial = show_initial.then(|| {
-                solution.initial.sort_by(|(_, a), (_, b)| {
-                    if turn == defender { b.cmp(a) } else { a.cmp(b) }
-                });
+                solution.initial.sort_by(
+                    |(_, a), (_, b)| {
+                        if turn == defender {
+                            b.cmp(a)
+                        } else {
+                            a.cmp(b)
+                        }
+                    },
+                );
                 solution
                     .initial
                     .into_iter()
@@ -470,14 +540,15 @@ impl Preview {
                     })
                     .collect()
             });
-            self.trace = solution
-                .line
-                .map(|line| Trace::from_line(line, turn));
+            self.trace = solution.line.map(|line| Trace::from_line(line, turn));
         } else {
             self.result = Some("Unknown");
         }
-        self.initial_progress = report.initial_progress.into_iter()
-            .map(|(point, value)| summarize_initial_value(point, value)).collect();
+        self.initial_progress = report
+            .initial_progress
+            .into_iter()
+            .map(|(point, value)| summarize_initial_value(point, value))
+            .collect();
     }
 }
 
@@ -490,7 +561,12 @@ mod area_tests {
         let sgf = include_str!("../../../fixtures/sgf/cases/missing_xq/problem.sgf");
         assert!(compute_preview(sgf, None, None, 1000, None).is_ok());
         let value = Some(OutputMode::Value);
-        assert_eq!(compute_preview(sgf, None, value, 1000, None).unwrap_err(), "着手範囲を指定してください");
-        assert!(compute_preview(sgf, Some("[[0,1]]"), value, 1000, None).unwrap().contains("Dead"));
+        assert_eq!(
+            compute_preview(sgf, None, value, 1000, None).unwrap_err(),
+            "着手範囲を指定してください"
+        );
+        assert!(compute_preview(sgf, Some("[[0,1]]"), value, 1000, None)
+            .unwrap()
+            .contains("Dead"));
     }
 }

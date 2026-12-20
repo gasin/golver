@@ -23,8 +23,12 @@ impl BoardInput {
         let [attack, defense] = p.config.board.0;
         Self {
             channels: [
-                attack, defense, region, p.config.goals,
-                p.config.ban.map_or(0, |q| 1 << q), grid.on_board,
+                attack,
+                defense,
+                region,
+                p.config.goals,
+                p.config.ban.map_or(0, |q| 1 << q),
+                grid.on_board,
             ],
             width: grid.width as u8,
             height: (grid.edges.len() / grid.width) as u8,
@@ -53,16 +57,21 @@ pub(super) struct Observation {
 }
 
 impl Observation {
-    pub(super) fn new(
-        movement: Move, value: Value, q: &Question, work: u64,
-    ) -> Option<Self> {
-        let Move::Play(point) = movement else { return None };
+    pub(super) fn new(movement: Move, value: Value, q: &Question, work: u64) -> Option<Self> {
+        let Move::Play(point) = movement else {
+            return None;
+        };
         let (lower, upper) = if q.yes(value) {
             (value, Value::Alive)
         } else {
             (Value::Dead, value)
         };
-        Some(Self { point, lower, upper, work })
+        Some(Self {
+            point,
+            lower,
+            upper,
+            work,
+        })
     }
 
     fn strictly_better(self, other: Self, side: Side) -> bool {
@@ -77,7 +86,14 @@ impl Observation {
     }
 
     fn cuts(self, side: Side, q: &Question) -> bool {
-        q.wins(side, if side == Side::Defense { self.lower } else { self.upper })
+        q.wins(
+            side,
+            if side == Side::Defense {
+                self.lower
+            } else {
+                self.upper
+            },
+        )
     }
 }
 
@@ -147,7 +163,11 @@ impl BoardExamples {
                     let equal = a.exact() && b.exact() && a.lower == b.lower;
                     if equal || (a.cuts(side, q) && b.cuts(side, q)) {
                         let (fast, slow) = if a.work < b.work { (a, b) } else { (b, a) };
-                        let kind = if equal { EQUAL_VALUE_COST } else { EQUAL_CUTOFF_COST };
+                        let kind = if equal {
+                            EQUAL_VALUE_COST
+                        } else {
+                            EQUAL_CUTOFF_COST
+                        };
                         (fast.work.saturating_mul(2).saturating_add(8) <= slow.work)
                             .then_some((fast, slow, kind))
                     } else {
@@ -164,7 +184,8 @@ impl BoardExamples {
                         kind,
                     };
                     if self.seen.insert(data) {
-                        self.rows.push((data, p.history.ply.min(u16::MAX as usize) as u16));
+                        self.rows
+                            .push((data, p.history.ply.min(u16::MAX as usize) as u16));
                         self.observed[p.resources.index()][bucket] += usize::from(probe.is_none());
                     }
                 }
@@ -177,7 +198,12 @@ impl BoardExamples {
         for (row, depth) in &self.rows {
             let board = row.board;
             out.write_all(&[
-                board.width, board.height, board.phase, row.preferred, row.other, row.kind,
+                board.width,
+                board.height,
+                board.phase,
+                row.preferred,
+                row.other,
+                row.kind,
             ])?;
             out.write_all(&depth.to_le_bytes())?;
             for channel in board.channels {
@@ -231,7 +257,11 @@ mod tests {
         let fast = Observation::new(Move::Play(1), ko, &q, 10).unwrap();
         examples.record(board, p, &[fast, slow_same_cutoff], Some(&q));
         assert_eq!(
-            examples.rows.iter().map(|(pair, _)| pair.kind).collect::<Vec<_>>(),
+            examples
+                .rows
+                .iter()
+                .map(|(pair, _)| pair.kind)
+                .collect::<Vec<_>>(),
             [EQUAL_VALUE_COST, EQUAL_CUTOFF_COST],
         );
     }
@@ -244,7 +274,10 @@ mod tests {
             super::super::points(bits).fold(0, |result, q| result | 1 << (q / 7 * 7 + 6 - q % 7))
         };
         for (i, &(bits, _)) in masks.iter().enumerate() {
-            assert_eq!(reflect(bits), masks[i / BINS * BINS + (BINS - 1) - i % BINS].0);
+            assert_eq!(
+                reflect(bits),
+                masks[i / BINS * BINS + (BINS - 1) - i % BINS].0
+            );
         }
     }
 }

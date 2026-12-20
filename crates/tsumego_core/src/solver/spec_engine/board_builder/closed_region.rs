@@ -1,7 +1,7 @@
 use std::ops::Range;
 
-use super::{BoardBuilder, BoardContext, Result, Side};
 use super::super::finite_proof::Guidance;
+use super::{BoardBuilder, BoardContext, Result, Side};
 
 const UNSEEN: u32 = u32::MAX;
 
@@ -163,7 +163,10 @@ impl BoardBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::solver::spec_engine::{board_graph::{BoardEdge, BoardNode}, Board, Config, Grid};
+    use crate::solver::spec_engine::{
+        board_graph::{BoardEdge, BoardNode},
+        Board, Config, Grid,
+    };
 
     #[test]
     fn closing_a_region_preserves_cycles_and_stops_at_known_exits() {
@@ -186,14 +189,20 @@ mod tests {
             .map(|(child, irreversible)| BoardEdge::new(child, None, irreversible))
             .into();
 
-        assert!(graph.complete_region(&mut search, &mut Guidance::default(), 0).unwrap().is_none());
+        assert!(graph
+            .complete_region(&mut search, &mut Guidance::default(), 0)
+            .unwrap()
+            .is_none());
         assert_eq!(graph.closed, [true, true, true, false, false]);
         assert!(!graph.nodes[3].expanded());
         assert!(!graph.edges[0].irreversible());
         assert!(!graph.edges[1].irreversible());
         assert!(graph.edges[2].irreversible());
 
-        assert!(graph.complete_region(&mut search, &mut Guidance::default(), 4).unwrap().is_none());
+        assert!(graph
+            .complete_region(&mut search, &mut Guidance::default(), 4)
+            .unwrap()
+            .is_none());
         assert_eq!(graph.closed, [true, true, true, false, true]);
         assert!(graph.edges[4].irreversible());
     }
@@ -233,7 +242,10 @@ mod tests {
                 }
             }
 
-            assert!(graph.complete_region(&mut search, &mut Guidance::default(), 0).unwrap().is_none());
+            assert!(graph
+                .complete_region(&mut search, &mut Guidance::default(), 0)
+                .unwrap()
+                .is_none());
             assert_eq!(graph.closed, reaches[0], "graph {mask}");
             for (from, &reachable) in reaches[0].iter().enumerate() {
                 for edge in &graph.edges[graph.nodes[from].edges()] {

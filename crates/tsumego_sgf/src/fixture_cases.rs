@@ -38,8 +38,8 @@ pub struct ExpectToml {
 /// Load every `fixtures/sgf/cases/*/case.toml` under `fixtures_sgf_root`, sorted by `slug`.
 pub fn load_sgf_fixture_cases(fixtures_sgf_root: &Path) -> Result<Vec<SgfFixtureCase>, String> {
     let cases_dir = fixtures_sgf_root.join("cases");
-    let read_dir =
-        std::fs::read_dir(&cases_dir).map_err(|e| format!("read_dir {}: {}", cases_dir.display(), e))?;
+    let read_dir = std::fs::read_dir(&cases_dir)
+        .map_err(|e| format!("read_dir {}: {}", cases_dir.display(), e))?;
 
     let mut dirs: Vec<PathBuf> = read_dir
         .filter_map(|e| e.ok())

@@ -1,5 +1,5 @@
-use super::*;
 use super::super::board_graph::BoardNode;
+use super::*;
 use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position, Search};
 
 #[test]
@@ -10,26 +10,43 @@ fn free_win_is_a_one_move_proof_not_a_board_terminal() {
         turn: Side::Attack,
         ban: None,
     };
-    let root = Config { turn: Side::Defense, ..attack };
+    let root = Config {
+        turn: Side::Defense,
+        ..attack
+    };
     let mut ctx = BoardContext::new(Grid::new(3, 3, 511).unwrap(), 1000);
     let mut graph = BoardBuilder::new(&mut ctx, root, false).unwrap();
     graph.enable_phase_proofs(true);
     graph.defer_placements = true;
-    let id = graph.register_position(attack, &mut ctx.metrics.board_layouts).unwrap() as usize;
+    let id = graph
+        .register_position(attack, &mut ctx.metrics.board_layouts)
+        .unwrap() as usize;
     graph.index.terminals[0] = Some(None);
-    assert_eq!(graph.expand_or_win(&mut ctx, id, true).unwrap(), Some(Move::Play(7)));
+    assert_eq!(
+        graph.expand_or_win(&mut ctx, id, true).unwrap(),
+        Some(Move::Play(7))
+    );
     assert_eq!(graph.layout_count(), 1);
     assert_eq!(graph.known_terminal(id), Some(None));
     for ko in [false, true] {
         let proof = graph.phase_proof(id, ko).unwrap();
         assert_eq!((proof.winner, proof.distance), (Side::Attack, 1));
     }
-    let paid = Config { ban: Some(7), ..attack };
-    let id = graph.register_position(paid, &mut ctx.metrics.board_layouts).unwrap() as usize;
+    let paid = Config {
+        ban: Some(7),
+        ..attack
+    };
+    let id = graph
+        .register_position(paid, &mut ctx.metrics.board_layouts)
+        .unwrap() as usize;
     assert_eq!(graph.expand_or_win(&mut ctx, id, true).unwrap(), None);
     let edges = &graph.edges[graph.nodes[id].edges()];
-    assert!(edges.iter().any(|e| e.movement() == Move::Pass && !e.deferred()));
-    assert!(edges.iter().any(|e| e.movement() == Move::Play(7) && !e.deferred()));
+    assert!(edges
+        .iter()
+        .any(|e| e.movement() == Move::Pass && !e.deferred()));
+    assert!(edges
+        .iter()
+        .any(|e| e.movement() == Move::Play(7) && !e.deferred()));
     assert!(graph.phase_proof(id, false).is_none());
 }
 
@@ -47,17 +64,32 @@ fn unresolved_moves_count_until_attached_and_attach_only_once() {
     graph.defer_placements = true;
     graph.expand(&mut ctx, 0).unwrap();
     assert!(graph.edges.iter().all(|e| !e.deferred()));
-    let attack = Config { turn: Side::Attack, ..root };
-    let id = graph.register_position(attack, &mut ctx.metrics.board_layouts).unwrap();
+    let attack = Config {
+        turn: Side::Attack,
+        ..root
+    };
+    let id = graph
+        .register_position(attack, &mut ctx.metrics.board_layouts)
+        .unwrap();
     graph.expand(&mut ctx, id as usize).unwrap();
     let moves = &graph.edges[graph.nodes[id as usize].edges()];
     let movement = moves.iter().find(|e| e.deferred()).unwrap().movement();
-    let config = ctx.generate_children(attack, true)
-        .find(|child| child.movement == movement).unwrap().config;
+    let config = ctx
+        .generate_children(attack, true)
+        .find(|child| child.movement == movement)
+        .unwrap()
+        .config;
     let before = graph.layout_count();
-    let child = graph.materialize(id, movement, config, &mut ctx.metrics.board_layouts).unwrap();
+    let child = graph
+        .materialize(id, movement, config, &mut ctx.metrics.board_layouts)
+        .unwrap();
     assert_eq!(graph.config(child as usize), config);
-    assert_eq!(graph.materialize(id, movement, config, &mut ctx.metrics.board_layouts).unwrap(), child);
+    assert_eq!(
+        graph
+            .materialize(id, movement, config, &mut ctx.metrics.board_layouts)
+            .unwrap(),
+        child
+    );
     assert_eq!(graph.layout_count(), before + 1);
     assert_eq!(graph.layout_count() as u64, ctx.metrics.board_layouts);
     graph.prove_terminal(child as usize, Side::Attack).unwrap();
@@ -86,7 +118,12 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
             continue;
         }
         for turn in [Side::Attack, Side::Defense] {
-            let root = Config { board, goals, turn, ban: None };
+            let root = Config {
+                board,
+                goals,
+                turn,
+                ban: None,
+            };
             let mut ctx = BoardContext::new(grid.clone(), 100000);
             if ctx.terminal(root, true).unwrap().is_some() {
                 continue;
@@ -97,7 +134,10 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
                 graph.enable_phase_proofs(false);
                 graph.defer_placements = defer;
                 s.pending_graph = Some(Box::new(graph));
-                let p = Position { node: Some(0), ..Position::root(root) };
+                let p = Position {
+                    node: Some(0),
+                    ..Position::root(root)
+                };
                 let mut values = s.initial_values(p, Epoch::default()).unwrap();
                 values.extend(s.extra_initial_values(p, &mut Epoch::default()).unwrap());
                 values
@@ -106,12 +146,17 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
             assert_eq!(run(false), values, "{root:?}");
             // The unrestricted legal generator is independent of the split
             // between graph edges and omitted moves at the displayed root.
-            let legal: Vec<_> = ctx.generate_legal_children_in(root, true, grid.region)
-                .map(|child| child.movement).collect();
+            let legal: Vec<_> = ctx
+                .generate_legal_children_in(root, true, grid.region)
+                .map(|child| child.movement)
+                .collect();
             assert_eq!(values.len(), legal.len(), "{root:?}");
             for movement in legal {
-                assert_eq!(values.iter().filter(|(m, _)| *m == movement).count(), 1,
-                    "{root:?} {movement:?}");
+                assert_eq!(
+                    values.iter().filter(|(m, _)| *m == movement).count(),
+                    1,
+                    "{root:?} {movement:?}"
+                );
             }
             compared += 1;
         }
@@ -128,10 +173,15 @@ fn a_winning_child_needs_no_sibling_layouts() {
         turn: Side::Attack,
         ban: None,
     };
-    let root = Config { turn: Side::Defense, ..attack };
+    let root = Config {
+        turn: Side::Defense,
+        ..attack
+    };
     let mut ctx = BoardContext::new(grid.clone(), 1000);
     let mut graph = BoardBuilder::new(&mut ctx, root, false).unwrap();
-    let id = graph.register_position(attack, &mut ctx.metrics.board_layouts).unwrap() as usize;
+    let id = graph
+        .register_position(attack, &mut ctx.metrics.board_layouts)
+        .unwrap() as usize;
     graph.index.terminals[0] = Some(None);
     let first = ctx.generate_children(attack, true).next().unwrap();
     assert_ne!(first.movement, Move::Play(7));
@@ -155,19 +205,28 @@ fn pass_reuses_the_layout_key_through_index_growth() {
     let mut nodes = BoardNodes::default();
     let root = index.node(config, &mut nodes).unwrap();
     let board = nodes[root as usize].board_id;
-    let passed = Config { turn: Side::Defense, ban: None, ..config };
+    let passed = Config {
+        turn: Side::Defense,
+        ban: None,
+        ..config
+    };
     let after_pass = index.node_on_board(board, passed, &mut nodes).unwrap();
     assert_ne!(after_pass, root);
     assert_eq!(index.layouts.len(), 1);
     assert_eq!(nodes[after_pass as usize].config(&index.layouts), passed);
 
     for point in 3..80 {
-        let other = Config { board: Board([1 << point, 6]), ..config };
+        let other = Config {
+            board: Board([1 << point, 6]),
+            ..config
+        };
         index.node(other, &mut nodes).unwrap();
     }
     assert_eq!(index.node(config, &mut nodes).unwrap(), root);
     assert_eq!(index.node(passed, &mut nodes).unwrap(), after_pass);
-    let other_goal = index.node(Config { goals: 4, ..config }, &mut nodes).unwrap();
+    let other_goal = index
+        .node(Config { goals: 4, ..config }, &mut nodes)
+        .unwrap();
     assert_ne!(nodes[other_goal as usize].board_id, board);
 }
 
@@ -182,11 +241,20 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
     let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true);
     let mut graph = BoardBuilder::new(&mut search.board, config, true).unwrap();
     graph.enable_phase_proofs(true);
-    let defender = Config { turn: Side::Defense, ..config };
+    let defender = Config {
+        turn: Side::Defense,
+        ..config
+    };
     graph.nodes.push(BoardNode::new(defender, 0)).unwrap();
     graph.nodes.push(BoardNode::new(config, 0)).unwrap();
-    let ancestor = Position { node: Some(0), ..Position::root(config) };
-    let current = Position { node: Some(1), ..Position::root(defender) };
+    let ancestor = Position {
+        node: Some(0),
+        ..Position::root(config)
+    };
+    let current = Position {
+        node: Some(1),
+        ..Position::root(defender)
+    };
     let mut epoch = Epoch::default();
     epoch.push(ancestor, None);
 
@@ -195,15 +263,28 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
     graph.nodes[1].start_edges(1);
     graph.nodes[0].set_counts([1; 2]);
     graph.nodes[1].set_counts([1; 2]);
-    graph.edges = [2, 0].into_iter().map(|child| BoardEdge::new(child, None, false)).collect();
+    graph.edges = [2, 0]
+        .into_iter()
+        .map(|child| BoardEdge::new(child, None, false))
+        .collect();
     let proofs = graph.root_proofs.as_mut().unwrap();
-    proofs.expanded(0, &graph.nodes, &graph.edges, true).unwrap();
-    proofs.expanded(1, &graph.nodes, &graph.edges, true).unwrap();
+    proofs
+        .expanded(0, &graph.nodes, &graph.edges, true)
+        .unwrap();
+    proofs
+        .expanded(1, &graph.nodes, &graph.edges, true)
+        .unwrap();
     graph.prove_terminal(2, Side::Attack).unwrap();
     search.pending_graph = Some(Box::new(graph));
 
     assert!(search.accepted_proof(current, &epoch).is_none());
-    assert_eq!(search.accepted_proof(current, &Epoch::default()).unwrap().distance, 2);
+    assert_eq!(
+        search
+            .accepted_proof(current, &Epoch::default())
+            .unwrap()
+            .distance,
+        2
+    );
 
     let children = [Child {
         movement: Move::Pass,
@@ -214,10 +295,16 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         priority: 3,
         large_atari: false,
     }];
-    assert_eq!(search.prove_children(ancestor, &epoch, &children, &mut [false; 129]), None);
+    assert_eq!(
+        search.prove_children(ancestor, &epoch, &children, &mut [false; 129]),
+        None
+    );
     let mut epoch = Epoch::default();
     epoch.push(current, None);
-    assert_eq!(search.prove_children(ancestor, &epoch, &children, &mut [false; 129]), None);
+    assert_eq!(
+        search.prove_children(ancestor, &epoch, &children, &mut [false; 129]),
+        None
+    );
     assert_eq!(
         search.prove_children(ancestor, &Epoch::default(), &children, &mut [false; 129]),
         Some(Move::Pass),
@@ -266,7 +353,10 @@ fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
     assert_eq!(search.board.metrics.board_states, 2);
 
     search.pending_graph = Some(Box::new(graph));
-    let root = Position { node: Some(0), ..Position::root(config) };
+    let root = Position {
+        node: Some(0),
+        ..Position::root(config)
+    };
     assert_eq!(search.children(root).unwrap().len(), 1);
     assert_eq!(search.board.metrics.generated_moves.get(), 2);
 }

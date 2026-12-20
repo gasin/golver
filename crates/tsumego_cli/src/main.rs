@@ -11,7 +11,9 @@ use std::{
 use std::os::unix::fs::OpenOptionsExt;
 
 use clap::Parser;
-use tsumego_core::solver::tsumego_spec::{self, MoveRanker, OutputMode, DEFAULT_CNN_MIN_CANDIDATES};
+use tsumego_core::solver::tsumego_spec::{
+    self, MoveRanker, OutputMode, DEFAULT_CNN_MIN_CANDIDATES,
+};
 use tsumego_sgf::load_setup;
 
 const LOCAL_ORDER_MODEL: &str = "gotools-default-order.cnn";
@@ -26,7 +28,9 @@ fn peak_rss_kib() -> Option<u64> {
         return None;
     }
     let status = fs::read_to_string("/proc/self/status").ok()?;
-    let field = status.lines().find_map(|line| line.strip_prefix("VmHWM:"))?;
+    let field = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))?;
     field.split_whitespace().next()?.parse().ok()
 }
 
@@ -83,7 +87,11 @@ enum Cmd {
         #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
         similar_order: bool,
         /// Disable similar-board hints in the CNN initial-move search.
-        #[arg(long, help_heading = "Experimental move ordering", conflicts_with = "similar_order")]
+        #[arg(
+            long,
+            help_heading = "Experimental move ordering",
+            conflicts_with = "similar_order"
+        )]
         no_similar_order: bool,
         /// Prefer points where an extra opposing move would reach a board terminal.
         #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
@@ -147,7 +155,9 @@ fn print_spec(report: tsumego_spec::Report, output: OutputMode) {
         println!("{}", solution.value.status_name());
         return;
     }
-    let name = |point: Option<tsumego_core::Point>| point.map_or_else(|| "pass".to_owned(), |p| p.to_sgf());
+    let name = |point: Option<tsumego_core::Point>| {
+        point.map_or_else(|| "pass".to_owned(), |p| p.to_sgf())
+    };
     println!("value={}", solution.value);
     for (movement, value) in solution.initial {
         println!("move {} {value}", name(movement));
@@ -159,10 +169,13 @@ fn print_spec(report: tsumego_spec::Report, output: OutputMode) {
         return;
     }
     if let Some(line) = solution.line {
-        let moves = line
-            .steps
-            .iter()
-            .map(|step| format!("{}{}", name(step.point), if step.paid_ko { "*" } else { "" }));
+        let moves = line.steps.iter().map(|step| {
+            format!(
+                "{}{}",
+                name(step.point),
+                if step.paid_ko { "*" } else { "" }
+            )
+        });
         println!("pv=[{}]", moves.collect::<Vec<_>>().join(" "));
         if !line.deactivations.is_empty() {
             println!("deactivations={:?}", line.deactivations);
@@ -198,27 +211,32 @@ fn main() {
                     println!("Unknown");
                     return Ok(());
                 };
-                let coord =
-                    |m: Option<tsumego_core::Point>| m.map_or_else(|| "pass".to_owned(), |p| p.to_sgf());
-                println!("value={} score={} work={}", line.value, line.score, line.work);
-                let print_path = |steps: Vec<tsumego_spec::ForcedStep>,
-                                  stop: Vec<Option<tsumego_core::Point>>| {
-                    for step in steps {
-                        let choices = step
-                            .alternatives
-                            .into_iter()
-                            .map(|(m, n)| format!("{}={n}", coord(m)))
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        println!("play {} {} {choices}", coord(step.play), step.legal);
-                    }
-                    if stop.is_empty() {
-                        println!("terminal");
-                    } else {
-                        let moves = stop.into_iter().map(coord).collect::<Vec<_>>();
-                        println!("choice {}", moves.join(" "));
-                    }
+                let coord = |m: Option<tsumego_core::Point>| {
+                    m.map_or_else(|| "pass".to_owned(), |p| p.to_sgf())
                 };
+                println!(
+                    "value={} score={} work={}",
+                    line.value, line.score, line.work
+                );
+                let print_path =
+                    |steps: Vec<tsumego_spec::ForcedStep>,
+                     stop: Vec<Option<tsumego_core::Point>>| {
+                        for step in steps {
+                            let choices = step
+                                .alternatives
+                                .into_iter()
+                                .map(|(m, n)| format!("{}={n}", coord(m)))
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            println!("play {} {} {choices}", coord(step.play), step.legal);
+                        }
+                        if stop.is_empty() {
+                            println!("terminal");
+                        } else {
+                            let moves = stop.into_iter().map(coord).collect::<Vec<_>>();
+                            println!("choice {}", moves.join(" "));
+                        }
+                    };
                 print_path(line.steps, line.stop_moves);
                 for r in line.refutations {
                     let replies = r
@@ -292,7 +310,8 @@ fn main() {
             });
             let custom_ranker = model_path.map(|path| {
                 let bytes = fs::read(path).unwrap_or_else(|error| model_error(path, error));
-                let model = MoveRanker::from_bytes(&bytes).unwrap_or_else(|error| model_error(path, error));
+                let model =
+                    MoveRanker::from_bytes(&bytes).unwrap_or_else(|error| model_error(path, error));
                 if cnn_raw_order {
                     model.without_tactical_correction()
                 } else {
@@ -305,7 +324,11 @@ fn main() {
                 MoveRanker::bundled
             };
             let ranker = custom_ranker.as_ref().or_else(|| (!no_cnn).then(bundled));
-            let game = if eye_order { game.with_eye_order() } else { game };
+            let game = if eye_order {
+                game.with_eye_order()
+            } else {
+                game
+            };
             let game = if similar_order {
                 game.with_similar_order()
             } else if cnn_raw_order || no_similar_order {
@@ -362,10 +385,10 @@ fn main() {
             });
             if stats {
                 let solve_ns = start.elapsed().as_nanos();
-                let value = report
-                    .solution
-                    .as_ref()
-                    .map_or_else(|| "Unknown".to_owned(), |solution| solution.value.to_string());
+                let value = report.solution.as_ref().map_or_else(
+                    || "Unknown".to_owned(),
+                    |solution| solution.value.to_string(),
+                );
                 eprintln!(
                     "rule_states={} attack_states={} board_states={} generated_moves={} board_layouts={}",
                     report.rule_states,

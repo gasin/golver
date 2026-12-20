@@ -331,7 +331,10 @@ fn x2_uses_the_same_exterior_eye_test_as_smaller_pockets() {
 // With ko active X2 only needs passes or target captures. For K4 also
 // allow attack to connect to the actual wall. No virtual wall is used.
 fn corner_capture<const CONNECT: bool>(
-    search: &Search<'_>, p: Position, epoch: &mut Epoch, left: usize,
+    search: &Search<'_>,
+    p: Position,
+    epoch: &mut Epoch,
+    left: usize,
 ) -> bool {
     if p.config.goals == 0 {
         return true;
@@ -341,13 +344,18 @@ fn corner_capture<const CONNECT: bool>(
     }
     if let Some(&before) = epoch.earlier(p) {
         return match p.revisit(before) {
-            Inspection::Retire(next) => corner_capture::<CONNECT>(search, next, &mut Epoch::default(), left),
+            Inspection::Retire(next) => {
+                corner_capture::<CONNECT>(search, next, &mut Epoch::default(), left)
+            }
             _ => false,
         };
     }
 
     let prefix = epoch.push(p, None);
-    let mut moves = search.board.generate_legal_children_in(p.config, p.resources.ko, search.board.grid.region);
+    let mut moves =
+        search
+            .board
+            .generate_legal_children_in(p.config, p.resources.ko, search.board.grid.region);
     let mut wins = |mv| {
         let child = search.board.generated_child(p.config, mv, None);
         corner_capture::<CONNECT>(search, p.child(&child), epoch, left - 1)
@@ -378,9 +386,15 @@ fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
         for symmetry in 0..8 {
             let bit = |i: usize| {
                 let (mut x, mut y) = (i % 6, i / 6);
-                if symmetry & 1 != 0 { std::mem::swap(&mut x, &mut y); }
-                if symmetry & 2 != 0 { x = 5 - x; }
-                if symmetry & 4 != 0 { y = 5 - y; }
+                if symmetry & 1 != 0 {
+                    std::mem::swap(&mut x, &mut y);
+                }
+                if symmetry & 2 != 0 {
+                    x = 5 - x;
+                }
+                if symmetry & 4 != 0 {
+                    y = 5 - y;
+                }
                 1u128 << (x + 6 * y)
             };
             let n = points_in_order.len();
@@ -392,10 +406,14 @@ fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
             let mut free = area;
             while free != 0 {
                 let board = Board([area ^ free, target]);
-                let expected = (n == 5 && free == ends)
-                    || (equal_arms && free == (ends | bit(0)));
+                let expected = (n == 5 && free == ends) || (equal_arms && free == (ends | bit(0)));
                 for turn in [Side::Defense, Side::Attack] {
-                    let c = Config { board, turn, goals, ban: None };
+                    let c = Config {
+                        board,
+                        turn,
+                        goals,
+                        ban: None,
+                    };
                     assert_eq!(grid.x2_bent_four_dead(c), expected);
                     if !expected {
                         continue;
@@ -403,15 +421,18 @@ fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
                     grid.validate(board, goals).unwrap();
                     grid.anchor_walls(board, goals);
                     assert!(!grid.x2_bent_four_dead(Config {
-                        ban: Some(free.trailing_zeros() as u8), ..c
+                        ban: Some(free.trailing_zeros() as u8),
+                        ..c
                     }));
                     for (pass, ko) in [(true, true), (false, true), (false, false)] {
                         let mut p = Position::root(c);
                         p.resources.ko = ko;
                         p.resources.pass = pass;
                         let search = Search::new(grid.clone(), 10_000, false);
-                        assert!(corner_capture::<false>(&search, p, &mut Epoch::default(), 32),
-                            "area={area:x} free={free:x} turn={turn:?} pass={pass} ko={ko}");
+                        assert!(
+                            corner_capture::<false>(&search, p, &mut Epoch::default(), 32),
+                            "area={area:x} free={free:x} turn={turn:?} pass={pass} ko={ko}"
+                        );
                     }
                 }
                 free = (free - 1) & area;
@@ -430,12 +451,20 @@ fn x2_bent_four_does_not_override_a_pass_revisit() {
     let goals = 1 << 7;
     grid.anchor_walls(board, goals);
     let mut search = Search::new(grid, 10_000, false);
-    let c = Config { board, goals, turn: Side::Attack, ban: None };
+    let c = Config {
+        board,
+        goals,
+        turn: Side::Attack,
+        ban: None,
+    };
     let mut before = Position::root(c);
     before.resources.pass = false;
     before.resources.ko = false;
-    let pass = search.board.generate_children(c, false)
-        .find(|m| m.movement == Move::Pass).unwrap();
+    let pass = search
+        .board
+        .generate_children(c, false)
+        .find(|m| m.movement == Move::Pass)
+        .unwrap();
     let after = before.child(&search.board.generated_child(c, pass, None));
     let mut epoch = Epoch::default();
     let before_moves = search.board.metrics.generated_moves.get();
@@ -451,7 +480,12 @@ fn x2_bent_four_excludes_other_liberties_and_other_plays() {
     let extra = 1 << 28;
     let grid = Grid::new(6, 6, area | extra).unwrap();
     let board = Board([7, grid.on_board & !(area | extra)]);
-    let c = Config { board, goals: 1 << 7, turn: Side::Attack, ban: None };
+    let c = Config {
+        board,
+        goals: 1 << 7,
+        turn: Side::Attack,
+        ban: None,
+    };
     assert!(!grid.x2_bent_four_dead(c));
     let grid = Grid::new(6, 6, area).unwrap();
     assert!(!grid.x2_bent_four_dead(c));
@@ -512,7 +546,10 @@ fn check_enclosed_corner(width: usize) {
                 }
             }
             let shared = liberties & grid.connected(eyes, room);
-            assert_eq!(grid.eye_region_liberties(target, room, liberties, neighbors), shared);
+            assert_eq!(
+                grid.eye_region_liberties(target, room, liberties, neighbors),
+                shared
+            );
             assert_eq!(target_dame_regions(&grid, board, goal, real) & shared, 0);
             let joined = grid.virtual_target(board, target, liberties, real, neighbors);
             let mut expected = target;
@@ -527,9 +564,8 @@ fn check_enclosed_corner(width: usize) {
             assert_eq!(joined, expected);
             let joined_liberties = grid.adjacent(joined) & empty;
             let shape = grid.enclosure_shape(board, joined, empty, joined_liberties, real);
-            let exterior_attack = shape.is_some_and(|(outside, _)| {
-                outside & board.stones(Side::Attack) != 0
-            });
+            let exterior_attack =
+                shape.is_some_and(|(outside, _)| outside & board.stones(Side::Attack) != 0);
             if protected == 0 && joined == target && !exterior_attack {
                 continue;
             }
@@ -541,7 +577,11 @@ fn check_enclosed_corner(width: usize) {
             }
             if joined != target {
                 retained += 1;
-                if shape.is_some() && grid.enclosure_shape(board, target, empty, liberties, real).is_none() {
+                if shape.is_some()
+                    && grid
+                        .enclosure_shape(board, target, empty, liberties, real)
+                        .is_none()
+                {
                     merged += 1;
                 }
             }
@@ -559,20 +599,28 @@ fn check_enclosed_corner(width: usize) {
                     continue;
                 }
                 let search = Search::new(grid.clone(), 10_000, false);
-                let config = Config { board, goals: goal, turn, ban: None };
+                let config = Config {
+                    board,
+                    goals: goal,
+                    turn,
+                    ban: None,
+                };
                 for (pass, ko) in [(true, true), (false, true), (false, false)] {
                     let mut p = Position::root(config);
                     p.resources.pass = pass;
                     p.resources.ko = ko;
                     assert!(
                         corner_capture::<true>(&search, p, &mut Epoch::default(), 26),
-                        "board={:?} goal={goal:x} turn={turn:?} pass={pass} ko={ko}", board.0,
+                        "board={:?} goal={goal:x} turn={turn:?} pass={pass} ko={ko}",
+                        board.0,
                     );
                 }
             }
         }
     }
-    eprintln!("{width}x3 suicide bridge deaths: {checked}, beyond geometric check: {beyond_geometry}");
+    eprintln!(
+        "{width}x3 suicide bridge deaths: {checked}, beyond geometric check: {beyond_geometry}"
+    );
     eprintln!("{width}x3 deaths with shared defenders: {retained}, virtual shapes: {merged}");
     eprintln!("{width}x3 deaths with removable exterior attackers: {exterior_attacks}");
     assert!(beyond_geometry > 0 && retained > 0 && merged > 0 && exterior_attacks > 0);
@@ -625,8 +673,11 @@ fn live_pockets_match_actual_play_in_center_on_edge_and_in_corner() {
                         assert!(!found);
                         continue;
                     }
-                    assert_eq!(found, survives_local_attacks(&grid, board, goal),
-                        "room={area:x} attackers={stones:x}");
+                    assert_eq!(
+                        found,
+                        survives_local_attacks(&grid, board, goal),
+                        "room={area:x} attackers={stones:x}"
+                    );
                     if found {
                         accepted[i] += 1;
                         assert!(!grid.enclosed_target_is_dead(board, goal));
@@ -659,7 +710,12 @@ fn live_pocket_with_three_attackers_can_wait_and_capture_four() {
     for q in points(air) {
         let filled = grid.place(board, Side::Defense, q).unwrap();
         let other = (air ^ (1 << q)).trailing_zeros() as usize;
-        assert_eq!(grid.place(filled, Side::Attack, other).unwrap().stones(Side::Defense), 0);
+        assert_eq!(
+            grid.place(filled, Side::Attack, other)
+                .unwrap()
+                .stones(Side::Defense),
+            0
+        );
         let attack = grid.place(board, Side::Attack, q).unwrap();
         let reply = grid.place(attack, Side::Defense, other).unwrap();
         assert_eq!(reply.stones(Side::Attack), 0);
@@ -667,14 +723,26 @@ fn live_pocket_with_three_attackers_can_wait_and_capture_four() {
     }
     let mut ctx = super::super::BoardContext::new(grid, 100);
     for turn in [Side::Attack, Side::Defense] {
-        let c = Config { board, goals: goal, turn, ban: None };
+        let c = Config {
+            board,
+            goals: goal,
+            turn,
+            ban: None,
+        };
         assert_eq!(ctx.terminal(c, true), Ok(Some(Side::Defense)));
     }
     let before = Board([stones, target ^ (1 << bridge)]);
     ctx.grid.validate(before, goal).unwrap();
-    let c = Config { board: before, goals: goal, turn: Side::Defense, ban: None };
-    let child = ctx.generate_children(c, true)
-        .find(|mv| mv.movement == Move::Play(bridge)).unwrap();
+    let c = Config {
+        board: before,
+        goals: goal,
+        turn: Side::Defense,
+        ban: None,
+    };
+    let child = ctx
+        .generate_children(c, true)
+        .find(|mv| mv.movement == Move::Play(bridge))
+        .unwrap();
     assert_eq!(child.terminal, Some(Side::Defense));
     // A point occupied by an attacker may become necessary after capture.
     let restricted = Grid::new(5, 4, room ^ (1 << 2)).unwrap();

@@ -1,7 +1,8 @@
 //! Reachable board graph under construction, shared by finite proof and exact search.
 use super::{
     board_graph::{
-        board_proofs, BoardEdge, BoardGraph, BoardIndex, BoardNodes, BoardProof, Parents, RootProofs,
+        board_proofs, BoardEdge, BoardGraph, BoardIndex, BoardNodes, BoardProof, Parents,
+        RootProofs,
     },
     BoardContext, BoardMove, Config, Move, Result, Side,
 };
@@ -53,7 +54,10 @@ impl BoardBuilder {
         })
     }
 
-    pub(super) fn for_initial_values(ctx: &mut BoardContext, root: &super::Position) -> Result<Self> {
+    pub(super) fn for_initial_values(
+        ctx: &mut BoardContext,
+        root: &super::Position,
+    ) -> Result<Self> {
         let mut graph = Self::new(ctx, root.config, false)?;
         graph.enable_phase_proofs(!root.resources.ko);
         graph.defer_placements = true;
@@ -144,7 +148,11 @@ impl BoardBuilder {
     }
 
     pub(super) fn prove_terminal(&mut self, id: usize, winner: Side) -> Result<()> {
-        for proofs in self.root_proofs.iter_mut().chain(self.no_ko_proofs.iter_mut()) {
+        for proofs in self
+            .root_proofs
+            .iter_mut()
+            .chain(self.no_ko_proofs.iter_mut())
+        {
             proofs.register_terminal(id as u32, winner, &self.nodes)?;
         }
         Ok(())
@@ -185,7 +193,11 @@ impl BoardBuilder {
                         // Its board is not terminal and must still check revisits.
                         debug_assert!(self.defer_placements && id != 0);
                         self.moves.clear();
-                        for proofs in self.root_proofs.iter_mut().chain(self.no_ko_proofs.iter_mut()) {
+                        for proofs in self
+                            .root_proofs
+                            .iter_mut()
+                            .chain(self.no_ko_proofs.iter_mut())
+                        {
                             proofs.win_in_one(id, config.turn, &self.nodes)?;
                         }
                         return Ok(Some(child.movement));
@@ -227,7 +239,11 @@ impl BoardBuilder {
             } else {
                 self.index.node(child.config, &mut self.nodes)?
             };
-            if child_id != BoardEdge::DEFERRED && check_death && point.is_some() && child.terminal.is_none() {
+            if child_id != BoardEdge::DEFERRED
+                && check_death
+                && point.is_some()
+                && child.terminal.is_none()
+            {
                 self.nodes[child_id as usize].mark_death_checked();
             }
             if let Some(winner) = child.terminal {
@@ -290,7 +306,9 @@ impl BoardBuilder {
     }
 
     pub(super) fn proof_revision(&self) -> usize {
-        self.root_proofs.as_ref().map_or(0, |proofs| proofs.revision)
+        self.root_proofs
+            .as_ref()
+            .map_or(0, |proofs| proofs.revision)
     }
 
     pub(super) fn proof(&self, id: usize) -> Option<BoardProof> {

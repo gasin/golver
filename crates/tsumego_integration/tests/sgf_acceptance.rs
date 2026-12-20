@@ -11,13 +11,19 @@ fn fixture_path(rel: &str) -> PathBuf {
 
 #[test]
 fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
-    use tsumego_core::solver::tsumego_spec::{MoveRanker, OutputMode, Value, DEFAULT_CNN_MIN_CANDIDATES};
+    use tsumego_core::solver::tsumego_spec::{
+        MoveRanker, OutputMode, Value, DEFAULT_CNN_MIN_CANDIDATES,
+    };
 
     for name in ["cap-001", "chosei-001", "ko-001"] {
         let path = fixture_path(&format!("../benchmarks/spec-v1/{name}.sgf"));
         let game = load_setup(&path).unwrap().game().unwrap();
         let exact = game
-            .solve_breadth_first(100_000, Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES)
+            .solve_breadth_first(
+                100_000,
+                Some(MoveRanker::bundled()),
+                DEFAULT_CNN_MIN_CANDIDATES,
+            )
             .unwrap()
             .solution
             .unwrap()

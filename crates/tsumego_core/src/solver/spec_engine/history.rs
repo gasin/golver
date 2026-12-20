@@ -257,7 +257,12 @@ impl Position {
 
         let movement = Move::Play(usize::from(reply));
         let history = self.history.step(self.config, movement, self.resources);
-        match (Self { history, ..previous }).revisit(before) {
+        match (Self {
+            history,
+            ..previous
+        })
+        .revisit(before)
+        {
             Inspection::Finish(end) => Some((movement, end.value())),
             _ => None,
         }

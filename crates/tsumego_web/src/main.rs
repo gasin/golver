@@ -189,7 +189,10 @@ async fn cases(State(state): State<AppState>) -> impl IntoResponse {
     }
 }
 
-async fn case_detail(State(state): State<AppState>, AxumPath(id): AxumPath<usize>) -> impl IntoResponse {
+async fn case_detail(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<usize>,
+) -> impl IntoResponse {
     let list = match load_sgf_fixture_cases(&state.fixture_sgf_root) {
         Ok(v) => v,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
@@ -210,7 +213,12 @@ async fn case_detail(State(state): State<AppState>, AxumPath(id): AxumPath<usize
                 Some(format_problem(&setup.problem)),
             )
         }
-        Err(e) => (e.stable_tag().to_string(), "-".to_string(), "-".to_string(), None),
+        Err(e) => (
+            e.stable_tag().to_string(),
+            "-".to_string(),
+            "-".to_string(),
+            None,
+        ),
     };
 
     Json(CaseDetail {

@@ -90,8 +90,8 @@ pub fn draft_to_setup(d: &ProblemDraft) -> Result<Setup, String> {
 
 /// Read `case.toml` + `problem.sgf` from a case directory into a [`ProblemDraft`].
 pub fn load_case_folder(case_dir: &std::path::Path) -> Result<ProblemDraft, String> {
-    let toml_str =
-        std::fs::read_to_string(case_dir.join("case.toml")).map_err(|e| format!("read case.toml: {}", e))?;
+    let toml_str = std::fs::read_to_string(case_dir.join("case.toml"))
+        .map_err(|e| format!("read case.toml: {}", e))?;
     let tom: CaseToml = toml::from_str(&toml_str).map_err(|e| format!("parse case.toml: {}", e))?;
     let sgf_str = std::fs::read_to_string(case_dir.join("problem.sgf"))
         .map_err(|e| format!("read problem.sgf: {}", e))?;

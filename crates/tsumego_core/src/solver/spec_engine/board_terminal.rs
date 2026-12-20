@@ -10,7 +10,12 @@ impl BoardContext {
         self.capturable_chain(board, target, liberties)
     }
 
-    fn capturable_chain(&mut self, mut board: Board, target: Bits, mut liberties: Bits) -> Result<bool> {
+    fn capturable_chain(
+        &mut self,
+        mut board: Board,
+        target: Bits,
+        mut liberties: Bits,
+    ) -> Result<bool> {
         let wall = self.grid.walls[Side::Defense as usize];
         loop {
             self.charge_attack()?;
@@ -78,7 +83,11 @@ impl BoardContext {
         Ok(alive)
     }
 
-    pub(super) fn evaluate_board_life(&mut self, board: Board, goals: Bits) -> Result<Option<Side>> {
+    pub(super) fn evaluate_board_life(
+        &mut self,
+        board: Board,
+        goals: Bits,
+    ) -> Result<Option<Side>> {
         for goal in points(goals) {
             let target = self.grid.block(goal, board.stones(Side::Defense));
             let liberties = self.grid.adjacent(target) & !board.occupied();
@@ -91,7 +100,8 @@ impl BoardContext {
                 joined.push(virtual_board);
             }
             if !self.capturable_chain(board, target, liberties)?
-                || (liberties.count_ones() >= 2 && self.grid.sealed_life::<true>(board, target, liberties))
+                || (liberties.count_ones() >= 2
+                    && self.grid.sealed_life::<true>(board, target, liberties))
             {
                 return Ok(Some(Side::Defense));
             }

@@ -23,7 +23,12 @@ impl Grid {
     }
 
     pub(super) fn attack_encloses(
-        &self, board: Board, goals: Bits, wall: Bits, original: Bits, cache: &mut AttackRoom,
+        &self,
+        board: Board,
+        goals: Bits,
+        wall: Bits,
+        original: Bits,
+        cache: &mut AttackRoom,
     ) -> bool {
         if goals == 0 {
             return false;
@@ -67,7 +72,11 @@ impl Grid {
         let (reachable, enclosed, dead) = if wall == original {
             *cache.base.get_or_insert_with(|| inspect(self.region))
         } else {
-            inspect(cache.base.map_or(self.region, |(area, _, _)| area & self.region))
+            inspect(
+                cache
+                    .base
+                    .map_or(self.region, |(area, _, _)| area & self.region),
+            )
         };
         if dead {
             return true;
@@ -120,13 +129,20 @@ impl Grid {
     // Test each component before joining any defenders. Even a false eye
     // can keep the target alive while another chain in that component falls.
     fn eye_region_liberties(
-        &self, target: Bits, room: Bits, mut liberties: Bits, wall_neighbors: Bits,
+        &self,
+        target: Bits,
+        room: Bits,
+        mut liberties: Bits,
+        wall_neighbors: Bits,
     ) -> Bits {
         let mut keep = 0;
         while let Some(p) = points(liberties).next() {
             let area = self.block(p, room);
             if area & !self.region != 0
-                || self.eye_candidates(target, area, wall_neighbors).next().is_some()
+                || self
+                    .eye_candidates(target, area, wall_neighbors)
+                    .next()
+                    .is_some()
             {
                 keep |= area & liberties;
             }
@@ -137,7 +153,12 @@ impl Grid {
 
     // Use the original liberties once, never chain the test on the union.
     fn virtual_target(
-        &self, board: Board, target: Bits, liberties: Bits, wall: Bits, wall_neighbors: Bits,
+        &self,
+        board: Board,
+        target: Bits,
+        liberties: Bits,
+        wall: Bits,
+        wall_neighbors: Bits,
     ) -> Bits {
         let detached = board.stones(Side::Defense) & !target;
         if detached == 0 || self.adjacent(liberties) & detached == 0 {
@@ -202,7 +223,10 @@ impl Grid {
                 // Even after capture, an eyeless component cannot supply
                 // another eye. Test the whole component, including the stones.
                 if area & intruders != 0
-                    && self.eye_candidates(target, area, self.adjacent(wall)).next().is_some()
+                    && self
+                        .eye_candidates(target, area, self.adjacent(wall))
+                        .next()
+                        .is_some()
                 {
                     return None;
                 }
@@ -230,7 +254,9 @@ impl Grid {
         }
         let defenders = c.board.stones(Side::Defense);
         let area = self.block(free.trailing_zeros() as usize, self.on_board & !defenders);
-        if area.count_ones() != 5 || free & !area != 0 || area & !self.region != 0
+        if area.count_ones() != 5
+            || free & !area != 0
+            || area & !self.region != 0
             || self.spans_opposite_edges(area)
         {
             return false;
@@ -338,7 +364,8 @@ impl Grid {
             stones |= u32::from(attackers & point != 0) << i;
             prior |= point;
         }
-        table.binary_search_by_key(&key, |&(k, _)| k)
+        table
+            .binary_search_by_key(&key, |&(k, _)| k)
             .is_ok_and(|i| table[i].1 & (1u64 << stones) != 0)
     }
 
@@ -348,7 +375,13 @@ impl Grid {
         self.adjacent(reachable) & !(self.region | target | attack_wall) == 0
     }
 
-    fn has_enough_eyes(&self, target: Bits, room: Bits, excluded: Bits, has_inner_eye: bool) -> bool {
+    fn has_enough_eyes(
+        &self,
+        target: Bits,
+        room: Bits,
+        excluded: Bits,
+        has_inner_eye: bool,
+    ) -> bool {
         let mut eyes = self.eye_candidates(target, room, excluded);
         let Some(first) = eyes.next() else {
             return false;
@@ -364,7 +397,10 @@ impl Grid {
     }
 
     fn eye_candidates(
-        &self, target: Bits, room: Bits, excluded: Bits,
+        &self,
+        target: Bits,
+        room: Bits,
+        excluded: Bits,
     ) -> impl Iterator<Item = usize> + '_ {
         // Filling all other points starts with the same first layer around
         // the target. Each candidate excludes only itself from that layer.
@@ -576,9 +612,12 @@ mod tests {
         let wall = grid.current_walls(board)[0];
         let empty = grid.on_board & !board.occupied();
         let liberties = grid.adjacent(goal) & empty;
-        let (room, inner) = grid.enclosure_shape(board, goal, empty, liberties, wall).unwrap();
+        let (room, inner) = grid
+            .enclosure_shape(board, goal, empty, liberties, wall)
+            .unwrap();
         assert!(!inner);
-        let retained = grid.virtual_target(board, goal, liberties, wall, grid.adjacent(wall)) & !goal;
+        let retained =
+            grid.virtual_target(board, goal, liberties, wall, grid.adjacent(wall)) & !goal;
         assert_eq!(retained, board.stones(Side::Defense) & !goal);
         let excluded = grid.adjacent(wall);
         assert!(grid.has_enough_eyes(goal, room, excluded, false));
@@ -599,7 +638,10 @@ mod tests {
             let liberties = grid.adjacent(target) & empty;
             let joined = grid.virtual_target(board, target, liberties, wall, grid.adjacent(wall));
             assert_eq!(joined, target | 3);
-            assert_eq!(grid.enclosure_shape(board, target, empty, liberties, wall), None);
+            assert_eq!(
+                grid.enclosure_shape(board, target, empty, liberties, wall),
+                None
+            );
             let outside = if bottom == "XXXX" { 0 } else { 1 << 21 };
             assert_eq!(
                 grid.enclosure_shape(board, joined, empty, liberties, wall),
@@ -624,7 +666,10 @@ mod tests {
         assert!(!grid.enclosed_target_is_dead(board, goal));
         let connected = grid.place(board, Side::Defense, 3).unwrap();
         let mut ctx = BoardContext::new(grid, 100);
-        assert_eq!(ctx.evaluate_board_life(connected, goal), Ok(Some(Side::Defense)));
+        assert_eq!(
+            ctx.evaluate_board_life(connected, goal),
+            Ok(Some(Side::Defense))
+        );
     }
 
     #[test]
@@ -636,12 +681,17 @@ mod tests {
         let wall = grid.current_walls(board)[0];
         let empty = grid.on_board & !board.occupied();
         let liberties = grid.adjacent(target) & empty;
-        let (room, inner) = grid.enclosure_shape(board, target, empty, liberties, wall).unwrap();
+        let (room, inner) = grid
+            .enclosure_shape(board, target, empty, liberties, wall)
+            .unwrap();
         assert!(!inner);
         let neighbors = grid.adjacent(wall);
         let shared = (1 << 6) | (1 << 7) | (1 << 8);
         assert_eq!(liberties, shared | (1 << 15));
-        assert_eq!(grid.eye_region_liberties(target, room, liberties, neighbors), shared);
+        assert_eq!(
+            grid.eye_region_liberties(target, room, liberties, neighbors),
+            shared
+        );
         let retained = grid.virtual_target(board, target, liberties, wall, neighbors) & !target;
         assert_eq!(retained, board.stones(Side::Defense) & !target);
         assert!(grid.has_enough_eyes(target, room, neighbors, false));
@@ -660,8 +710,14 @@ mod tests {
         let neighbors = grid.adjacent(wall);
         let shared = (1 << 6) | (1 << 7) | (1 << 8);
         assert_eq!(liberties, shared | (1 << 15));
-        assert_eq!(grid.eye_region_liberties(target, room, liberties, neighbors), shared);
-        assert_eq!(grid.virtual_target(board, target, liberties, wall, neighbors), target | 7);
+        assert_eq!(
+            grid.eye_region_liberties(target, room, liberties, neighbors),
+            shared
+        );
+        assert_eq!(
+            grid.virtual_target(board, target, liberties, wall, neighbors),
+            target | 7
+        );
         assert!(grid.enclosed_target_is_dead(board, goal));
     }
 
@@ -676,8 +732,14 @@ mod tests {
         let room = grid.on_board & !(target | wall);
         let neighbors = grid.adjacent(wall);
         assert_eq!(liberties & !neighbors, 1 << 7);
-        assert_eq!(grid.eye_region_liberties(target, room, liberties, neighbors), 0);
-        assert_eq!(grid.virtual_target(board, target, liberties, wall, neighbors), target);
+        assert_eq!(
+            grid.eye_region_liberties(target, room, liberties, neighbors),
+            0
+        );
+        assert_eq!(
+            grid.virtual_target(board, target, liberties, wall, neighbors),
+            target
+        );
     }
 
     #[test]
@@ -686,15 +748,24 @@ mod tests {
         let wall = grid.current_walls(board)[0];
         let empty = grid.on_board & !board.occupied();
         let liberties = grid.adjacent(goal) & empty;
-        let (room, _) = grid.enclosure_shape(board, goal, empty, liberties, wall).unwrap();
-        let eyes = grid.eye_candidates(goal, room, grid.adjacent(wall))
+        let (room, _) = grid
+            .enclosure_shape(board, goal, empty, liberties, wall)
+            .unwrap();
+        let eyes = grid
+            .eye_candidates(goal, room, grid.adjacent(wall))
             .fold(0, |mask, p| mask | (1 << p));
         assert_eq!(liberties & eyes, 1 << 1);
         // ab is next to the wall, but reaches the other chain through bb and cb.
-        assert_eq!(grid.eye_region_liberties(goal, room, liberties, grid.adjacent(wall)), liberties);
+        assert_eq!(
+            grid.eye_region_liberties(goal, room, liberties, grid.adjacent(wall)),
+            liberties
+        );
         // ca-da shares ba, but not ab. Attack can play ba and then cb
         // after a pass, capturing ca-da while the target still has ab.
-        assert_eq!(grid.virtual_target(board, goal, liberties, wall, grid.adjacent(wall)), goal);
+        assert_eq!(
+            grid.virtual_target(board, goal, liberties, wall, grid.adjacent(wall)),
+            goal
+        );
         let after = grid.place(board, Side::Attack, 1).unwrap();
         let after = grid.place(after, Side::Attack, 8).unwrap();
         assert_eq!(after.stones(Side::Defense), goal);
@@ -723,10 +794,15 @@ mod tests {
             assert_eq!(ctx.evaluate_board_life(reply, goal), Ok(None));
             assert_eq!(protected & !reply.stones(Side::Attack), 0);
             let mut pending = pairs.to_vec();
-            let index = pairs.iter().position(|pair| pair & reply.occupied() != 0).unwrap_or(0);
+            let index = pairs
+                .iter()
+                .position(|pair| pair & reply.occupied() != 0)
+                .unwrap_or(0);
             let free = pending.remove(index) & !reply.occupied();
             let point = points(free).next().expect("there must be a free bridge");
-            let after = grid.place(reply, Side::Attack, point).expect("bridge must be legal");
+            let after = grid
+                .place(reply, Side::Attack, point)
+                .expect("bridge must be legal");
             check_pairs(grid, after, goal, protected | (1 << point), &pending);
         }
     }
@@ -769,7 +845,9 @@ mod tests {
         let moves = points(grid.region & !board.occupied())
             .filter_map(|p| grid.place(board, Side::Defense, p));
         for reply in std::iter::once(board).chain(moves) {
-            let after = grid.place(reply, Side::Attack, bridge).expect("bridge must be legal");
+            let after = grid
+                .place(reply, Side::Attack, bridge)
+                .expect("bridge must be legal");
             assert_eq!(grid.current_walls(after)[0] & added, added);
         }
     }
@@ -787,7 +865,10 @@ mod tests {
             // In the first shape ca captures aa-ba. In the second it is
             // suicidal but bb is the only spare for both chains.
             assert_eq!(grid.place(board, Side::Defense, 2).is_some(), captures);
-            assert_eq!(grid.reserve_suicide_bridges(board, empty, area, wall), (0, 0));
+            assert_eq!(
+                grid.reserve_suicide_bridges(board, empty, area, wall),
+                (0, 0)
+            );
         }
     }
 
@@ -807,12 +888,18 @@ mod tests {
             used |= pair.1;
             pairs.push(pair.1);
             let room = grid.connected(goal, grid.region & !wall) & !goal;
-            assert_eq!(grid.has_enough_eyes(goal, room, grid.adjacent(wall), false), chain != 7);
+            assert_eq!(
+                grid.has_enough_eyes(goal, room, grid.adjacent(wall), false),
+                chain != 7
+            );
         }
         check_pairs(&grid, board, goal, wall, &pairs);
         assert!(grid.enclosed_target_is_dead(board, goal));
         assert!(grid.attack_encloses(
-            board, goal, grid.current_walls(board)[0], grid.current_walls(board)[0],
+            board,
+            goal,
+            grid.current_walls(board)[0],
+            grid.current_walls(board)[0],
             &mut AttackRoom::default(),
         ));
     }
@@ -886,10 +973,23 @@ mod tests {
         let connections = links | (1 << 15);
         let protected = (1 << 2) | (1 << 8) | (1 << 14);
         let lower_liberties = 1 << 18;
-        let target = (1 << 0) | (1 << 1) | (1 << 6) | (1 << 7)
-            | (1 << 12) | (1 << 13) | (1 << 19) | (1 << 20);
-        let wall = (1 << 4) | (1 << 10) | (1 << 16) | (1 << 21)
-            | (1 << 24) | (1 << 25) | (1 << 26) | (1 << 27) | (1 << 28);
+        let target = (1 << 0)
+            | (1 << 1)
+            | (1 << 6)
+            | (1 << 7)
+            | (1 << 12)
+            | (1 << 13)
+            | (1 << 19)
+            | (1 << 20);
+        let wall = (1 << 4)
+            | (1 << 10)
+            | (1 << 16)
+            | (1 << 21)
+            | (1 << 24)
+            | (1 << 25)
+            | (1 << 26)
+            | (1 << 27)
+            | (1 << 28);
         let board = Board([wall | protected, target]);
         let goals = 1 << 13;
         let mut grid = Grid::new(width, width, connections | protected | lower_liberties).unwrap();
@@ -897,7 +997,10 @@ mod tests {
         grid.anchor_walls(board, goals);
         let empty = grid.on_board & !board.occupied();
         let reachable = grid.connected(target, grid.region & !wall);
-        assert_eq!(grid.reserve_wall_connections(board, empty, reachable, wall), (protected, links));
+        assert_eq!(
+            grid.reserve_wall_connections(board, empty, reachable, wall),
+            (protected, links)
+        );
         let after_split = grid.connected(target, grid.region & !(wall | protected));
         assert_eq!(reachable & !protected & !after_split, connections);
         assert!(grid.enclosed_target_is_dead(board, goals));
@@ -943,7 +1046,10 @@ mod tests {
             goals,
         };
         let mut search = Search::new(grid, 10_000, true);
-        assert_eq!(search.solve(config, OutputMode::Value).unwrap().value, Value::Alive);
+        assert_eq!(
+            search.solve(config, OutputMode::Value).unwrap().value,
+            Value::Alive
+        );
     }
 
     #[test]
@@ -1018,7 +1124,10 @@ mod tests {
             let mut grid = Grid::new(9, 8, outside | inner_eye).unwrap();
             grid.validate(config.board, goal).unwrap();
             grid.anchor_walls(config.board, goal);
-            assert_eq!(grid.enclosed_target_is_dead(config.board, goal), inner_eye == 0);
+            assert_eq!(
+                grid.enclosed_target_is_dead(config.board, goal),
+                inner_eye == 0
+            );
         }
 
         let outside = outside | (1 << 41) | (1 << 42);
@@ -1058,7 +1167,9 @@ mod tests {
                     let filled = grid.connected(target, (target | room) & !(1 << point));
                     grid.edges[point] & !filled == 0
                 });
-                assert!(grid.eye_candidates(target, room, wall_neighbors).eq(expected));
+                assert!(grid
+                    .eye_candidates(target, room, wall_neighbors)
+                    .eq(expected));
                 room = (room - 1) & free;
             }
         }
@@ -1071,7 +1182,11 @@ mod tests {
         let wall = (1 << 3) | (1 << 7) | (1 << 11) | (1 << 12) | (1 << 14) | (1 << 15);
         let grid = Grid::new(4, 4, room).unwrap();
         let wall_neighbors = grid.adjacent(wall);
-        assert_eq!(grid.eye_candidates(target, room, wall_neighbors).collect::<Vec<_>>(), [4]);
+        assert_eq!(
+            grid.eye_candidates(target, room, wall_neighbors)
+                .collect::<Vec<_>>(),
+            [4]
+        );
         assert!(grid.has_enough_eyes(target, room, wall_neighbors, true));
         assert!(!grid.has_enough_eyes(target, room, wall_neighbors, false));
     }
@@ -1080,8 +1195,14 @@ mod tests {
     fn an_enclosed_target_with_one_eye_candidate_dies_without_wall_facing_liberties() {
         let target = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 6) | (1 << 7) | (1 << 12);
         let detached = (1 << 10) | (1 << 16);
-        let wall = (1 << 3) | (1 << 8) | (1 << 13) | (1 << 15)
-            | (1 << 17) | (1 << 18) | (1 << 21) | (1 << 22);
+        let wall = (1 << 3)
+            | (1 << 8)
+            | (1 << 13)
+            | (1 << 15)
+            | (1 << 17)
+            | (1 << 18)
+            | (1 << 21)
+            | (1 << 22);
         let liberties = (1 << 5) | (1 << 11);
         let room = liberties | detached;
         let goals = 1 << 12;
@@ -1092,7 +1213,11 @@ mod tests {
         let empty = grid.on_board & !board.occupied();
         let wall_neighbors = grid.adjacent(grid.external_stones(board, empty, Side::Attack));
         assert_eq!(liberties & wall_neighbors, 0);
-        assert_eq!(grid.eye_candidates(target, room, wall_neighbors).collect::<Vec<_>>(), [5]);
+        assert_eq!(
+            grid.eye_candidates(target, room, wall_neighbors)
+                .collect::<Vec<_>>(),
+            [5]
+        );
         assert!(grid.enclosed_target_is_dead(board, goals));
     }
 
@@ -1123,8 +1248,16 @@ mod tests {
                 assert_eq!(grid.enclosed_target_is_dead(board, goal), corner_stone == 0);
                 if corner_stone != 0 {
                     let mut search = Search::new(grid, 10_000, true);
-                    let config = Config { board, turn: Side::Defense, ban: None, goals: goal };
-                    assert_eq!(search.solve(config, OutputMode::Value).unwrap().value, Value::Alive);
+                    let config = Config {
+                        board,
+                        turn: Side::Defense,
+                        ban: None,
+                        goals: goal,
+                    };
+                    assert_eq!(
+                        search.solve(config, OutputMode::Value).unwrap().value,
+                        Value::Alive
+                    );
                 }
             }
         }
@@ -1138,12 +1271,17 @@ mod tests {
         // center kills by enclosure, without capturing the target yet.
         let (grid, defense) = target_with_eye(10, 0b111 << 33, 0);
         for (root, ban) in [(false, None), (true, None), (false, Some(34))] {
-            let attack = Config { turn: Side::Attack, ban, ..defense };
+            let attack = Config {
+                turn: Side::Attack,
+                ban,
+                ..defense
+            };
             let mut ctx = BoardContext::new(grid.clone(), 10_000);
-            let mut graph = BoardBuilder::new(
-                &mut ctx, if root { attack } else { defense }, false,
-            ).unwrap();
-            let id = graph.register_position(attack, &mut ctx.metrics.board_layouts).unwrap() as usize;
+            let mut graph =
+                BoardBuilder::new(&mut ctx, if root { attack } else { defense }, false).unwrap();
+            let id = graph
+                .register_position(attack, &mut ctx.metrics.board_layouts)
+                .unwrap() as usize;
             let before = graph.layout_count();
             graph.expand(&mut ctx, id).unwrap();
             let edges = &graph.edges[graph.nodes[id].edges()];
@@ -1219,9 +1357,17 @@ mod tests {
         grid.validate(board, goals).unwrap();
         grid.anchor_walls(board, goals);
         assert!(!grid.enclosed_target_is_dead(board, goals));
-        let config = Config { board, goals, turn: Side::Defense, ban: None };
+        let config = Config {
+            board,
+            goals,
+            turn: Side::Defense,
+            ban: None,
+        };
         let mut search = Search::new(grid, 10_000, true);
-        assert!(matches!(search.solve(config, OutputMode::Value).unwrap().value, Value::Ko(_)));
+        assert!(matches!(
+            search.solve(config, OutputMode::Value).unwrap().value,
+            Value::Ko(_)
+        ));
     }
 
     #[test]
@@ -1305,7 +1451,11 @@ mod tests {
         let empty = grid.on_board & !config.board.occupied();
         let wall = grid.external_stones(config.board, empty, Side::Attack);
         let room = grid.connected(target, grid.region & !wall) & !target;
-        assert_eq!(grid.eye_candidates(target, room, grid.adjacent(wall)).collect::<Vec<_>>(), [0]);
+        assert_eq!(
+            grid.eye_candidates(target, room, grid.adjacent(wall))
+                .collect::<Vec<_>>(),
+            [0]
+        );
         assert!(grid.enclosed_target_is_dead(config.board, config.goals));
     }
 
@@ -1337,7 +1487,11 @@ mod tests {
         let mut grid = Grid::new(7, 7, region).unwrap();
         grid.anchor_walls(board, target);
         assert_eq!(grid.adjacent(target) & (1 << 24), 0);
-        assert_eq!(grid.eye_candidates(target, region & !target, grid.adjacent(wall)).collect::<Vec<_>>(), [24]);
+        assert_eq!(
+            grid.eye_candidates(target, region & !target, grid.adjacent(wall))
+                .collect::<Vec<_>>(),
+            [24]
+        );
         assert!(grid.enclosed_target_is_dead(board, target));
     }
 
@@ -1415,7 +1569,10 @@ mod tests {
             goals,
         };
         let mut search = Search::new(grid, 10_000, true);
-        assert_eq!(search.solve(config, OutputMode::Value).unwrap().value, Value::Alive);
+        assert_eq!(
+            search.solve(config, OutputMode::Value).unwrap().value,
+            Value::Alive
+        );
     }
 
     #[test]
@@ -1488,7 +1645,10 @@ mod tests {
             if escape {
                 let joined = grid.place(board, Side::Defense, bridge).unwrap();
                 let mut ctx = BoardContext::new(grid, 100);
-                assert_eq!(ctx.evaluate_board_life(joined, goal), Ok(Some(Side::Defense)));
+                assert_eq!(
+                    ctx.evaluate_board_life(joined, goal),
+                    Ok(Some(Side::Defense))
+                );
             } else {
                 let filled = grid.place(board, Side::Attack, bridge).unwrap();
                 assert_eq!(filled.stones(Side::Defense), 0);
