@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Third-party licenses · golver</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-bar">
+      <div class="brand"><strong>golver</strong></div>
+      <a class="spec-link" href="./license.html">Back to license</a>
+    </div>
+  </header>
+  <main class="reference-page license-page">
+    <h1>Third-party licenses</h1>
+    {{#each licenses}}
+    <section>
+      <h2>{{name}}</h2>
+      <p>{{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}</p>
+      <pre>{{text}}</pre>
+    </section>
+    {{/each}}
+  </main>
+</body>
+</html>

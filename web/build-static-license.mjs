@@ -33,6 +33,7 @@ writeFileSync(join(output, "license.html"), `<!doctype html>
   <main class="reference-page license-page">
     <h1>${escapeHtml(title)}</h1>
 ${sections}
+    <p><a href="./third-party-licenses.html" data-en="Third-party licenses">第三者ライセンス</a></p>
   </main>
 </body>
 </html>

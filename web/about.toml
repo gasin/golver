@@ -1,0 +1,8 @@
+# Prefer MIT when a dependency offers a choice.
+accepted = ["MIT", "Apache-2.0", "Unicode-3.0"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# The main license page covers the unpublished workspace crates.
+[private]
+ignore = true

@@ -22,5 +22,8 @@ wasm-bindgen --target web --no-typescript --out-dir "$output/wasm" \
     "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/tsumego_wasm.wasm"
 cp web/browser/{index.html,help.html,references.html,preview.js,i18n.js,initial-values.js,setup.js,style.css,worker.js} "$output/"
 cp LICENSE "$output/wasm/LICENSE"
+cargo about generate --locked --fail --manifest-path crates/tsumego_wasm/Cargo.toml \
+    --target wasm32-unknown-unknown --config web/about.toml \
+    --output-file "$output/third-party-licenses.html" web/about.hbs
 node web/build-static-license.mjs "$output"
 node web/build-static-fixtures.mjs "$output" "$native"

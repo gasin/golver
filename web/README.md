@@ -12,12 +12,15 @@ Run from the repository root with rustup, Node.js 22 and Python 3 available. Mat
 rustup toolchain install
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.108 --locked
+cargo install cargo-about --version 0.9.3 --features cli --locked
 cargo build --release --locked -p tsumego_cli
 bash web/build-browser.sh target/release/tsumego_cli
 python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 ```
 
 [Open Sample 1 locally](http://127.0.0.1:8000/?lang=en&example=generated-001). The build uses a 10-million-evaluation verification budget. Passing the native CLI enables comparisons against Wasm for the value, an optimal line and the values of all legal first moves. Run `node web/bench-static-fixtures.mjs 5` after building to measure performance.
+
+The build generates `third-party-licenses.html` from the Wasm crate's dependencies with [cargo-about](https://embarkstudios.github.io/cargo-about/). Review [about.toml](about.toml) if a new dependency requires another license.
 
 ### Browser behavior
 
