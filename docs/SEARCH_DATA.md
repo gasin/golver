@@ -64,9 +64,9 @@ Keep separate `i128` accumulators for passes and ko threats. For each [signed ev
 
 ```math
 \begin{aligned}
-n' &= n + 1 \\
-s' &= s + x \\
-a' &= a + s' \\
+n' &= n + 1 \\[0pt]
+s' &= s + x \\[0pt]
+a' &= a + s' \\[0pt]
 b' &= b + a'
 \end{aligned}
 ```

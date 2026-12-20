@@ -20,10 +20,10 @@ With downstream values fixed to the specification, restricting the original move
 
 ```math
 \begin{aligned}
-&\varnothing \ne M_1(h) \subseteq M_0(h) \\
-&\exists a \in M_1(h),\ \forall b \in M_0(h), \\
+&\varnothing \ne M_1(h) \subseteq M_0(h) \\[0pt]
+&\exists a \in M_1(h),\ \forall b \in M_0(h), \\[0pt]
 &\quad \begin{cases}
-V(h \cdot a) \ge V(h \cdot b) & \text{defender to play} \\
+V(h \cdot a) \ge V(h \cdot b) & \text{defender to play} \\[0pt]
 V(h \cdot a) \le V(h \cdot b) & \text{attacker to play}
 \end{cases}
 \end{aligned}
@@ -67,7 +67,7 @@ Black can capture at `ba` immediately. K1 returns death before enumerating eithe
 Let $P$ be the board, $M \subseteq P$ the `XQ` area, $A$ and $D$ the attacking and defending stones before play, $E = P \setminus (A \cup D)$ the empty points and $G \subseteq D$ the surviving target representatives. Subscript $0$ denotes the initial position.
 
 - $N(S)$ contains on-board orthogonal neighbors. The boundary is $\partial S = N(S) \setminus S$.
-- $\operatorname{Reach}(U,S)$ floods through $U$ from $S \cap U$, including the seeds.
+- $\mathrm{Reach}(U,S)$ floods through $U$ from $S \cap U$, including the seeds.
 - Chains are maximal orthogonally connected components of one color. A defending chain meeting $G$ is a target chain.
 
 ### External walls and search area
@@ -76,8 +76,8 @@ External liberties are adjacent points in $E \setminus M$. For each color $S$ (e
 
 ```math
 \begin{aligned}
-H_S &= \operatorname{Reach}(S_0,N(E_0 \setminus M)) \\
-W_S &= \operatorname{Reach}(S,H_S \cup N(E \setminus M))
+H_S &= \mathrm{Reach}(S_0,N(E_0 \setminus M)) \\[0pt]
+W_S &= \mathrm{Reach}(S,H_S \cup N(E \setminus M))
 \end{aligned}
 ```
 
@@ -85,8 +85,8 @@ W_S &= \operatorname{Reach}(S,H_S \cup N(E \setminus M))
 
 ```math
 \begin{aligned}
-U &= P \setminus ((E \setminus M) \cup W_A \cup W_D) \\
-M_{\mathrm{search}} &= M \cap \operatorname{Reach}(U,G)
+U &= P \setminus ((E \setminus M) \cup W_A \cup W_D) \\[0pt]
+M_{\mathrm{search}} &= M \cap \mathrm{Reach}(U,G)
 \end{aligned}
 ```
 

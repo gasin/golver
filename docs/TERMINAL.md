@@ -34,16 +34,16 @@ First evaluate eye potential with the actual wall. [Virtual walls](#virtual-wall
 
 [Enclosed death](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs) assumes **K1** at the **first cutoff**. The test ignores turn, ko ban and resources. [Later histories can differ](SEARCH_RULES.md#why-history-matters). A potential eye can stay empty while the target connects to all its on-board neighbors. Include reachable capturable stones as future empty points. A false eye fails if connection requires filling it.
 
-Use the [geometry notation](SEARCH_RULES.md#geometry). Write $\operatorname{Comp}(U)$ for the connected components of $U$. With no survivors the caller declares death. Otherwise let $g$ be the first surviving representative in row-major order.
+Use the [geometry notation](SEARCH_RULES.md#geometry). Write $\mathrm{Comp}(U)$ for the connected components of $U$. With no survivors the caller declares death. Otherwise let $g$ be the first surviving representative in row-major order.
 
 **Target and wall.** Let $T$ be the target chain, $L$ its liberties, $W$ the attacking wall and $I$ the other attackers. Require $G \subseteq T$ and $L \subseteq M$.
 
 ```math
 \begin{aligned}
-T &= \operatorname{Reach}(D,\{g\}) \\
-L &= E \cap N(T) \\
-W &= \operatorname{Reach}(A,H_A \cup N(E \setminus M)) \\
-I &= A \setminus W \\
+T &= \mathrm{Reach}(D,\{g\}) \\[0pt]
+L &= E \cap N(T) \\[0pt]
+W &= \mathrm{Reach}(A,H_A \cup N(E \setminus M)) \\[0pt]
+I &= A \setminus W \\[0pt]
 U &= P \setminus (T \cup W)
 \end{aligned}
 ```
@@ -52,8 +52,8 @@ U &= P \setminus (T \cup W)
 
 ```math
 \begin{aligned}
-Q_0(C) = \{\,p &\in C \setminus N(W) \mid \\
-  N(\{p\}) &\subseteq \operatorname{Reach}((T \cup C) \setminus \{p\},T)\,\}
+Q_0(C) = \{\,p &\in C \setminus N(W) \mid \\[0pt]
+  N(\{p\}) &\subseteq \mathrm{Reach}((T \cup C) \setminus \{p\},T)\,\}
 \end{aligned}
 ```
 
@@ -61,7 +61,7 @@ Ignore closed eyeless regions $J$ only when comparing shared liberties. Keep all
 
 ```math
 \begin{aligned}
-J &= \bigcup_{\substack{C \in \operatorname{Comp}(U),\ C \subseteq M \\ Q_0(C) = \varnothing}} C \\
+J &= \bigcup_{\substack{C \in \mathrm{Comp}(U),\ C \subseteq M \\ Q_0(C) = \varnothing}} C \\[0pt]
 L' &= L \setminus J
 \end{aligned}
 ```
@@ -71,8 +71,8 @@ A chain qualifies if it touches every remaining liberty. Take the union $S$ of t
 ```math
 S =
 \begin{cases}
-\displaystyle\bigcup_{\substack{C \in \operatorname{Comp}(D \setminus T) \\ L' \subseteq N(C)}} C
-  & L' \ne \varnothing \\
+\displaystyle\bigcup_{\substack{C \in \mathrm{Comp}(D \setminus T) \\ L' \subseteq N(C)}} C
+  & L' \ne \varnothing \\[0pt]
 \varnothing & L' = \varnothing
 \end{cases}
 ```
@@ -80,7 +80,7 @@ S =
 ```math
 V =
 \begin{cases}
-T \cup S & S \subseteq M \\
+T \cup S & S \subseteq M \\[0pt]
 T & \text{otherwise}
 \end{cases}
 ```
@@ -89,9 +89,9 @@ T & \text{otherwise}
 
 ```math
 \begin{aligned}
-F &= \{ C \in \operatorname{Comp}(U_V) \mid C \cap N(V) \ne \varnothing \} \\
-B(C) &= N(C) \setminus (C \cup V) \\
-K &= \{ C \in F \mid B(C) = \varnothing \} \\
+F &= \{ C \in \mathrm{Comp}(U_V) \mid C \cap N(V) \ne \varnothing \} \\[0pt]
+B(C) &= N(C) \setminus (C \cup V) \\[0pt]
+K &= \{ C \in F \mid B(C) = \varnothing \} \\[0pt]
 R &= \bigcup_{C \in F \setminus K} C
 \end{aligned}
 ```
@@ -100,8 +100,8 @@ Test exterior eye potential with the virtual target.
 
 ```math
 \begin{aligned}
-Q = \{\,p &\in R \setminus N(W) \mid \\
-  N(\{p\}) &\subseteq \operatorname{Reach}((V \cup R) \setminus \{p\},V)\,\}
+Q = \{\,p &\in R \setminus N(W) \mid \\[0pt]
+  N(\{p\}) &\subseteq \mathrm{Reach}((V \cup R) \setminus \{p\},V)\,\}
 \end{aligned}
 ```
 
@@ -109,17 +109,17 @@ Q = \{\,p &\in R \setminus N(W) \mid \\
 
 ```math
 \begin{aligned}
-&\varnothing \ne L_V \subseteq M,\quad V \cap H_D = \varnothing,\quad \lvert K\rvert \le 1 \\
-&\forall C \in F,\quad C \subseteq M \\
-&\forall C \in K,\quad C \cap D = \varnothing \\
-&\forall C \in K,\quad \operatorname{AtMostOneEye}(C,C \cap I) \\
+&\varnothing \ne L_V \subseteq M,\quad V \cap H_D = \varnothing,\quad \lvert K\rvert \le 1 \\[0pt]
+&\forall C \in F,\quad C \subseteq M \\[0pt]
+&\forall C \in K,\quad C \cap D = \varnothing \\[0pt]
+&\forall C \in K,\quad \mathrm{AtMostOneEye}(C,C \cap I) \\[0pt]
 &\forall C \in F \setminus K,\ C \cap I \ne \varnothing \Rightarrow C \cap Q = \varnothing
 \end{aligned}
 ```
 
 With one pocket require $Q = \varnothing$ for death. With none require no nonadjacent pair in $Q$. An exterior containing removable attackers must remain eyeless after removal. The area condition excludes routes to external defenders since they touch an external liberty. If decomposition fails, revert to actual $T$ and test the closed reachable exterior with no pocket. Neither moves nor shared board data change.
 
-$\operatorname{AtMostOneEye}(C,C \cap I)$ accepts [X2](#pocket-table) or the following shapes. Degree counts neighbors inside $C$.
+$\mathrm{AtMostOneEye}(C,C \cap I)$ accepts [X2](#pocket-table) or the following shapes. Degree counts neighbors inside $C$.
 
 | Shape | Condition |
 | --- | --- |
@@ -134,7 +134,7 @@ $\operatorname{AtMostOneEye}(C,C \cap I)$ accepts [X2](#pocket-table) or the fol
 Start with the actual target $T$, attacking wall $W_0 = W$ and no reserved points. Extend the wall for eye testing only.
 
 ```math
-U_0 = \operatorname{Reach}(T \cup (M \setminus W_0),T),
+U_0 = \mathrm{Reach}(T \cup (M \setminus W_0),T),
 \qquad S_0 = \varnothing
 ```
 
@@ -146,9 +146,9 @@ The region is closed at layer $i$ if $N(U_i) \subseteq M \cup T \cup W_i$.
 
 ```math
 \begin{aligned}
-W_{i+1} &= W_i \cup J_i \\
-S_{i+1} &= S_i \cup L_i \\
-U_{i+1} &= \operatorname{Reach}(U_i \setminus J_i,T)
+W_{i+1} &= W_i \cup J_i \\[0pt]
+S_{i+1} &= S_i \cup L_i \\[0pt]
+U_{i+1} &= \mathrm{Reach}(U_i \setminus J_i,T)
 \end{aligned}
 ```
 
@@ -156,8 +156,8 @@ Repeat until no addition. Each addition consumes at least two points. Test for i
 
 ```math
 \begin{aligned}
-U_1 &= U_0 \setminus J_0 \\
-L_0 &\subseteq R_1 \subseteq N(T) \\
+U_1 &= U_0 \setminus J_0 \\[0pt]
+L_0 &\subseteq R_1 \subseteq N(T) \\[0pt]
 \lvert R_1 \cap E \cap N(W_1)\rvert &\ge 2
 \end{aligned}
 ```
@@ -166,7 +166,7 @@ Answer an invaded pair at its partner, prioritize K4 responses, otherwise connec
 
 ### Pocket table
 
-**X2** accepts listed pockets up to six points including attackers, excluding pockets touching opposite edges. Apply the same exterior test $Q$. [Build-time enumeration](../crates/tsumego_core/build.rs) groups connected shapes by translation, numbers points in row-major order and keys rows by internal adjacency. Bit $i$ of a `u64` records the attacker mask $i$. Count a point as touching the target on the central board when $d(p) < 4$, where $d(p)$ counts neighbors inside the pocket. Require success both with and without outside dame. Beyond the direct shapes this adds 18 shapes and 78 configurations up to symmetry, or 517 oriented configurations.
+**X2** accepts listed pockets up to six points including attackers, excluding pockets touching opposite edges. Apply the same exterior test $Q$. [Build-time enumeration](../crates/tsumego_core/build.rs) groups connected shapes by translation, numbers points in row-major order and keys rows by internal adjacency. Bit $i$ of a `u64` records the attacker mask $i$. Count a point as touching the target on the central board when $d(p) \lt 4$, where $d(p)$ counts neighbors inside the pocket. Require success both with and without outside dame. Beyond the direct shapes this adds 18 shapes and 78 configurations up to symmetry, or 517 oriented configurations.
 
 1. Defense moves first. Every vacancy must touch the target. Remove each defensive play from the pocket. Skip empty remainders and reject splits. Remove captured attackers and require the attack test for every reply. Also require it on the same pocket after filling outside dame.
 2. With one vacancy, attack succeeds without outside dame. With dame, test defense with dame on the same pocket. Otherwise require a play leaving a liberty and passing the next defense test.
