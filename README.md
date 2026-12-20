@@ -42,6 +42,8 @@ The [input](fixtures/sgf/cases/one_move_capture/problem.sgf) is a 3×3 board. Bl
 
 Omit `--show-value-line` for the value alone, or replace it with `--show-initial-values` to evaluate every legal first move. Use `--no-cnn` to disable neural move ordering or `--model PATH` to supply weights.
 
+Run `target/release/tsumego_cli solve --help` to see output options, move ordering, experimental strategies and training commands. The default search expands positions on demand. Remove `--on-demand` from older CLI and benchmark commands.
+
 ## Interpreting results
 
 - The defender prefers life over ko and ko over death. For ko, the four components are the long-run averages for passes and ko threats (μ), followed by their first-order corrections (β) in the same order.

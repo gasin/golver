@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use tsumego_sgf::{load_problem_with_move_points, load_setup, load_sgf_fixture_cases};
+use tsumego_sgf::{load_setup, load_sgf_fixture_cases};
 
 fn sgf_fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sgf")
@@ -11,20 +11,11 @@ fn fixture_path(rel: &str) -> PathBuf {
 
 #[test]
 fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
-    use tsumego_core::solver::tsumego_spec::{
-        Game, MoveRanker, OutputMode, Value, DEFAULT_CNN_MIN_CANDIDATES,
-    };
+    use tsumego_core::solver::tsumego_spec::{MoveRanker, OutputMode, Value, DEFAULT_CNN_MIN_CANDIDATES};
 
     for name in ["cap-001", "chosei-001", "ko-001"] {
         let path = fixture_path(&format!("../benchmarks/spec-v1/{name}.sgf"));
-        let (problem, points) = load_problem_with_move_points(&path).unwrap();
-        let game = Game::new(
-            &problem.board,
-            problem.to_play,
-            &[problem.target],
-            &points.unwrap(),
-        )
-        .unwrap();
+        let game = load_setup(&path).unwrap().game().unwrap();
         let exact = game
             .solve_breadth_first(100_000, Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES)
             .unwrap()

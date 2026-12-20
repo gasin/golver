@@ -6,7 +6,6 @@ import csv
 import hashlib
 import json
 import os
-import sys
 import tempfile
 from collections import Counter
 from pathlib import Path

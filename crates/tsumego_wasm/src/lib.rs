@@ -3,7 +3,7 @@ use tsumego_core::solver::tsumego_spec::{
     self, End, MoveRanker, OutputMode, Resource, Value, DEFAULT_CNN_MIN_CANDIDATES,
 };
 use tsumego_core::{Board, Color, Point, Problem, Stone};
-use tsumego_sgf::{parse_setup, setup_to_sgf};
+use tsumego_sgf::{parse_setup, Setup as SgfSetup};
 use wasm_bindgen::prelude::*;
 
 const PREVIEW_MOVE_BUDGET: u64 = 10_000_000;
@@ -145,14 +145,14 @@ fn observe_initial_values(
 fn compute_setup(
     input: &str, output: Option<OutputMode>, work: u64, callback: Option<InitialValueCallback>,
 ) -> Result<String, String> {
-    let (problem, targets, points) = read_setup(input)?;
+    let setup = read_setup(input)?;
     evaluate_preview(
-        &problem, &targets, points.as_deref(), output, work,
+        &setup, output, work,
         output.map(|_| MoveRanker::bundled()), callback,
     )
 }
 
-fn read_setup(input: &str) -> Result<(Problem, Vec<Point>, Option<Vec<Point>>), String> {
+fn read_setup(input: &str) -> Result<SgfSetup, String> {
     let setup: Setup = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let width = usize::from(setup.size);
     if !(1..=19).contains(&width) || setup.board.len() != width * width {
@@ -193,7 +193,7 @@ fn read_setup(input: &str) -> Result<(Problem, Vec<Point>, Option<Vec<Point>>), 
         to_play: setup.turn.into(),
         target,
     };
-    Ok((problem, targets, points))
+    Ok(SgfSetup { problem, targets, move_points: points })
 }
 
 fn board_cells(board: &Board) -> Vec<Option<Intersection>> {
@@ -337,8 +337,7 @@ pub fn preview_initial_values(
 pub fn preview_continuation(
     input: &str, moves: &str, output: Option<String>, callback: Option<InitialValueCallback>,
 ) -> Result<String, JsValue> {
-    let (problem, targets, points) = read_setup(input)?;
-    let points = points.as_deref().ok_or("着手範囲を指定してください")?;
+    let setup = read_setup(input)?;
     let output = match output.as_deref() {
         None => None,
         Some("value-line") => Some(OutputMode::ValueLine),
@@ -349,7 +348,7 @@ pub fn preview_continuation(
     let prefix: Vec<Option<String>> = serde_json::from_str(moves).map_err(|e| e.to_string())?;
     let prefix: Vec<_> = prefix.iter().map(|p| p.as_deref().map(setup_point).transpose())
         .collect::<Result<_, _>>()?;
-    let game = tsumego_spec::Game::new(&problem.board, problem.to_play, &targets, points)?;
+    let game = preview_game(&setup)?;
     let game = observe_initial_values(game, callback);
     let work = work_budget(None);
     let state = game.continue_after(&prefix, work, output).map_err(|e| match e {
@@ -357,7 +356,7 @@ pub fn preview_continuation(
         "move after the end of the game" => "すでに終端に達しています。",
         _ => e,
     })?;
-    let mut preview = initial_preview(&problem, &targets, Some(points));
+    let mut preview = initial_preview(&setup);
     preview.board = board_cells(&state.board);
     preview.turn = state.turn.as_str();
     preview.targets = state.targets.into_iter().map(Point::to_sgf).collect();
@@ -378,63 +377,57 @@ fn compute_preview(
     work: u64,
     ranker: Option<&MoveRanker>,
 ) -> Result<String, String> {
-    let tsumego_sgf::Setup {
-        problem,
-        targets,
-        move_points: mut points,
-    } = parse_setup(sgf).map_err(|e| e.to_string())?;
+    let mut setup = parse_setup(sgf).map_err(|e| e.to_string())?;
     if let Some(overrides) = move_points {
         let supplied: Vec<[u8; 2]> = serde_json::from_str(overrides).map_err(|e| e.to_string())?;
-        points = Some(
+        setup.move_points = Some(
             supplied
                 .into_iter()
                 .map(|[x, y]| Point::new(x, y))
                 .collect(),
         );
     }
-    evaluate_preview(
-        &problem,
-        &targets,
-        points.as_deref(),
-        output,
-        work,
-        ranker, None,
-    )
+    evaluate_preview(&setup, output, work, ranker, None)
+}
+
+fn preview_game(setup: &SgfSetup) -> Result<tsumego_spec::Game, &'static str> {
+    if setup.move_points.is_none() {
+        return Err("着手範囲を指定してください");
+    }
+    setup.game()
 }
 
 fn evaluate_preview(
-    problem: &Problem,
-    targets: &[Point],
-    points: Option<&[Point]>,
+    setup: &SgfSetup,
     output: Option<OutputMode>,
     work: u64,
     ranker: Option<&MoveRanker>,
     callback: Option<InitialValueCallback>,
 ) -> Result<String, String> {
-    if points.is_some_and(|points| points.iter().any(|&point| !problem.board.in_bounds(point))) {
+    if setup.move_points.as_ref().is_some_and(|points| points.iter().any(|&point| !setup.problem.board.in_bounds(point))) {
         return Err("着手点が盤の外にあります".into());
     }
-    let mut preview = initial_preview(problem, targets, points);
+    let mut preview = initial_preview(setup);
     if let Some(output) = output {
-        let points = points.ok_or("着手範囲を指定してください")?;
-        let game = tsumego_spec::Game::new(&problem.board, problem.to_play, targets, points)?;
+        let game = preview_game(setup)?;
         let game = observe_initial_values(game, callback);
         let (report, _) = game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
         preview.search_work = Some(SearchWork::new(&report, work));
-        preview.apply_report(report, output, problem.to_play, game.defender());
+        preview.apply_report(report, output, setup.problem.to_play, game.defender());
     }
     serde_json::to_string(&preview).map_err(|e| e.to_string())
 }
 
-fn initial_preview(problem: &Problem, targets: &[Point], points: Option<&[Point]>) -> Preview {
+fn initial_preview(setup: &SgfSetup) -> Preview {
+    let problem = &setup.problem;
     Preview {
         size: problem.board.size,
         board: board_cells(&problem.board),
         target: problem.target.to_sgf(),
-        targets: targets.iter().copied().map(Point::to_sgf).collect(),
+        targets: setup.targets.iter().copied().map(Point::to_sgf).collect(),
         turn: problem.to_play.as_str(),
-        move_points: points.map(|points| points.iter().copied().map(Point::to_sgf).collect()),
-        sgf: setup_to_sgf(problem, targets, points),
+        move_points: setup.move_points.as_ref().map(|points| points.iter().copied().map(Point::to_sgf).collect()),
+        sgf: setup.to_sgf(),
         result: None,
         ko: None,
         initial: None,

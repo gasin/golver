@@ -41,6 +41,7 @@ struct Cli {
 
 #[derive(Parser)]
 struct SgfArgs {
+    /// Root position with player (PL), target stones (TR) and playing area (XQ).
     #[arg(long, value_name = "FILE")]
     sgf: PathBuf,
 }
@@ -62,64 +63,61 @@ enum Cmd {
         #[command(flatten)]
         args: SgfArgs,
     },
-    /// Solve an SGF. Requires an explicit XQ playing area.
+    /// Solve an SGF with an explicit XQ playing area. Search expands positions on demand by default.
     Solve {
         #[command(flatten)]
         args: SgfArgs,
         /// Select a current-spec CNN weight file explicitly.
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, help_heading = "Move ordering", value_name = "FILE")]
         model: Option<PathBuf>,
         /// Use the bundled CNN in place of the worktree's default model.
-        #[arg(long, conflicts_with_all = ["model", "no_cnn"])]
+        #[arg(long, help_heading = "Move ordering", conflicts_with_all = ["model", "no_cnn"])]
         bundled_cnn: bool,
         /// Use the supplied model's order without heuristic correction of ordinary moves.
-        #[arg(long, requires = "model", conflicts_with_all = ["finite_proof", "shared_proof"])]
+        #[arg(long, help_heading = "Experimental move ordering", requires = "model", conflicts_with_all = ["finite_proof", "shared_proof"])]
         cnn_raw_order: bool,
         /// Adjust ordinary move order by the target's eye potential.
-        #[arg(long, conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
         eye_order: bool,
         /// Prefer legal moves that were best on a similar board in this search.
-        #[arg(long, conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
         similar_order: bool,
         /// Disable similar-board hints in the CNN initial-move search.
-        #[arg(long, conflicts_with = "similar_order")]
+        #[arg(long, help_heading = "Experimental move ordering", conflicts_with = "similar_order")]
         no_similar_order: bool,
         /// Prefer points where an extra opposing move would reach a board terminal.
-        #[arg(long, conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
         threat_order: bool,
         /// Disable CNN move ordering.
-        #[arg(long, conflicts_with_all = ["model", "cnn_min_candidates"])]
+        #[arg(long, help_heading = "Move ordering", conflicts_with_all = ["model", "cnn_min_candidates"])]
         no_cnn: bool,
         /// Minimum continuing candidates before calling the CNN (default: 4).
-        #[arg(long,
+        #[arg(long, help_heading = "Move ordering",
               value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(2..))]
         cnn_min_candidates: Option<usize>,
         /// Write up to 512 training comparisons. With --finite-proof, compare measured proof costs.
-        #[arg(long, value_name = "FILE")]
+        #[arg(long, help_heading = "Training data", value_name = "FILE")]
         collect_cnn: Option<PathBuf>,
         /// Collect whole-board comparisons for an experimental ordering model.
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "finite_proof",
-              "shared_proof", "on_demand", "breadth_first"])]
+        #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "finite_proof",
+              "shared_proof", "breadth_first"])]
         collect_board_order: Option<PathBuf>,
         /// Record exact results and minimum proof-tree sizes for individual moves.
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
-              "finite_proof", "shared_proof", "on_demand", "breadth_first"])]
+        #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
+              "finite_proof", "shared_proof", "breadth_first"])]
         collect_move_targets: Option<PathBuf>,
         /// Record each labeled move's exact value and its before/after board.
-        #[arg(long, value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
-              "collect_move_targets", "finite_proof", "shared_proof", "on_demand", "breadth_first"])]
+        #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
+              "collect_move_targets", "finite_proof", "shared_proof", "breadth_first"])]
         collect_move_values: Option<PathBuf>,
         /// Experimentally look for a finite board win. May return Unknown for any other result.
-        #[arg(long)]
+        #[arg(long, help_heading = "Experimental search")]
         finite_proof: bool,
         /// Interleave finite proofs and the exact solver on one board graph (experimental).
-        #[arg(long, conflicts_with_all = ["finite_proof", "collect_cnn"])]
+        #[arg(long, help_heading = "Experimental search", conflicts_with_all = ["finite_proof", "collect_cnn"])]
         shared_proof: bool,
-        /// Explicitly select the default on-demand expansion.
-        #[arg(long, conflicts_with_all = ["finite_proof", "shared_proof", "collect_cnn"])]
-        on_demand: bool,
         /// Expand the board graph first, including when requesting only the value.
-        #[arg(long, conflicts_with_all = ["finite_proof", "shared_proof", "on_demand", "collect_cnn"])]
+        #[arg(long, help_heading = "Experimental search", conflicts_with_all = ["finite_proof", "shared_proof", "collect_cnn"])]
         breadth_first: bool,
         /// Print the work counters, exact value and solve time to stderr.
         #[arg(long)]
@@ -265,7 +263,6 @@ fn main() {
             collect_move_values,
             finite_proof,
             shared_proof,
-            on_demand,
             breadth_first,
             stats,
             move_budget,
@@ -345,9 +342,6 @@ fn main() {
                     .map(|report| (report, None))
             } else if shared_proof {
                 game.solve_with_shared_proof(work, ranker, minimum)
-                    .map(|report| (report, None))
-            } else if on_demand {
-                game.solve_on_demand(work, output, ranker, minimum)
                     .map(|report| (report, None))
             } else if breadth_first {
                 game.solve_breadth_first(work, ranker, minimum)

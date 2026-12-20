@@ -354,14 +354,6 @@ impl Game {
             .map(|(report, _)| report)
     }
 
-    /// Compare exact history-dependent values while expanding the board graph on demand.
-    pub fn solve_on_demand(
-        &self, work: u64, output: OutputMode, model: Option<&MoveRanker>, minimum: usize,
-    ) -> Result<Report, &'static str> {
-        self.solve_configured(work, output, model, minimum, 0, SearchMode::OnDemand)
-            .map(|(report, _)| report)
-    }
-
     /// Collect whole-board comparisons from completed branches and independent probes.
     pub fn collect_board_order(
         &self, work: u64, model: Option<&MoveRanker>, minimum: usize,
@@ -572,7 +564,7 @@ impl Game {
         } else {
             Vec::new()
         };
-        Ok(Report::from_search(&search, solution, initial_progress))
+        Ok(Report::from_search(search, solution, initial_progress))
     }
 }
 

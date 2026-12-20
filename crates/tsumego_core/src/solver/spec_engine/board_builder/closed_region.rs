@@ -235,11 +235,11 @@ mod tests {
 
             assert!(graph.complete_region(&mut search, &mut Guidance::default(), 0).unwrap().is_none());
             assert_eq!(graph.closed, reaches[0], "graph {mask}");
-            for from in 0..3 {
+            for (from, &reachable) in reaches[0].iter().enumerate() {
                 for edge in &graph.edges[graph.nodes[from].edges()] {
                     assert_eq!(
                         edge.irreversible(),
-                        reaches[0][from] && !reaches[edge.child() as usize][from],
+                        reachable && !reaches[edge.child() as usize][from],
                         "graph {mask}, edge {from} to {}",
                         edge.child()
                     );

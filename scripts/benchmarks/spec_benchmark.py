@@ -184,8 +184,6 @@ def measure_suite(args, cases, *, warmup=True):
         command.append("--finite-proof")
     if args.shared_proof:
         command.append("--shared-proof")
-    if args.on_demand:
-        command.append("--on-demand")
     if args.breadth_first:
         command.append("--breadth-first")
     modes = ("value", *DETAIL_FLAGS) if args.mode == "all" else (args.mode,)
@@ -275,7 +273,6 @@ def record(args):
         "runs": args.runs,
         "finite_proof": args.finite_proof,
         "shared_proof": args.shared_proof,
-        "on_demand": args.on_demand,
         "breadth_first": args.breadth_first,
         "model_sha256": model_sha,
         "cnn_min_candidates": args.cnn_min_candidates if model_sha else None,
@@ -464,7 +461,6 @@ def main():
     strategy = run.add_mutually_exclusive_group()
     strategy.add_argument("--finite-proof", action="store_true", help="run the finite board-proof experiment")
     strategy.add_argument("--shared-proof", action="store_true", help="interleave finite proofs and exact search")
-    strategy.add_argument("--on-demand", action="store_true", help="compare exact values while expanding the board graph")
     strategy.add_argument("--breadth-first", action="store_true", help="expand the board graph before exact comparisons")
     run.add_argument("--budget", type=int, default=10_000_000)
     run.add_argument("--runs", type=int, default=3)

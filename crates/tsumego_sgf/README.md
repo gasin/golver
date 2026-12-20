@@ -1,10 +1,16 @@
 # tsumego_sgf
 
-Read the root node of an SGF into a [Problem](../tsumego_core/src/problem.rs). See the [worked example](../../README.md#solve-an-sgf-from-the-command-line) and [solver entry points](../../docs/DESIGN.md#entry-points).
+Read and write a root position with [`Setup`](src/lib.rs). Use `load_setup(path)` for a file or `parse_setup(text)` for a string. The setup contains the board and player, all target representatives (`TR`) and the playing area (`XQ`).
 
-- [`load_setup`](src/lib.rs) and `parse_setup` preserve all targets and the playing area. Call `setup.game()` to validate the position for analysis.
-- [`load_problem`](src/lib.rs) reads a single-target position without returning its playing area.
-- [`parse_sgf_to_problem`](src/lib.rs) takes SGF text directly.
+```rust
+let setup = tsumego_sgf::parse_setup("(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])")?;
+let game = setup.game()?;
+let sgf = setup.to_sgf();
+```
+
+Use `setup.game()` to validate the position for analysis. Drafts may omit `XQ`. An explicit `XQ[]` supplies an empty area. [Serialization](src/encode.rs) preserves this distinction, target order and `MA` marks. It writes the supported root properties only. Comments, variations and subsequent moves are omitted.
+
+See the [worked example](../../README.md#solve-an-sgf-from-the-command-line) and [solver entry points](../../docs/DESIGN.md#entry-points).
 
 ## Errors and tests
 

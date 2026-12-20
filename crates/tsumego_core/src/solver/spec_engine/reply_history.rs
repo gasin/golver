@@ -146,15 +146,15 @@ mod tests {
     fn ties_are_stable_and_repeated_cutoffs_stay_bounded() {
         let mut history = ReplyHistory::default();
         let mut moves = [child(Move::Play(5)), child(Move::Play(3))];
-        let previous = Some(Move::Play(127));
-        history.record(Side::Defense, previous, Move::Play(3));
-        history.order(Side::Defense, previous, &mut moves);
+        let previous = Move::Play(127);
+        history.record(Side::Defense, Some(previous), Move::Play(3));
+        history.order(Side::Defense, Some(previous), &mut moves);
         assert_eq!(moves[0].movement, Move::Play(5));
         for _ in 0..1000 {
-            history.record(Side::Defense, previous, Move::Play(3));
+            history.record(Side::Defense, Some(previous), Move::Play(3));
         }
-        let row = &history.rows[ReplyHistory::row(Side::Defense, previous.unwrap())];
+        let row = &history.rows[ReplyHistory::row(Side::Defense, previous)];
         assert_eq!((row[5], row[3]), (0, 1024));
-        history.record(Side::Defense, previous, Move::Pass);
+        history.record(Side::Defense, Some(previous), Move::Pass);
     }
 }

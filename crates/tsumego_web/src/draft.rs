@@ -1,10 +1,10 @@
-//! JSON draft ↔ [`tsumego_core::Problem`] for the fixture editor API.
+//! JSON draft ↔ [`tsumego_sgf::Setup`] for the fixture editor API.
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
-use tsumego_sgf::parse_sgf_with_move_points;
+use tsumego_sgf::{parse_setup, CaseToml, ExpectToml, Setup};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ProblemDraft {
@@ -24,54 +24,29 @@ pub struct ProblemDraft {
     pub note: String,
 }
 
-impl ProblemDraft {
-    pub fn move_points(&self) -> Option<Vec<Point>> {
-        self.move_points
-            .as_ref()
-            .map(|points| points.iter().map(|&(x, y)| Point::new(x, y)).collect())
-    }
-}
-
 /// Build a problem from editor JSON. Coordinates are 0-based (same as `Point`).
-pub fn draft_to_problem(d: &ProblemDraft) -> Result<Problem, String> {
+pub fn draft_to_setup(d: &ProblemDraft) -> Result<Setup, String> {
     if d.size == 0 || d.size > 19 {
         return Err("size must be 1..=19".into());
     }
     let fixed_set: HashSet<(u8, u8)> = d.fixed.iter().copied().collect();
     let mut board = Board::new(d.size);
 
-    for &(x, y) in &d.black {
-        let p = Point::new(x, y);
-        if !board.in_bounds(p) {
-            return Err(format!("black stone out of bounds: ({},{})", x, y));
+    for (color, stones) in [(Color::Black, &d.black), (Color::White, &d.white)] {
+        for &(x, y) in stones {
+            let p = Point::new(x, y);
+            match board.cell(p) {
+                None => return Err(format!("{color:?} stone out of bounds: ({x},{y})")),
+                Some(Some(_)) => return Err(format!("duplicate stone at ({x},{y})")),
+                Some(None) => board.set(
+                    p,
+                    Some(Stone {
+                        color,
+                        fixed: fixed_set.contains(&(x, y)),
+                    }),
+                ),
+            };
         }
-        if board.cell(p).unwrap().is_some() {
-            return Err(format!("duplicate stone at ({},{})", x, y));
-        }
-        board.set(
-            p,
-            Some(Stone {
-                color: Color::Black,
-                fixed: fixed_set.contains(&(x, y)),
-            }),
-        );
-    }
-
-    for &(x, y) in &d.white {
-        let p = Point::new(x, y);
-        if !board.in_bounds(p) {
-            return Err(format!("white stone out of bounds: ({},{})", x, y));
-        }
-        if board.cell(p).unwrap().is_some() {
-            return Err(format!("duplicate stone at ({},{})", x, y));
-        }
-        board.set(
-            p,
-            Some(Stone {
-                color: Color::White,
-                fixed: fixed_set.contains(&(x, y)),
-            }),
-        );
     }
 
     for &(x, y) in &d.fixed {
@@ -99,59 +74,49 @@ pub fn draft_to_problem(d: &ProblemDraft) -> Result<Problem, String> {
         return Err("target must be on a stone".into());
     }
 
-    Ok(Problem {
-        board,
-        to_play,
-        target,
+    Ok(Setup {
+        problem: Problem {
+            board,
+            to_play,
+            target,
+        },
+        targets: vec![target],
+        move_points: d
+            .move_points
+            .as_ref()
+            .map(|points| points.iter().map(|&(x, y)| Point::new(x, y)).collect()),
     })
-}
-
-#[derive(Debug, Deserialize)]
-struct CaseFileToml {
-    expect: CaseExpectToml,
-    #[serde(default)]
-    note: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct CaseExpectToml {
-    load: String,
-    validate: String,
-    life: String,
 }
 
 /// Read `case.toml` + `problem.sgf` from a case directory into a [`ProblemDraft`].
 pub fn load_case_folder(case_dir: &std::path::Path) -> Result<ProblemDraft, String> {
-    let toml_str = std::fs::read_to_string(case_dir.join("case.toml"))
-        .map_err(|e| format!("read case.toml: {}", e))?;
-    let tom: CaseFileToml =
-        toml::from_str(&toml_str).map_err(|e| format!("parse case.toml: {}", e))?;
+    let toml_str =
+        std::fs::read_to_string(case_dir.join("case.toml")).map_err(|e| format!("read case.toml: {}", e))?;
+    let tom: CaseToml = toml::from_str(&toml_str).map_err(|e| format!("parse case.toml: {}", e))?;
     let sgf_str = std::fs::read_to_string(case_dir.join("problem.sgf"))
         .map_err(|e| format!("read problem.sgf: {}", e))?;
-    let (problem, move_points) = parse_sgf_with_move_points(&sgf_str)
-        .map_err(|e| format!("parse SGF: {}", e.stable_tag()))?;
-    Ok(problem_to_draft(&problem, move_points, &tom))
+    setup_to_draft(parse_setup(&sgf_str).map_err(|e| e.stable_tag())?, tom)
 }
 
 pub fn import_sgf(sgf: &str) -> Result<ProblemDraft, String> {
-    let (problem, move_points) =
-        parse_sgf_with_move_points(sgf).map_err(|e| e.to_string())?;
-    let tom = CaseFileToml {
-        expect: CaseExpectToml {
+    let tom = CaseToml {
+        sgf: None,
+        expect: ExpectToml {
             load: "ok".into(),
             validate: "ok".into(),
             life: "-".into(),
         },
         note: String::new(),
     };
-    Ok(problem_to_draft(&problem, move_points, &tom))
+    setup_to_draft(parse_setup(sgf).map_err(|e| e.to_string())?, tom)
 }
 
-fn problem_to_draft(
-    problem: &Problem,
-    move_points: Option<Vec<Point>>,
-    tom: &CaseFileToml,
-) -> ProblemDraft {
+fn setup_to_draft(setup: Setup, tom: CaseToml) -> Result<ProblemDraft, String> {
+    // The local editor has a single target selector. Never discard other targets.
+    if setup.targets.len() != 1 {
+        return Err("TargetMultiple".into());
+    }
+    let problem = setup.problem;
     let mut black = Vec::new();
     let mut white = Vec::new();
     let mut fixed = Vec::new();
@@ -170,37 +135,31 @@ fn problem_to_draft(
             }
         }
     }
-    ProblemDraft {
+    Ok(ProblemDraft {
         size: problem.board.size,
         black,
         white,
         fixed,
         to_play: problem.to_play.as_str().to_string(),
         target: (problem.target.x, problem.target.y),
-        move_points: move_points.map(|points| points.into_iter().map(|p| (p.x, p.y)).collect()),
-        expect_load: tom.expect.load.clone(),
-        expect_validate: tom.expect.validate.clone(),
-        expect_life: tom.expect.life.clone(),
-        note: tom.note.clone(),
-    }
+        move_points: setup
+            .move_points
+            .map(|points| points.into_iter().map(|p| (p.x, p.y)).collect()),
+        expect_load: tom.expect.load,
+        expect_validate: tom.expect.validate,
+        expect_life: tom.expect.life,
+        note: tom.note,
+    })
 }
 
-/// `case.toml` body (no leading comment; caller may prepend).
-pub fn format_case_toml(d: &ProblemDraft) -> String {
-    let note_one_line: String = d
-        .note
-        .chars()
-        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
-        .collect();
-    let note_esc = note_one_line.replace('\\', "\\\\").replace('"', "\\\"");
-    format!(
-        r#"note = "{}"
-
-[expect]
-load = "{}"
-validate = "{}"
-life = "{}"
-"#,
-        note_esc, d.expect_load, d.expect_validate, d.expect_life
-    )
+pub fn format_case_toml(d: &ProblemDraft) -> Result<String, toml::ser::Error> {
+    toml::to_string(&CaseToml {
+        sgf: None,
+        note: d.note.clone(),
+        expect: ExpectToml {
+            load: d.expect_load.clone(),
+            validate: d.expect_validate.clone(),
+            life: d.expect_life.clone(),
+        },
+    })
 }

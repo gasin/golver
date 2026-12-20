@@ -12,8 +12,6 @@ pub enum ValidationError {
     FixedMarkWithoutStone,
     #[error("PlayerMissing")]
     PlayerMissing,
-    #[error("TargetMultiple")]
-    TargetMultiple,
     #[error("InvalidCoordinate: {0}")]
     InvalidCoordinate(String),
 }
@@ -28,7 +26,6 @@ impl ValidationError {
             ValidationError::TargetOnEmpty => "TargetOnEmpty",
             ValidationError::FixedMarkWithoutStone => "FixedMarkWithoutStone",
             ValidationError::PlayerMissing => "PlayerMissing",
-            ValidationError::TargetMultiple => "TargetMultiple",
             ValidationError::InvalidCoordinate(_) => "InvalidCoordinate",
         }
     }

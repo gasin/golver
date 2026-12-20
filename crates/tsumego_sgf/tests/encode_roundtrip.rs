@@ -1,5 +1,5 @@
 use tsumego_core::types::Point;
-use tsumego_sgf::{parse_sgf_to_problem, problem_to_sgf};
+use tsumego_sgf::parse_setup;
 
 fn assert_problem_eq(a: &tsumego_core::Problem, b: &tsumego_core::Problem) {
     assert_eq!(a.board.size, b.board.size);
@@ -14,13 +14,23 @@ fn assert_problem_eq(a: &tsumego_core::Problem, b: &tsumego_core::Problem) {
     }
 }
 
+fn check_roundtrip(sgf: &str) {
+    let before = parse_setup(sgf).unwrap();
+    let after = parse_setup(&before.to_sgf()).unwrap();
+    assert_problem_eq(&before.problem, &after.problem);
+    assert_eq!(before.targets, after.targets);
+    assert_eq!(before.move_points, after.move_points);
+}
+
+#[test]
+fn preserves_multiple_targets_and_explicit_area() {
+    check_roundtrip("(;SZ[5]PL[B]AB[cc][ee]AW[bc]TR[ee][cc]MA[bc]XQ[dd][dc])");
+}
+
 #[test]
 fn roundtrip_minimal() {
     let sgf = r#"(;SZ[5]PL[B]AB[cc]AW[bc][cb]TR[cc]MA[bc])"#;
-    let p = parse_sgf_to_problem(sgf).unwrap();
-    let out = problem_to_sgf(&p);
-    let p2 = parse_sgf_to_problem(&out).unwrap();
-    assert_problem_eq(&p, &p2);
+    check_roundtrip(sgf);
 }
 
 #[test]
@@ -31,8 +41,5 @@ AW[ab][ba]
 TR[bb]
 MA[ab]
 )"#;
-    let p = parse_sgf_to_problem(sgf).unwrap();
-    let out = problem_to_sgf(&p);
-    let p2 = parse_sgf_to_problem(&out).unwrap();
-    assert_problem_eq(&p, &p2);
+    check_roundtrip(sgf);
 }

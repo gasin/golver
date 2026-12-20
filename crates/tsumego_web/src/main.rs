@@ -1,60 +1,41 @@
 mod draft;
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use draft::{draft_to_problem, format_case_toml, load_case_folder, ProblemDraft};
+use draft::{draft_to_setup, format_case_toml, load_case_folder, ProblemDraft};
 use serde::Deserialize;
 use serde::Serialize;
 use tower_http::services::{ServeDir, ServeFile};
 use tsumego_core::format_problem;
 use tsumego_core::solver::tsumego_spec;
-use tsumego_sgf::{load_setup, load_sgf_fixture_cases, parse_setup, problem_with_move_points_to_sgf, Setup};
+use tsumego_sgf::{load_setup, load_sgf_fixture_cases, parse_setup, Setup, SgfFixtureCase};
 
 #[derive(Clone)]
 struct AppState {
     fixture_sgf_root: PathBuf,
 }
 
-#[derive(Debug, Clone)]
-struct FixtureCase {
-    slug: String,
-    file: String,
-    expected_load: String,
-    expected_validate: String,
-    expected_life: String,
-    note: String,
-}
-
 #[derive(Serialize)]
 struct CaseSummary {
     id: usize,
-    slug: String,
-    file: String,
-    expected_load: String,
-    expected_validate: String,
-    expected_life: String,
-    note: String,
+    #[serde(flatten)]
+    case: SgfFixtureCase,
 }
 
 #[derive(Serialize)]
 struct CaseDetail {
-    id: usize,
-    slug: String,
-    file: String,
-    expected_load: String,
-    expected_validate: String,
-    expected_life: String,
+    #[serde(flatten)]
+    summary: CaseSummary,
     actual_load: String,
     actual_validate: String,
     actual_life: String,
     board_text: Option<String>,
-    note: String,
 }
 
 #[derive(Serialize)]
@@ -107,16 +88,7 @@ fn fixture_write_allowed() -> bool {
 
 fn preview_from_sgf_str(sgf: &str) -> PreviewResponse {
     match parse_setup(sgf) {
-        Ok(setup) => {
-            let (actual_validate, actual_life) = evaluate_problem(&setup);
-            PreviewResponse {
-                actual_load: "ok".into(),
-                actual_validate,
-                actual_life,
-                board_text: Some(format_problem(&setup.problem)),
-                generated_sgf: None,
-            }
-        }
+        Ok(setup) => preview_setup(&setup, None),
         Err(e) => PreviewResponse {
             actual_load: e.stable_tag().to_string(),
             actual_validate: "-".into(),
@@ -124,6 +96,17 @@ fn preview_from_sgf_str(sgf: &str) -> PreviewResponse {
             board_text: None,
             generated_sgf: None,
         },
+    }
+}
+
+fn preview_setup(setup: &Setup, generated_sgf: Option<String>) -> PreviewResponse {
+    let (actual_validate, actual_life) = evaluate_problem(setup);
+    PreviewResponse {
+        actual_load: "ok".into(),
+        actual_validate,
+        actual_life,
+        board_text: Some(format_problem(&setup.problem)),
+        generated_sgf,
     }
 }
 
@@ -143,18 +126,9 @@ fn evaluate_problem(setup: &Setup) -> (String, String) {
 }
 
 fn checked_sgf(draft: &ProblemDraft) -> Result<String, String> {
-    let problem = draft_to_problem(draft)?;
-    let targets = vec![problem.target];
-    let setup = Setup {
-        problem,
-        targets,
-        move_points: draft.move_points(),
-    };
+    let setup = draft_to_setup(draft)?;
     setup.game()?;
-    Ok(problem_with_move_points_to_sgf(
-        &setup.problem,
-        setup.move_points.as_deref(),
-    ))
+    Ok(setup.to_sgf())
 }
 
 #[tokio::main]
@@ -202,20 +176,12 @@ async fn main() {
 }
 
 async fn cases(State(state): State<AppState>) -> impl IntoResponse {
-    match read_cases(&state.fixture_sgf_root) {
+    match load_sgf_fixture_cases(&state.fixture_sgf_root) {
         Ok(list) => {
             let out: Vec<CaseSummary> = list
                 .into_iter()
                 .enumerate()
-                .map(|(id, c)| CaseSummary {
-                    id,
-                    slug: c.slug,
-                    file: c.file,
-                    expected_load: c.expected_load,
-                    expected_validate: c.expected_validate,
-                    expected_life: c.expected_life,
-                    note: c.note,
-                })
+                .map(|(id, case)| CaseSummary { id, case })
                 .collect();
             Json(out).into_response()
         }
@@ -224,11 +190,11 @@ async fn cases(State(state): State<AppState>) -> impl IntoResponse {
 }
 
 async fn case_detail(State(state): State<AppState>, AxumPath(id): AxumPath<usize>) -> impl IntoResponse {
-    let list = match read_cases(&state.fixture_sgf_root) {
+    let list = match load_sgf_fixture_cases(&state.fixture_sgf_root) {
         Ok(v) => v,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     };
-    let Some(c) = list.get(id).cloned() else {
+    let Some(c) = list.into_iter().nth(id) else {
         return (StatusCode::NOT_FOUND, format!("case id {} not found", id)).into_response();
     };
 
@@ -248,17 +214,11 @@ async fn case_detail(State(state): State<AppState>, AxumPath(id): AxumPath<usize
     };
 
     Json(CaseDetail {
-        id,
-        slug: c.slug,
-        file: c.file,
-        expected_load: c.expected_load,
-        expected_validate: c.expected_validate,
-        expected_life: c.expected_life,
+        summary: CaseSummary { id, case: c },
         actual_load,
         actual_validate,
         actual_life,
         board_text,
-        note: c.note,
     })
     .into_response()
 }
@@ -282,14 +242,15 @@ async fn preview_sgf(Json(body): Json<PreviewSgfBody>) -> impl IntoResponse {
 }
 
 async fn preview_draft(Json(draft): Json<ProblemDraft>) -> impl IntoResponse {
-    match checked_sgf(&draft) {
-        Ok(sgf) => {
-            let mut r = preview_from_sgf_str(&sgf);
-            r.generated_sgf = Some(sgf);
-            Json(r).into_response()
-        }
-        Err(e) => (StatusCode::BAD_REQUEST, e).into_response(),
+    let setup = match draft_to_setup(&draft) {
+        Ok(setup) => setup,
+        Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
+    };
+    let preview = preview_setup(&setup, Some(setup.to_sgf()));
+    if preview.actual_validate != "ok" {
+        return (StatusCode::BAD_REQUEST, preview.actual_validate).into_response();
     }
+    Json(preview).into_response()
 }
 
 async fn import_sgf(Json(body): Json<PreviewSgfBody>) -> impl IntoResponse {
@@ -341,6 +302,10 @@ async fn save_fixture_case(
         Ok(sgf) => sgf,
         Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
     };
+    let toml = match format_case_toml(&draft) {
+        Ok(text) => text,
+        Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    };
     let case_dir = state.fixture_sgf_root.join("cases").join(&slug);
     if let Err(e) = std::fs::create_dir_all(&case_dir) {
         return (
@@ -356,7 +321,6 @@ async fn save_fixture_case(
         )
             .into_response();
     }
-    let toml = format_case_toml(&draft);
     if let Err(e) = std::fs::write(case_dir.join("case.toml"), toml) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -365,21 +329,6 @@ async fn save_fixture_case(
             .into_response();
     }
     Json(SaveOkResponse { ok: true, slug }).into_response()
-}
-
-fn read_cases(fixture_sgf_root: &Path) -> Result<Vec<FixtureCase>, String> {
-    let raw = load_sgf_fixture_cases(fixture_sgf_root)?;
-    Ok(raw
-        .into_iter()
-        .map(|c| FixtureCase {
-            slug: c.slug,
-            file: c.file,
-            expected_load: c.expected_load,
-            expected_validate: c.expected_validate,
-            expected_life: c.expected_life,
-            note: c.note,
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -400,5 +349,23 @@ mod tests {
         let preview = preview_from_sgf_str(&checked_sgf(&draft).unwrap());
         assert_eq!(preview.actual_validate, "ok");
         assert_eq!(preview.actual_life, "Dead");
+    }
+
+    #[test]
+    fn editor_rejects_multiple_targets_without_dropping_them() {
+        let sgf = "(;SZ[5]PL[B]AB[cc][ee]TR[cc][ee]XQ[dd])";
+        assert_eq!(draft::import_sgf(sgf).unwrap_err(), "TargetMultiple");
+    }
+
+    #[test]
+    fn editor_writes_the_shared_manifest_format() {
+        let mut draft = draft::import_sgf("(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])").unwrap();
+        draft.note = "First line\nQuoted \"note\"".into();
+        draft.expect_life = "Dead".into();
+        let text = format_case_toml(&draft).unwrap();
+        let case: tsumego_sgf::CaseToml = toml::from_str(&text).unwrap();
+        assert_eq!(case.note, draft.note);
+        assert_eq!(case.expect.life, "Dead");
+        assert_eq!(case.sgf, None);
     }
 }

@@ -3,14 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// One row of golden expectations, loadable from the `cases/` directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SgfFixtureCase {
     /// Directory name under `fixtures/sgf/cases/`.
     pub slug: String,
-    /// Path to `.sgf` relative to `fixtures/sgf/` (for `load_problem`).
+    /// Path to `.sgf` relative to `fixtures/sgf/` (for `load_setup`).
     pub file: String,
     pub expected_load: String,
     pub expected_validate: String,
@@ -19,27 +19,27 @@ pub struct SgfFixtureCase {
     pub note: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct CaseToml {
+#[derive(Debug, Deserialize, Serialize)]
+pub struct CaseToml {
     /// Path relative to `fixtures/sgf/`. Omit if `problem.sgf` exists next to this file.
-    sgf: Option<String>,
-    expect: ExpectToml,
+    pub sgf: Option<String>,
+    pub expect: ExpectToml,
     #[serde(default)]
-    note: String,
+    pub note: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct ExpectToml {
-    load: String,
-    validate: String,
-    life: String,
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ExpectToml {
+    pub load: String,
+    pub validate: String,
+    pub life: String,
 }
 
 /// Load every `fixtures/sgf/cases/*/case.toml` under `fixtures_sgf_root`, sorted by `slug`.
 pub fn load_sgf_fixture_cases(fixtures_sgf_root: &Path) -> Result<Vec<SgfFixtureCase>, String> {
     let cases_dir = fixtures_sgf_root.join("cases");
-    let read_dir = std::fs::read_dir(&cases_dir)
-        .map_err(|e| format!("read_dir {}: {}", cases_dir.display(), e))?;
+    let read_dir =
+        std::fs::read_dir(&cases_dir).map_err(|e| format!("read_dir {}: {}", cases_dir.display(), e))?;
 
     let mut dirs: Vec<PathBuf> = read_dir
         .filter_map(|e| e.ok())
