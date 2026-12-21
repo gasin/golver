@@ -14,11 +14,9 @@ The SGF supplies an explicit playing area (`XQ`). The defender owns the targets 
 
 Dynamic value and line searches propagate terminal proofs separately with and without ko threats. With the CNN enabled they also try [finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) on the same graph and budget. Order by predicted proof cost and double the depth after trying both sides. A root proof settles the value.
 
-Since the last local expansion or start, count generation requests for expanded but unclosed positions. When these exceed fresh expansions, [expand locally](../crates/tsumego_core/src/solver/spec_engine/board_builder/closed_region.rs) up to known irreversible transitions and closed positions, record strongly connected component exits and resume the comparison.
-
 ### All first moves and memory limits
 
-[Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) skips local batch expansion. It covers all legal first moves in two batches.
+[Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) covers all legal first moves in two batches.
 
 1. Within the [restricted candidate set](SEARCH_RULES.md#geometry), try moves with more on-board neighbors on the trimmed board first, ignoring occupancy. Keep generation order on ties and try pass last in this batch.
 2. Evaluate every legal placement omitted by the area, dame or pocket rules in row-major order.
@@ -108,7 +106,7 @@ A finite terminal proof needs one witness on the winner’s turn and all retaine
 
 Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Filter disabled threat moves on read. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 
-Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones, or leaving a strongly connected component. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
+Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones. In a completed breadth-first graph, leaving a strongly connected component also resets interval history. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
 
 ## Output and budget
 

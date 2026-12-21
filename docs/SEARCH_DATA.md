@@ -39,8 +39,6 @@ An all-ones offset denotes an unexpanded node. A move at the banned point needs 
 
 Cache unchecked, ongoing, alive or dead per layout. Share life checks across separated regions by target-side stones and survivors. Enclosed death requires the full layout. Skip that test if already ruled out during generation and copy terminal status into the expanded node.
 
-[Local expansion](../crates/tsumego_core/src/solver/spec_engine/board_builder/closed_region.rs) tracks IDs, local indices and closure. Mark strongly connected component exits irreversible. Graph completion retains layout, position and edge arrays and releases temporary indices.
-
 ### Suspended comparisons
 
 `Frame` holds unresolved moves, proof and disproof numbers, selected child, runner-up disproof number and best rejected move and bound. `Branch` stores parent edge index, point, initial disproof number, priority and ordering score. Allocate a child frame only on first suspension. Drop suspended work when the comparison finishes.

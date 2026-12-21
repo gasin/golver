@@ -659,11 +659,6 @@ pub enum OutputMode {
     InitialValues,
 }
 
-struct DemandTraversal {
-    rechecks: u64,
-    work_at_closure: u64,
-}
-
 pub(super) struct Search<'a> {
     board: BoardContext,
     reply_history: reply_history::ReplyHistory,
@@ -683,7 +678,7 @@ pub(super) struct Search<'a> {
     )>,
     board_graph: BoardGraph,
     pending_graph: Option<Box<BoardBuilder>>,
-    demand_traversal: Option<DemandTraversal>,
+    solving_demand_root: bool,
     guidance: finite_proof::Guidance<'a>,
     move_order: Option<MoveOrder<'a>>,
     board_examples: Option<BoardExamples>,
@@ -709,7 +704,7 @@ impl<'a> Search<'a> {
             initial_value_observer: None,
             board_graph: BoardGraph::default(),
             pending_graph: None,
-            demand_traversal: None,
+            solving_demand_root: false,
             guidance: finite_proof::Guidance::default(),
             move_order: None,
             board_examples: None,
@@ -827,7 +822,7 @@ impl<'a> Search<'a> {
                     let winner = graph.terminal(&mut self.board, id as usize)?;
                     if let Some(winner) = winner {
                         graph.prove_terminal(id as usize, winner)?;
-                        if self.demand_traversal.is_some() && graph.root_winner().is_some() {
+                        if self.solving_demand_root && graph.root_winner().is_some() {
                             return Err(DEMAND_ROOT_PROVEN);
                         }
                     }
@@ -853,29 +848,8 @@ impl<'a> Search<'a> {
         if !graph.nodes[id].expanded() {
             graph.expand(&mut self.board, id)?;
             self.guidance.advance(&mut self.board, graph)?;
-            if self.demand_traversal.is_some() && self.guidance.winner(graph).is_some() {
+            if self.solving_demand_root && self.guidance.winner(graph).is_some() {
                 return Err(DEMAND_ROOT_PROVEN);
-            }
-            return Ok(());
-        }
-        if let Some(traversal) = &mut self.demand_traversal {
-            if !graph.region_closed(id) {
-                traversal.rechecks += 1;
-                // When rechecks outpace new expansions, complete just this
-                // region and resume the exact search at the same position.
-                if traversal.rechecks > self.board.metrics.board_states - traversal.work_at_closure
-                {
-                    if graph
-                        .complete_region(&mut self.board, &mut self.guidance, id)?
-                        .is_some()
-                    {
-                        return Err(DEMAND_ROOT_PROVEN);
-                    }
-                    self.demand_traversal = Some(DemandTraversal {
-                        rechecks: 0,
-                        work_at_closure: self.board.metrics.board_states,
-                    });
-                }
             }
         }
         Ok(())
@@ -988,7 +962,7 @@ impl<'a> Search<'a> {
             let Some(winner) = graph.inspect_child_terminal(&mut self.board, id)? else {
                 continue;
             };
-            if self.demand_traversal.is_some() && graph.root_winner().is_some() {
+            if self.solving_demand_root && graph.root_winner().is_some() {
                 return Err(DEMAND_ROOT_PROVEN);
             }
             if winner == mover {
@@ -1546,13 +1520,10 @@ impl<'a> Search<'a> {
             graph.enable_phase_proofs(true);
             self.pending_graph = Some(Box::new(graph));
             p.node = Some(0);
-            self.demand_traversal = Some(DemandTraversal {
-                rechecks: 0,
-                work_at_closure: 0,
-            });
+            self.solving_demand_root = true;
             self.guidance.start(root.turn);
             let value = self.dfpn_value(p, &mut Epoch::default());
-            self.demand_traversal = None;
+            self.solving_demand_root = false;
             let value = match value {
                 Err(DEMAND_ROOT_PROVEN) => {
                     let graph = self.pending_graph.as_ref().expect("on-demand graph");
