@@ -1,6 +1,6 @@
 # golver documentation
 
-[Try a problem](../README.md#try-a-position) · [Prepare an SGF](../crates/tsumego_sgf/README.md) · [Report a result](../CONTRIBUTING.md)
+[Try a problem](../README.md#try-a-position) · [Prepare an SGF](../crates/tsumego_sgf/README.md) · [Report a result](https://github.com/gasin/golver/issues/new/choose)
 
 ## Where to start
 

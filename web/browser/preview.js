@@ -92,7 +92,7 @@ function selectedFixture() {
 
 function updateExamples() {
   const specification = document.createElement('optgroup');
-  specification.label = t('仕様書の例題', 'Model examples');
+  specification.label = t('仕様書の例題', 'Specification examples');
   const recommended = document.createElement('optgroup');
   recommended.label = t('その他のサンプル', 'More examples');
   for (const [index, fixture] of defaults.entries()) {

@@ -1,22 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Third-party licenses · golver</title>
+  <title data-en="Third-party licenses — golver">第三者ライセンス — golver</title>
   <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="site-bar">
       <div class="brand"><strong>golver</strong></div>
-      <a class="spec-link" href="./license.html">Back to license</a>
+      <nav class="site-nav" aria-label="案内" data-en-label="Navigation">
+        <a class="spec-link" href="./license.html" data-en="Back to license">ライセンスに戻る</a>
+        <button type="button" id="language">English</button>
+      </nav>
     </div>
   </header>
   <main class="reference-page license-page">
-    <h1>Third-party licenses</h1>
+    <h1 data-en="Third-party licenses">第三者ライセンス</h1>
     {{#each licenses}}
-    <section>
+    <section lang="en">
       <h2>{{name}}</h2>
       <p>{{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}</p>
       <pre>{{text}}</pre>

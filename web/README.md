@@ -24,7 +24,7 @@ The build generates `third-party-licenses.html` from the Wasm crate's dependenci
 
 ### Browser behavior
 
-- The language defaults to Japanese for Japanese browsers and English otherwise. The language switch saves a preference locally. The URL parameter `?lang=en` or `?lang=ja` takes precedence.
+- The language defaults to Japanese for Japanese browsers and English otherwise. The language switch saves a preference locally. The URL parameter `?lang=en` or `?lang=ja` takes precedence. Internal links carry the selected language, and links to the Tsumego Specification open the matching edition.
 - The picker includes examples in specification order, two 3×3 problems and five [generated problems](../docs/GENERATION.md). New positions start on a 9×9 board. Users can edit and save them in the browser.
 - Built-in examples have precomputed results. Opening a saved problem or leaving edit mode starts analysis. Trial moves preserve the history from the original position. A new move cancels the previous calculation.
 - A settled root has no moves to compare. Otherwise colors on the board and pass button show the value of each first move. The browser displays `Unknown` as **Unresolved** in English. Ko results show μ and β, each in pass and ko-threat order. If the solver establishes the overall value before running out of resources, it can display that value even when some moves remain unresolved.

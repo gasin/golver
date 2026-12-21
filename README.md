@@ -2,7 +2,7 @@
 
 golver is a proof-based solver for Go life-and-death problems (tsumego). It uses the [Tsumego Specification](https://gasin.github.io/tsumego-spec/introduction.html) to evaluate life, death and ko. Compare first moves and play out replies in your browser. Analysis runs on your device.
 
-[Open golver](https://golver.pages.dev/?lang=en) · [日本語で開く](https://golver.pages.dev/?lang=ja) · [Developer guide](docs/README.md) · [Report a problem](CONTRIBUTING.md)
+[Open golver](https://golver.pages.dev/?lang=en) · [Developer guide](docs/README.md) · [Report a problem](https://github.com/gasin/golver/issues/new/choose)
 
 ## Try a position
 
@@ -33,7 +33,7 @@ If the solver settles the position immediately, it shows the result with no firs
 
 **Unresolved** (`Unknown` in the CLI) means the solver could not establish the result. Time or memory limits can leave some moves unresolved even when the overall result is known.
 
-For two ko results, compare the two μ entries first, then the two β entries. Each pair lists passes before ko threats. At the first difference, a higher number favors the defender. See the [Tsumego Specification](https://gasin.github.io/tsumego-spec/spec/valuation.html) (Japanese) for the calculation.
+For two ko results, compare the two μ entries first, then the two β entries. Each pair lists passes before ko threats. At the first difference, a higher number favors the defender. See the [Tsumego Specification](https://gasin.github.io/tsumego-spec/spec/valuation.html) for the calculation.
 
 A neural network orders moves. Depth-first proof-number search determines the result. The solver applies [move restrictions and early decisions](docs/SEARCH_RULES.md#proof-status), some of which still rely on unproven assumptions.
 

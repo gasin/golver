@@ -7,11 +7,11 @@ export let language = valid(requested) ? requested : valid(saved) ? saved :
   navigator.language.startsWith('ja') ? 'ja' : 'en';
 export const t = (ja, en) => language === 'ja' ? ja : en;
 
-// Bind only static labels. The board and user-entered problem names stay intact.
+// Bind only static labels and links. The board and user-entered problem names stay intact.
 const labels = [];
-for (const element of document.querySelectorAll('[data-en], [data-en-label], [data-en-title], [data-en-placeholder]')) {
+for (const element of document.querySelectorAll('[data-en], [data-en-label], [data-en-title], [data-en-placeholder], [data-en-href]')) {
   for (const [attr, property] of [['en', 'textContent'], ['enLabel', 'ariaLabel'],
-    ['enTitle', 'title'], ['enPlaceholder', 'placeholder']]) {
+    ['enTitle', 'title'], ['enPlaceholder', 'placeholder'], ['enHref', 'href']]) {
     const en = element.dataset[attr];
     if (en === undefined) continue;
     const ja = element[property];
@@ -19,14 +19,16 @@ for (const element of document.querySelectorAll('[data-en], [data-en-label], [da
   }
 }
 
+// Setting link.href turns relative paths into absolute URLs. Collect them once.
+const localLinks = document.querySelectorAll('a[href^="./"]');
 const toggle = document.querySelector('#language');
 function apply() {
-  if (!document.querySelector('.license-page')) document.documentElement.lang = language;
+  document.documentElement.lang = language;
   for (const update of labels) update();
   for (const block of document.querySelectorAll('[data-language]')) {
     block.hidden = block.dataset.language !== language;
   }
-  for (const link of document.querySelectorAll('a[href^="./"]')) {
+  for (const link of localLinks) {
     const url = new URL(link.href);
     url.searchParams.set('lang', language);
     link.href = url;

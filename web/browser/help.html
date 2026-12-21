@@ -11,7 +11,10 @@
   <header class="site-header">
     <div class="site-bar">
       <div class="brand"><h1 data-en="About">ソルバについて</h1></div>
-      <a class="spec-link" href="./" data-en="Back to solver">ソルバに戻る</a>
+      <nav class="site-nav" aria-label="案内" data-en-label="Navigation">
+        <a class="spec-link" href="./" data-en="Back to solver">ソルバに戻る</a>
+        <button type="button" id="language">English</button>
+      </nav>
     </div>
   </header>
   <main class="reference-page">
@@ -22,7 +25,7 @@
       <li>The rectangle covering all stones and the playing area must fit in 128 intersections, including a one-point margin wherever the board allows.</li>
       <li>If the position is already settled, the list of first moves is empty. Otherwise the solver checks each legal first move in the selected area, including pass. Deeper in the search it skips some moves, including certain moves by the defender that fill the target’s liberties.</li>
       <li>Results depend on the selected position, area, move restrictions and early adjudication rules. The solver may establish life or death before capture or another formal end condition. Time or memory limits can leave results unresolved.</li>
-      <li>For ko, μ and β follow the <a href="https://gasin.github.io/tsumego-spec/introduction.html">tsumego specification (Japanese)</a>.</li>
+      <li>For ko, μ and β follow the <a href="https://gasin.github.io/tsumego-spec/spec/valuation.html">Tsumego Specification</a>.</li>
       <li>golver uses the <a href="./license.html">MIT License</a>. Include the copyright and permission notices when redistributing the software or substantial portions of it.</li>
       <li>Report issues on <a href="https://github.com/gasin/golver/issues/new/choose">GitHub</a> or contact <a href="https://x.com/_gacin">@_gacin on X</a>. Include steps to reproduce. Share only positions you can publish and omit GoTools data, including screenshots.</li>
     </ul>
@@ -33,7 +36,7 @@
       <li>計算はブラウザ内で行います。端末の性能やメモリ・時間の上限によって、難しい問題では結果が確定しないことがあります。</li>
       <li>生死をすぐに判定できる局面では、初手の一覧は表示されません。それ以外の局面では、着手範囲内の合法手とパスを比較します。各初手の先を読むときは、守り側の対象駄目などを候補から省きます。</li>
       <li>「生き」「死に」「コウ」の確定結果は、指定した局面・着手範囲と、golver の着手制限・早期判定を前提に計算します。</li>
-      <li>コウの μ と β は<a href="https://gasin.github.io/tsumego-spec/introduction.html" data-en="Model (JA)">詰碁仕様</a>の表記に従います。</li>
+      <li>コウの μ と β は<a href="https://gasin.github.io/tsumego-spec/ja/spec/valuation.html">詰碁仕様</a>の表記に従います。</li>
       <li>盤面から先の生死を確定できる場合は、対象石の捕獲など、詰碁仕様で定める終端に至る前に生き・死にを判定することがあります。</li>
       <li>golver は<a href="./license.html">MITライセンス</a>で提供しています。ソフトウェアの複製または重要な部分を再配布する際は、著作権表示と許諾表示を含めてください。</li>
       <li>不具合は再現手順を添えて<a href="https://github.com/gasin/golver/issues/new/choose">GitHub</a> または X の <a href="https://x.com/_gacin">@_gacin</a> にご報告ください。共有する局面は公開できるものに限ってください。GoTools の問題は画像も含めて掲載しないでください。</li>

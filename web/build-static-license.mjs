@@ -6,7 +6,7 @@ function escapeHtml(text) {
 }
 
 function renderBlock(block) {
-  return `<p>${escapeHtml(block.replace(/\r?\n/g, " "))}</p>`;
+  return `<p lang="en">${escapeHtml(block.replace(/\r?\n/g, " "))}</p>`;
 }
 
 const output = process.argv[2];
@@ -15,11 +15,11 @@ const [title, ...blocks] = license.trim().split(/\r?\n[ \t]*\r?\n/);
 const sections = blocks.map((block) => `    ${renderBlock(block.trim())}`).join("\n");
 
 writeFileSync(join(output, "license.html"), `<!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(title)}</title>
+  <title data-en="${escapeHtml(title)} — golver">MITライセンス — golver</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./i18n.js"></script>
 </head>
@@ -27,11 +27,14 @@ writeFileSync(join(output, "license.html"), `<!doctype html>
   <header class="site-header">
     <div class="site-bar">
       <div class="brand"><strong>golver</strong></div>
-      <a class="spec-link" href="./" data-en="Back to solver">ソルバに戻る</a>
+      <nav class="site-nav" aria-label="案内" data-en-label="Navigation">
+        <a class="spec-link" href="./" data-en="Back to solver">ソルバに戻る</a>
+        <button type="button" id="language">English</button>
+      </nav>
     </div>
   </header>
   <main class="reference-page license-page">
-    <h1>${escapeHtml(title)}</h1>
+    <h1 data-en="${escapeHtml(title)}">MITライセンス</h1>
 ${sections}
     <p><a href="./third-party-licenses.html" data-en="Third-party licenses">第三者ライセンス</a></p>
   </main>
