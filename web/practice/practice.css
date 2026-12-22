@@ -67,7 +67,6 @@ section {display:block}
 #ko-details th, #ko-details td {padding:7px 3px}
 #ko-details tbody td {border-top:1px solid #e2e8e3}
 #ko-details thead {background:#e6ede4}
-#ko-details p {margin:7px 0 0; font-size:13px}
 #ko-details a {display:inline-block; background:none; border:0; padding:8px 0; font-size:14px;
   text-decoration:underline; text-underline-offset:3px}
 #controls {margin-top:14px; flex-wrap:wrap}
