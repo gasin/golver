@@ -41,10 +41,8 @@ function prepare(puzzles, width, expected) {
   });
 }
 
-const withRules = file => read(file).replace('<!-- RULES -->', () => read('rules.html'));
-
 function page(collection, positions) {
-  return withRules('practice.html')
+  return read('practice.html').replace('<!-- RULES -->', () => read('rules.html'))
     .replaceAll('TITLE_JA',()=>escape(collection.title.ja))
     .replaceAll('TITLE_EN',()=>escape(collection.title.en))
     .replace('/* WIDTH */',String(collection.width))
@@ -71,7 +69,7 @@ if (site) {
     console.log(`Verified ${puzzles.length} ${id} problems in Wasm`);
   }
   assert(cards.length);
-  writeFileSync(join(out,'index.html'),withRules('index.html').replace('<!-- COLLECTIONS -->',()=>cards.join('\n')));
+  writeFileSync(join(out,'index.html'),read('index.html').replace('<!-- COLLECTIONS -->',()=>cards.join('\n')));
 } else {
   // Keep the single-file review copy available for generated runs before publication.
   const records = readFileSync(join(arg,'puzzles.jsonl'),'utf8').trim().split('\n').map((line,i)=>{
@@ -88,8 +86,7 @@ if (site) {
   const html = page(collection,prepare(records,4,records))
     .replace(/<link rel="stylesheet".*$/gm,'')
     .replace('</head>',()=>`<style>${read('../browser/style.css')}\n${read('practice.css')}</style></head>`)
-    .replace(/<a class="spec-link".*<\/a>/g,'')
-    .replace(/<a href="\.\/\.\.\/\.\.\/"[^>]*>golver<\/a>/,'golver')
+    .replace(/<nav class="service-switch"[^>]*>[\s\S]*?<\/nav>/,'')
     .replace('<script type="module">',()=>`<template id="license-notices"><pre>${escape(read('../../LICENSE'))}</pre>${notices.slice(notices.indexOf('>')+1)}</template><script>`)
     .replace("import { t } from '../../i18n.js';",()=>read('../browser/i18n.js').replace(/^export /gm,'')
       .replace("navigator.language.startsWith('ja') ? 'ja' : 'en'", "'ja'")

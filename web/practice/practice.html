@@ -9,16 +9,20 @@
 </head>
 <body>
 <header class="site-header">
-  <div class="site-bar">
-    <div class="brand"><h1><a href="./../../" aria-label="golver ソルバ" data-en-label="golver solver">golver</a></h1></div>
-    <nav class="site-nav">
-      <a class="spec-link" href="./../" data-en="Practice">問題集</a>
-      <button id="show-rules" class="spec-link" aria-haspopup="dialog" aria-controls="rule-dialog" data-en="Basic rules">基本ルール</button>
-      <button id="language">English</button>
+  <div class="site-bar service-bar">
+    <div class="brand"><h1>golver</h1></div>
+    <nav class="service-switch" aria-label="サービス" data-en-label="Services">
+      <a href="./../../" data-en="Solver">詰碁ソルバ</a>
+      <a href="./../" aria-current="location" data-en="Practice">詰碁集</a>
     </nav>
+    <button type="button" id="language">English</button>
   </div>
 </header>
 <main>
+<div class="collection-heading">
+  <h2 data-en="TITLE_EN">TITLE_JA</h2>
+  <button id="show-rules" class="spec-link" aria-haspopup="dialog" aria-controls="rule-dialog" data-en="Basic rules">基本ルール</button>
+</div>
 <nav class="pager">
   <button id="prev" data-en="‹ Prev">‹ 前へ</button>
   <select id="pick" aria-label="TITLE_JA" data-en-label="TITLE_EN"></select>

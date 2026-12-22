@@ -9,15 +9,13 @@
 </head>
 <body>
   <header class="site-header">
-    <div class="site-bar">
+    <div class="site-bar service-bar">
       <div class="brand"><h1>golver</h1></div>
-      <nav class="site-nav solver-nav" aria-label="案内" data-en-label="Navigation">
-        <a class="spec-link" href="./practice/" data-en="Practice">詰碁練習</a>
-        <a class="spec-link" href="./help.html" data-en="About">ソルバについて</a>
-        <a class="spec-link" href="https://gasin.github.io/tsumego-spec/ja/introduction.html"
-           data-en-href="https://gasin.github.io/tsumego-spec/introduction.html" data-en="Specification">詰碁仕様</a>
-        <button type="button" id="language">English</button>
+      <nav class="service-switch" aria-label="サービス" data-en-label="Services">
+        <span aria-current="page" data-en="Solver">詰碁ソルバ</span>
+        <a href="./practice/" data-en="Practice">詰碁集</a>
       </nav>
+      <button type="button" id="language">English</button>
     </div>
   </header>
 
@@ -109,6 +107,9 @@
 
   <footer class="site-footer">
     <nav aria-label="golverについて" data-en-label="About golver">
+      <a href="./help.html" data-en="About the solver">ソルバについて</a>
+      <a href="https://gasin.github.io/tsumego-spec/ja/introduction.html"
+         data-en-href="https://gasin.github.io/tsumego-spec/introduction.html" data-en="Specification">詰碁仕様</a>
       <a href="https://github.com/gasin/golver">GitHub</a>
       <a href="./references.html" data-en="References">参考資料</a>
       <a href="./license.html" data-en="License">ライセンス</a>
