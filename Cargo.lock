@@ -789,6 +789,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tsumego_generator"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde_json",
+ "tsumego_core",
+ "tsumego_sgf",
+]
+
+[[package]]
 name = "tsumego_sgf"
 version = "0.1.0"
 dependencies = [

@@ -5,6 +5,7 @@ members = [
     "crates/tsumego_sgf",
     "crates/tsumego_fixtures",
     "crates/tsumego_cli",
+    "crates/tsumego_generator",
     "crates/tsumego_web",
     "crates/tsumego_wasm",
 ]

@@ -1,6 +1,8 @@
 import unittest
+from unittest.mock import patch
 
-from .rank_surprises import close_mistakes, compare, qualifies, query, reply_position, shortlist, transform
+from .rank_surprises import (close_mistakes, compare, hidden_candidates, hidden_replies,
+                             qualifies, query, reply_position, shortlist, transform)
 
 
 class PolicyTests(unittest.TestCase):
@@ -70,3 +72,31 @@ class PolicyTests(unittest.TestCase):
         self.assertNotIn('ab', child['black'])
         self.assertEqual(child['turn'], 'B')
         self.assertEqual(set(child['refutations']), {'db'})
+
+    def test_hidden_replies_require_two_unexpected_responses(self):
+        def step(move):
+            return dict(move=move, legal=4, choices={move: 1})
+        branch = dict(score=2, steps=[step('ad'), step('ac'), step('aa')])
+        row = dict(black=[], white=[], area=['aa', 'ab', 'ac', 'ad'], turn='B',
+                   steps=[step('aa'), step('ab'), step('ac')],
+                   refutations={'ab': branch}, prior=dict(rank=2, top='ab'))
+        self.assertTrue(hidden_candidates(row))
+        self.assertFalse(hidden_candidates(dict(row, steps=row['steps'][:2])))
+        self.assertFalse(hidden_candidates(dict(row, steps=[step('pass')]*3)))
+
+        def run(main_rank, wrong_rank):
+            def policies(batch, cmd, views):
+                if batch == [row]:
+                    yield row
+                    return
+                self.assertEqual([r['black'] for r in batch], [['aa'], ['ab']])
+                self.assertEqual([r['steps'][0]['move'] for r in batch], ['ab', 'ad'])
+                for rank in (main_rank, wrong_rank):
+                    yield dict(prior=dict(rank=rank))
+            with patch(hidden_replies.__module__ + '.evaluate', policies):
+                return list(hidden_replies([row], [], 8))
+        self.assertEqual(run(2, 3)[0]['policy_mistake'], 'ab')
+        self.assertFalse(run(1, 3))
+        self.assertFalse(run(2, 1))
+        branch['score'] = 1
+        self.assertFalse(run(2, 3))

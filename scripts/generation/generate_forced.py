@@ -79,6 +79,21 @@ def forced_replies(item):
     return count
 
 
+def different_reply_mistakes(item):
+    """Wrong placements that cannot be punished at the solution point."""
+    answer = item['steps'][0]['move']
+    if answer == 'pass':
+        return []
+    mistakes = []
+    for move, branch in item['refutations'].items():
+        # The engine lists every reply beating the original value, including
+        # suboptimal punishments. A terminal mistake needs no reply.
+        punishments = branch['steps'][0]['choices'] if branch['steps'] else branch['stop']
+        if punishments and answer not in punishments:
+            mistakes.append(move)
+    return mistakes
+
+
 def distinct_counters(item):
     """Group wrong moves by the unique reply that reverses life and death.
 
@@ -170,6 +185,8 @@ def main():
     p.add_argument('--seed', type=int, default=2026)
     p.add_argument('--min-empty', type=int, default=0, help='minimum empty points in XQ before play')
     p.add_argument('--max-empty', type=int, help='maximum empty points in XQ before play')
+    p.add_argument('--require-different-reply', action='store_true',
+                   help='require a wrong placement that needs a reply away from the solution point')
     p.add_argument('--min-counters', type=int, default=0,
                    help='require this many different forced refutations (with --refutations)')
     p.add_argument('--ko-only', action='store_true', help='keep only puzzles with a ko result')
@@ -189,6 +206,8 @@ def main():
         p.error('--min-forced-replies must be nonnegative')
     if args.ko_only and args.min_counters:
         p.error('--min-counters requires an unconditional life or death result')
+    if args.require_different_reply and not args.refutations:
+        p.error('--require-different-reply requires --refutations')
     if args.min_counters and not args.refutations:
         p.error('--min-counters requires --refutations')
     if min(args.min_empty, args.min_counters) < 0 or (args.max_empty is not None and args.max_empty < args.min_empty):
@@ -219,6 +238,10 @@ def main():
                         item['counters'] = distinct_counters(item)
                         if len(item['counters']) < args.min_counters:
                             continue
+                    if args.require_different_reply:
+                        item['different_reply_mistakes'] = different_reply_mistakes(item)
+                        if not item['different_reply_mistakes']:
+                            continue
                     kept.append(item)
             else:
                 counts[status] += 1
@@ -237,6 +260,8 @@ def main():
         meta['race'] = True
     if args.black_neighbors:
         meta['black_neighbors'] = True
+    if args.require_different_reply:
+        meta['require_different_reply'] = True
     if args.refutations:
         meta['balance_counts'] = Counter(str(item['balance']) for item in kept)
     (args.output/'run.json').write_text(json.dumps(meta, indent=2))

@@ -112,16 +112,21 @@ def close_mistakes(row):
             and all(len(s['choices']) == 1 for s in b['steps'][:5])]
 
 
-def reply_position(row):
-    """Reconstruct the policy mask after the unique first board play.
+def reply_position(row, mistake=None):
+    """Reconstruct the policy mask after the solution or a wrong first play.
 
     No resources have been exhausted. An immediate ko recapture is legal.
     Check the number of moves against the solver, including its pass.
     """
     black, white, area = (points(row[k]) for k in ('black', 'white', 'area'))
-    first, reply = row['steps'][:2]
+    if mistake is None:
+        first, reply = row['steps'][:2]
+        move = first['move']
+    else:
+        move = mistake
+        reply = row['refutations'][mistake]['steps'][0]
     played, responding = (black, white) if row['turn'] == 'B' else (white, black)
-    played.update(points([first['move']]))
+    played.update(points([move]))
     for chain in list(chains(responding)):
         if not adjacent(chain) - played:
             responding.difference_update(chain)
@@ -137,6 +142,34 @@ def reply_position(row):
         raise ValueError('reply mask and solver disagree')
     return dict(black=coords(black), white=coords(white), turn='W' if row['turn'] == 'B' else 'B',
                 steps=[reply], refutations={m: {} for m in moves if m != reply['move']})
+
+
+def hidden_candidates(row):
+    """A unique opening, a unique reply and a playable third move on the main line."""
+    steps = row['steps']
+    return (len(steps) >= 3 and all(len(s['choices']) == 1 and s['move'] != 'pass'
+                                    for s in steps[:3]))
+
+
+def hidden_replies(rows, cmd, views):
+    """The policy misses the opening and both the defense and the punishment."""
+    candidates = []
+    positions = []
+    for row in evaluate(rows, cmd, views):
+        move = row['prior']['top']
+        branch = row['refutations'].get(move)
+        if (row['prior']['rank'] == 1 or not branch or branch['score'] < 2
+                or any(s['move'] == 'pass' for s in branch['steps'][:3])):
+            continue
+        candidates.append((row, move))
+        positions.extend([reply_position(row), reply_position(row, move)])
+    if not candidates:
+        return
+    replies = iter(evaluate(positions, cmd, views))
+    for row, move in candidates:
+        best, punishment = next(replies)['prior'], next(replies)['prior']
+        if best['rank'] > 1 and punishment['rank'] > 1:
+            yield dict(row, reply_prior=best, policy_mistake=move, punishment_prior=punishment)
 
 
 def close_ko(rows, cmd, views):
@@ -163,6 +196,8 @@ def main():
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--views', type=int, choices=[1, 8], default=8)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--hidden-replies', action='store_true',
+                      help='require the policy to miss the first move and replies to both the solution and its favorite')
     mode.add_argument('--close-ko', action='store_true',
                       help='require a plausible worse ko and a non-obvious best reply')
     mode.add_argument('--third-move', action='store_true',
@@ -172,12 +207,19 @@ def main():
            '-override-config', 'numSearchThreadsPerAnalysisThread=1,nnRandomize=false,nnCacheSizePowerOfTwo=14']
     with args.puzzles.open() as f:
         source = map(json.loads, f)
-        if args.close_ko:
+        if args.hidden_replies:
+            rows = [r for r in source if hidden_candidates(r)]
+            if any('refutations' not in r for r in rows):
+                parser.error('--hidden-replies requires puzzles generated with --refutations')
+        elif args.close_ko:
             rows = [r for r in source if close_mistakes(r)]
         else:
             rows = list(shortlist(source, third_move=args.third_move))
     keep = []
     for start in range(0, len(rows), 64):
+        if args.hidden_replies:
+            keep.extend(hidden_replies(rows[start:start+64], cmd, args.views))
+            continue
         if args.close_ko:
             keep.extend(close_ko(rows[start:start+64], cmd, args.views))
             continue
