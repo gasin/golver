@@ -2,7 +2,7 @@
 
 The [public site](https://golver.pages.dev/?lang=en) runs the Rust solver in the browser via WebAssembly. The separate [local server](#local-fixture-editor) provides an Axum fixture viewer and a React/Vite editor.
 
-Edit [browser/](browser/) for the public site and [local/](local/) for the native editor. Build scripts live here in `web/`. Cloudflare serves `web/dist-static/` and Axum serves `web/local/dist/`.
+Edit [browser/](browser/) for the public solver, [practice/](practice/) for interactive problems and [local/](local/) for the native editor. Build scripts live here in `web/`. Cloudflare serves `web/dist-static/` and Axum serves `web/local/dist/`.
 
 ## Build the static site
 
@@ -21,6 +21,15 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 [Open Sample 1 locally](http://127.0.0.1:8000/?lang=en&example=generated-001). The build uses a 10-million-evaluation verification budget. Passing the native CLI enables comparisons against Wasm for the value, an optimal line and the values of all legal first moves. Run `node web/bench-static-fixtures.mjs 5` after building to measure performance.
 
 The build generates `third-party-licenses.html` from the Wasm crate's dependencies with [cargo-about](https://embarkstudios.github.io/cargo-about/). Review [about.toml](about.toml) if a new dependency requires another license.
+
+### Problems
+
+[Practice locally](http://127.0.0.1:8000/practice/?lang=en) with the
+[generated collections](../docs/GENERATION.md). The build verifies each
+problem’s unique opening and full value. The practice worker loads the same
+Wasm binary as the solver and evaluates the actual move history on the device.
+Changing problems terminates the previous worker. The worker uses a 256 MiB
+Wasm memory limit. Run `node --test web/practice/reply.test.mjs` to test reply selection.
 
 ### Browser behavior
 

@@ -40,6 +40,8 @@ struct Preview {
     initial: Option<Vec<(String, String)>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     initial_progress: Vec<(String, ValueSummary)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    revisits: Vec<Revisit>,
     trace: Option<Trace>,
     search_work: Option<SearchWork>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -232,6 +234,36 @@ struct TraceStep {
 }
 
 #[derive(Serialize)]
+struct Revisit {
+    first_seen_at: usize,
+    after: usize,
+    reason: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    balance: Option<i128>,
+}
+
+impl From<tsumego_spec::Revisit> for Revisit {
+    fn from(event: tsumego_spec::Revisit) -> Self {
+        use tsumego_spec::RevisitReason::*;
+        let (reason, balance) = match event.reason {
+            Exhausted(Resource::Pass) => ("pass_exhausted", None),
+            Exhausted(Resource::Ko) => ("ko_exhausted", None),
+            PassBalance(n) => ("pass_balance", Some(n)),
+            KoBalance(n) => ("ko_balance", Some(n)),
+            BalancedKo => ("balanced_ko", None),
+            NoPassOrThreat => ("no_pass_or_threat", None),
+            BothExhausted => ("both_exhausted", None),
+        };
+        Self {
+            first_seen_at: event.first_seen_at,
+            after: event.after,
+            reason,
+            balance,
+        }
+    }
+}
+
+#[derive(Serialize)]
 struct Deactivation {
     after: usize,
     resource: &'static str,
@@ -358,6 +390,23 @@ pub fn preview_initial_values(
     .map_err(|error| JsValue::from_str(&error))
 }
 
+fn read_moves(moves: &str) -> Result<Vec<Option<Point>>, String> {
+    let prefix: Vec<Option<String>> = serde_json::from_str(moves).map_err(|e| e.to_string())?;
+    prefix
+        .iter()
+        .map(|p| p.as_deref().map(setup_point).transpose())
+        .collect()
+}
+
+#[wasm_bindgen]
+pub fn practice_win(input: &str, moves: &str, replies: &str, work: u32) -> Result<String, JsValue> {
+    let setup = read_setup(input)?;
+    let game = preview_game(&setup)?;
+    let win = game.shortest_win_after(&read_moves(moves)?, &read_moves(replies)?, work.into())?;
+    serde_json::to_string(&win.map(|(point, plies)| (point.map(Point::to_sgf), plies)))
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
 #[wasm_bindgen]
 pub fn preview_continuation(
     input: &str,
@@ -373,11 +422,7 @@ pub fn preview_continuation(
         Some("initial-values") => Some(OutputMode::InitialValues),
         _ => return Err("実行モードが無効です".into()),
     };
-    let prefix: Vec<Option<String>> = serde_json::from_str(moves).map_err(|e| e.to_string())?;
-    let prefix: Vec<_> = prefix
-        .iter()
-        .map(|p| p.as_deref().map(setup_point).transpose())
-        .collect::<Result<_, _>>()?;
+    let prefix = read_moves(moves)?;
     let game = preview_game(&setup)?;
     let game = observe_initial_values(game, callback);
     let work = work_budget(None);
@@ -389,6 +434,7 @@ pub fn preview_continuation(
             _ => e,
         })?;
     let mut preview = initial_preview(&setup);
+    preview.revisits = state.revisits.into_iter().map(Revisit::from).collect();
     preview.board = board_cells(&state.board);
     preview.turn = state.turn.as_str();
     preview.targets = state.targets.into_iter().map(Point::to_sgf).collect();
@@ -483,6 +529,7 @@ fn initial_preview(setup: &SgfSetup) -> Preview {
         ko: None,
         initial: None,
         initial_progress: Vec::new(),
+        revisits: Vec::new(),
         trace: None,
         search_work: None,
         legal_moves: None,

@@ -1,0 +1,17 @@
+{
+  "budget": 2000000,
+  "counts": {
+    "converging": 26,
+    "included": 53,
+    "kept": 264,
+    "no_unique_placement": 33768,
+    "obvious": 5234,
+    "replaceable": 242,
+    "short": 201
+  },
+  "max_stones": 8,
+  "min_stones": 1,
+  "positions": 39788,
+  "shapes": 19894,
+  "verify_budget": 5000000
+}

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>隅の4×4 ｜ golver 詰碁集</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#f6f5ef; color:#163e35; font:16px/1.6 system-ui,sans-serif }
+header { background:#133e35; color:white; padding:12px 5%; font-weight:bold }
+main { max-width:850px; margin:auto; padding:16px }
+nav, #controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+nav { justify-content:space-between; margin-bottom:16px }
+button,select,a { background:white; color:inherit; border:1px solid #afc4b9; border-radius:9px;
+  font:inherit; font-size:15px; cursor:pointer; padding:9px; text-decoration:none }
+button:disabled { opacity:.45; cursor:default }
+.primary { color:white; background:#195747 }
+section { display:grid; grid-template-columns:1fr 1fr; gap:24px }
+h1 { font-size:22px; margin:4px 0 }
+#board { display:grid; grid-template-columns:repeat(5,1fr); aspect-ratio:1; align-self:start;
+  border-radius:14px; background:#dfb578; padding:7%; box-shadow:inset 0 0 28px #77480c24 }
+#board button { position:relative; border:0; border-radius:0; padding:0; opacity:1;
+  background:linear-gradient(#74502f,#74502f) left center/100% 1px no-repeat,
+             linear-gradient(#74502f,#74502f) center top/1px 100% no-repeat }
+#board button:nth-child(-n+5) { background-position:left center,center bottom; background-size:100% 1px,1px 50% }
+#board button:nth-child(5n+1) { background-position:right center,center top; background-size:50% 1px,1px 100% }
+#board button:first-child { background-position:right center,center bottom; background-size:50% 1px,1px 50% }
+#board button::after { content:""; position:absolute; inset:4%; border-radius:50% }
+#board button:enabled::after { background:#275449; inset:42% }
+#board button.B::after { background:radial-gradient(circle at 30% 25%,#4c504f,#101110 65%) }
+#board button.W::after { background:radial-gradient(circle at 35% 30%,white,#f5f1e7 62%,#c8bfae) }
+#board .target::before, #board .last::before { content:""; position:absolute; z-index:1; inset:31%;
+  transform:rotate(45deg); border:2px solid white; background:#146a98 }
+#board .last::before { inset:37%; border-radius:50%; background:#b84428 }
+#msg { border-radius:10px; background:#e0ecdf; padding:12px; margin:12px 0; white-space:pre-line }
+#msg.bad { background:#f8e2d9; color:#812c1b }
+#info, details { font-size:14px; color:#47635b }
+details { margin-top:18px }
+summary { cursor:pointer }
+@media (max-width:650px) { main {max-width:440px;padding:12px} section {grid-template-columns:1fr;gap:12px} }
+</style>
+<header>golver　／　隅の4×4</header>
+<main>
+<nav>
+  <button id="prev">‹ 前へ</button>
+  <select id="pick" aria-label="問題番号"></select>
+  <button id="next">次へ ›</button>
+  <a id="sgf">SGF</a>
+</nav>
+<section>
+  <div id="board" aria-label="左上隅の盤面"></div>
+  <aside>
+    <div id="info"></div><h1 id="turn"></h1>
+    <div id="msg" role="status"></div>
+    <div id="controls"></div>
+  </aside>
+</section>
+<details><summary>遊び方と選び方</summary>
+<p>9路盤の左上隅。青いひし形が生存対象です。右と下の白石は外に呼吸点を持ち、内側の4×4に打てます。赤い丸は直前の着手です。</p>
+<p>正解が一つの間は相手が自動で応じます。複数の最善手がある局面に達したら正解とし、その先の一例を示します。コウは資源差と消費順を含めて比較します。</p>
+<p>双方が最善値を保ったまま3手以内で終わる問題を除き、相手が初手の正解点に打つだけではとがめられない誤答がある問題を選びました。外壁に接する黒石を白に替えても正解初手と値が変わらない問題も除いています。</p>
+</details>
+</main>
+<script>
+const puzzles = /* PUZZLES */;
+const el = id => document.getElementById(id);
+const done = new Set();
+const point = m => m === 'pass' ? 'パス' : m[0].toUpperCase() + (9 - 'abcde'.indexOf(m[1]));
+const value = s => s === 'Dead' ? '黒死に' : s === 'Alive' ? '黒生き' : s.replace('Ko', 'コウ');
+let p, i, k, ply, branch, moves, frames;
+function select(n) {
+  i = (n + puzzles.length) % puzzles.length;
+  p = puzzles[i];
+  el('pick').selectedIndex = i;
+  el('sgf').href = 'data:application/x-go-sgf;charset=utf-8,' + encodeURIComponent(p.sgf);
+  el('sgf').download = 'corner4-' + String(i+1).padStart(3,'0') + '.sgf';
+  play(0);
+}
+function play(depth) {
+  k = depth;
+  if (k === p.steps.length) {
+    done.add(i);
+    el('pick').options[i].text = '✓ 第 ' + (i+1) + ' 問';
+    review(k);
+  } else {
+    ply = k;
+    branch = null;
+    moves = p.solution;
+    frames = p.frames;
+    draw(true);
+  }
+}
+function attempt(m) {
+  if (m === p.solution[k]) play(Math.min(p.steps.length,k+2));
+  else review(k+2,p.options[k][m]);
+}
+function review(at, wrong = null) {
+  branch = wrong;
+  moves = wrong ? p.solution.slice(0,k).concat(wrong.moves) : p.solution;
+  frames = wrong ? p.frames.slice(0,k+1).concat(wrong.frames) : p.frames;
+  ply = Math.min(moves.length,at);
+  draw(false);
+}
+function button(label,action,disabled=false,primary=false) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = action;
+  b.disabled = disabled;
+  if (primary) b.className = 'primary';
+  el('controls').append(b);
+}
+function draw(active) {
+  const last = moves[ply-1];
+  el('board').replaceChildren();
+  for (let n=0;n<25;n++) {
+    const x=n%5, y=Math.floor(n/5), m='abcde'[x]+'abcde'[y];
+    const stone = x===4 || y===4 ? 'W' : frames[ply][4*y+x];
+    const b = document.createElement('button');
+    b.className = stone === '.' ? '' : stone;
+    if (m === p.target && stone === 'B') b.classList.add('target');
+    if (m === last) b.classList.add('last');
+    b.disabled = !active || !(m===p.solution[k] || Object.hasOwn(p.options[k],m));
+    b.setAttribute('aria-label',point(m));
+    b.onclick = () => attempt(m);
+    el('board').append(b);
+  }
+  el('turn').textContent = p.turn==='B' ? '黒先　黒を守る' : '白先　黒を攻める';
+  el('info').textContent = (i+1)+' / '+puzzles.length+'　黒'+p.black.length+'石　正解 '+done.size+' 題';
+  el('controls').replaceChildren();
+  const msg = el('msg');
+  msg.className = branch ? 'bad' : '';
+  if (active) {
+    msg.textContent = k ? '相手は '+point(last)+'。次の手を選んでください。' : '青いひし形が対象です。初手を選んでください。';
+    button('パス',()=>attempt('pass'));
+    button('最初から',()=>play(0),k===0);
+    button('解答を見る',()=>review(1));
+    return;
+  }
+  const opt = branch && p.options[k][branch.moves[0]];
+  const label = branch ? (branch===opt ? '失敗図' : '初手の正解点に応じた場合') :
+    (k===p.steps.length ? '正解！' : '正解図');
+  const color = (ply%2===1)===(p.turn==='B') ? '黒' : '白';
+  msg.textContent = label+'　'+value(branch ? branch.value : p.value)+'\n'+ply+' / '+moves.length+' 手　'+
+    (ply ? color+' '+point(last) : '問題図');
+  button('‹ 戻る',()=>review(ply-1,branch),ply===0);
+  button('次の手 ›',()=>review(ply+1,branch),ply===moves.length,true);
+  button('最初から',()=>play(0));
+  if (branch) {
+    if (opt.same) button(branch===opt ? '初手の正解点に応じる' : '最善の応手',()=>review(2,branch===opt ? opt.same : opt));
+    button('打ち直す',()=>play(k));
+    button('正解図',()=>review(1));
+  } else {
+    button('失敗図',()=>{ k=0; attempt(p.different_reply_mistakes[0]); });
+    button('次の問題',()=>select(i+1));
+  }
+}
+if (puzzles.length) {
+  puzzles.forEach((_,j)=>el('pick').add(new Option('第 '+(j+1)+' 問',j)));
+  el('pick').onchange=()=>select(el('pick').selectedIndex);
+  el('prev').onclick=()=>select(i-1);
+  el('next').onclick=()=>select(i+1);
+  select(0);
+} else {
+  el('board').remove();
+  document.querySelector('nav').remove();
+  el('msg').textContent='条件を満たす問題はありません。';
+}
+</script>
+</html>

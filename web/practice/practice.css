@@ -1,0 +1,109 @@
+/* Practice uses the solver site header and the same language switch. */
+main {line-height:1.6; color:#163e35}
+.catalog {padding-top:14px; max-width:36rem; width:calc(100% - 32px)}
+.catalog p {margin-top:.5rem}
+.collection-heading {display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px}
+#show-rules {background:none; padding:0; border:0; white-space:nowrap; text-decoration:underline; font-size:.9rem}
+#show-rules:hover {text-decoration-thickness:2px}
+.collection {display:flex; align-items:center; gap:14px; background:white; padding:18px;
+  margin-top:16px; border:1px solid var(--line); border-radius:12px; text-decoration:none; color:inherit}
+.collection:hover,.collection:focus-visible {border-color:var(--brand)}
+.collection span {margin-left:auto; color:var(--ink-muted); font-size:14px}
+.collection::after {content:"›"; font-size:1.35rem}
+.pager,#controls {display:flex; align-items:center; gap:8px}
+.pager button,#controls button,select {font-size:15px; font-weight:500}
+#board button:enabled:hover {background-color:transparent}
+details {font-size:14px}
+summary {cursor:pointer}
+#board { display:grid; grid-template-columns:repeat(var(--span),1fr); aspect-ratio:1; align-self:start;
+  border-radius:14px; background:#dfb578; padding:7%; box-shadow:inset 0 0 28px #77480c24 }
+#board button { min-width:0; min-height:0; position:relative; border:0; border-radius:0; padding:0; opacity:1;
+  background:linear-gradient(#74502f,#74502f) left center/100% 1px no-repeat,
+             linear-gradient(#74502f,#74502f) center top/1px 100% no-repeat }
+#board button.top { background-position:left center,center bottom; background-size:100% 1px,1px 50% }
+#board button.left { background-position:right center,center top; background-size:50% 1px,1px 100% }
+#board button:first-child { background-position:right center,center bottom; background-size:50% 1px,1px 50% }
+#board button::after { content:""; position:absolute; inset:4%; border-radius:50% }
+#board button.B::after { background:radial-gradient(circle at 30% 25%,#4c504f,#101110 65%) }
+#board button.W::after { background:radial-gradient(circle at 35% 30%,white,#f5f1e7 62%,#c8bfae) }
+#board .practice-target::before, #board .last::before { content:""; position:absolute; z-index:1; inset:31%;
+  transform:rotate(45deg); border:2px solid white; background:#146a98 }
+#msg { border-radius:10px; background:#e0ecdf; padding:12px; margin:12px 0; white-space:pre-line }
+#msg.bad { background:#f8e2d9; color:#812c1b }
+#board button:enabled:is(:hover,:focus-visible)::after {background:#174d4380; inset:15%}
+#board button.hint::after {background:#31856f; inset:29%}
+#board .last::before {border-radius:50%; inset:29%; background:#c33f24; transform:none; box-shadow:0 0 0 1px #67211040}
+#msg:empty, #result:empty {display:none}
+#msg.variation {background:#e9ecec; color:#354447}
+#result {color:#414141; font-size:14px; padding:8px 0}
+main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px; --accent:#195747}
+.pager {margin-bottom:12px}
+.pager button, .pager select, #pass, #controls button {min-height:44px}
+.pager select {flex:1; text-align:center; min-width:0}
+section {display:block}
+#play {border-radius:14px; background:#e6ede4}
+#play-bar {display:flex; align-items:center; justify-content:space-between; padding:8px 12px 8px 16px}
+#turn {display:flex; align-items:center; gap:9px; font-size:18px; margin:0}
+#turn::before {content:""; width:20px; height:20px; border-radius:50%; background:radial-gradient(circle at 30% 25%,#4c504f,#101110 65%); box-shadow:0 1px 2px #0003}
+#turn.white::before {background:radial-gradient(circle at 35% 30%,white,#f5f1e7 62%,#c8bfae)}
+#pass-note:not(:empty) {color:#86300f; background:#fff1d7; border:1px solid #d89756; border-radius:8px;
+  font-size:clamp(14px,4vw,16px); font-weight:700; padding:4px 9px; white-space:nowrap}
+#pass {min-width:84px; font-size:16px; font-weight:600; padding:7px 16px}
+#pass.hint {outline:2px solid #31856f}
+#resources {display:flex; align-items:center; gap:clamp(12px,4vw,22px); min-height:44px;
+  margin:0 14px; padding:0 5px; border-top:1px solid #cbd9ce; color:#234b41; font-size:14px}
+#move-count {font-weight:600; font-variant-numeric:tabular-nums; margin-right:auto; white-space:nowrap}
+.lamp {display:inline-flex; align-items:center; gap:8px; font-weight:600}
+.lamp::before {content:""; width:11px; height:11px; border-radius:50%; box-sizing:border-box;
+  background:#16835b; box-shadow:0 0 0 3px #16835b1c}
+.lamp.off {color:#5b6861}
+.lamp.off::before {background:transparent; border:2px solid #798881; box-shadow:none}
+#ko-hint {font-size:14px; color:#394e46}
+#ko-hint strong {margin-right:10px}
+#ko-details {margin:6px 0 0; color:#294b41}
+#ko-details summary {line-height:44px; font-weight:600}
+#ko-details table {width:100%; border-spacing:0; text-align:center; font-variant-numeric:tabular-nums;
+  background:#fff; border:1px solid #d3ded6; border-radius:10px; overflow:hidden}
+#ko-details th, #ko-details td {padding:7px 3px}
+#ko-details tbody td {border-top:1px solid #e2e8e3}
+#ko-details thead {background:#e6ede4}
+#ko-details a {display:inline-block; background:none; border:0; padding:8px 0; font-size:14px;
+  text-decoration:underline; text-underline-offset:3px}
+#controls {margin-top:14px; flex-wrap:wrap}
+#controls button:not([hidden]) {flex:1; padding:8px 4px; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap}
+#controls #auto {flex-basis:100%}
+#controls #hint, #controls #hint[hidden] + #reply {margin-left:6px}
+#controls :is(#hint,#reply) {flex:1.35; font-size:.875rem; color:#884529;
+  background:#fff7f0; border-color:#c99780}
+#controls :is(#hint,#reply):enabled:hover {background:#fbe8db; border-color:#a15a3c}
+#controls :is(#hint,#reply):focus-visible {outline-color:#884529}
+@media(max-width:400px) {
+  #controls {gap:6px}
+  #controls button {font-size:.875rem}
+  #controls svg {display:none}
+}
+/* Keep the four actions on one row, allowing long labels to wrap within it. */
+#controls:has(#reply:not([hidden])) {flex-wrap:nowrap; align-items:stretch; gap:5px}
+#controls:has(#reply:not([hidden])) button {min-width:0; padding:6px 2px; font-size:.875rem;
+  white-space:normal; text-wrap:balance; line-height:1.3}
+#controls:has(#reply:not([hidden])) svg {display:none}
+#play.editing {background:#e0eee9; box-shadow:0 0 0 2px #31856f}
+button svg {width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+#rule-dialog {width:min(100% - 24px, 36rem); max-height:88vh; max-height:88dvh; padding:0; border:0;
+  --gutter:clamp(1rem,4vw,1.5rem); overflow:hidden;
+  border-radius:14px; color:inherit; overscroll-behavior:contain}
+#rule-dialog[open] {display:flex; flex-direction:column}
+body:has(#rule-dialog[open]) {overflow:hidden}
+#rule-dialog::backdrop {background:#0e282575}
+#rule-dialog header {display:flex; align-items:center; justify-content:space-between;
+  flex:none; border-bottom:1px solid var(--line); padding:8px var(--gutter)}
+#rule-dialog .rules {padding:0 var(--gutter) 8px; overflow-y:auto; overscroll-behavior:contain}
+.rules-spec {display:flex; align-items:center; width:fit-content; max-width:100%; min-height:44px;
+  margin-top:.6rem; color:var(--brand); font-weight:650; text-underline-offset:.2em}
+.rules {font-size:1rem; color:#263931; line-height:1.65; overflow-wrap:anywhere}
+.rules h3 {margin:1.25rem 0 .5rem; color:var(--brand); font-size:1.0625rem}
+.rules p {margin:.5rem 0}
+.rules ol {margin:.75rem 0; padding-left:1.45em}
+.rules li::marker {color:var(--brand); font-weight:700}
+.rules li+li {margin-top:.4rem}
+#again {width:100%; margin-top:12px}

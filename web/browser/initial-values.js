@@ -1,4 +1,4 @@
-function compareValues(left, right) {
+export function compareValues(left, right) {
   const order = { Dead: 0, Ko: 1, Alive: 2 };
   const difference = order[left.result] - order[right.result];
   if (difference || left.result !== 'Ko') return difference;

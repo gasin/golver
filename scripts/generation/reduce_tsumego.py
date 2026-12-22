@@ -36,6 +36,86 @@ def inward_walls(item):
                              area=coords(smaller), white=coords(border | inside))
 
 
+def wall_replacements(item):
+    """Recolor one black stone touching a white chain with an outside liberty."""
+    area, black, white = (points(item[k]) for k in ('area', 'black', 'white'))
+    wall = set()
+    for chain in chains(white):
+        if adjacent(chain) - area - black - white:
+            wall.update(chain)
+    marker, = points([item['target']])
+    target = next(c for c in chains(black) if marker in c)
+    for q in sorted(black & area & adjacent(wall)):
+        remaining = black - {q}
+        if any(not (adjacent(c) - black - white) for c in chains(remaining)):
+            continue
+        mark = marker
+        if q == marker:
+            parts = list(chains(target - {q}))
+            if len(parts) != 1:
+                continue
+            mark = min(parts[0])
+        yield coord(q), dict(turn=item['turn'], target=coord(mark), black=coords(remaining),
+                             white=coords(white | {q}), area=item['area'])
+
+def same_opening(original, candidate):
+    return bool(original['steps'] and candidate['steps']
+                and original['value'] == candidate['value']
+                and original['steps'][0]['move'] == candidate['steps'][0]['move'])
+
+
+def has_replaceable_stone(item, score):
+    """Reject only when a scored single replacement preserves the unique answer."""
+    if not item['steps'] or item['steps'][0]['move'] == 'pass':
+        raise ValueError('expected a unique initial board play')
+    unknown = False
+    for _, status, candidate in score(list(wall_replacements(item))):
+        if status != 'scored':
+            unknown = True
+        elif same_opening(item, candidate):
+            return True
+    if unknown:
+        raise ValueError('incomplete wall checks, increase the budget or check the input')
+    return False
+
+
+def after_first_key(item):
+    """Collection deduplication only. Histories may still differ in the solver."""
+    if not item['steps'] or item['steps'][0]['move'] == 'pass':
+        raise ValueError('expected a unique initial board play')
+    area, black, white = (points(item[k]) for k in ('area', 'black', 'white'))
+    q, = points([item['steps'][0]['move']])
+    marker, = points([item['target']])
+    if q not in area - black - white:
+        raise ValueError('invalid opening point')
+    own, other = (black, white) if item['turn'] == 'B' else (white, black)
+    own.add(q)
+    captured = set()
+    for chain in chains(other):
+        if not adjacent(chain) - own:
+            captured.update(chain)
+    other.difference_update(captured)
+    block = next(c for c in chains(own) if q in c)
+    ban = set()
+    if len(block) == len(captured) == 1 and captured <= area and adjacent(block) - other == captured:
+        ban = captured
+    target = next((c for c in chains(black) if marker in c), set())
+    parts = (black, white, target, area, ban)
+    direct = tuple(tuple(sorted(c)) for c in parts)
+    reflected = tuple(tuple(sorted((y, x) for x, y in c)) for c in parts)
+    return item['turn'], item['value'], min(direct, reflected)
+
+
+def merge_after_first(items):
+    """Keep the earliest representative in input order."""
+    seen = set()
+    for item in items:
+        key = after_first_key(item)
+        if key not in seen:
+            seen.add(key)
+            yield item
+
+
 def signature(item):
     return item['value'], tuple(s['move'] for s in item['steps'])
 
@@ -69,12 +149,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=Path, help='selected rows from generate_forced.py in JSONL')
     parser.add_argument('output', type=Path)
-    parser.add_argument('--cli', type=Path, required=True)
-    parser.add_argument('--budget', type=int, required=True)
+    parser.add_argument('--cli', type=Path)
+    parser.add_argument('--budget', type=int)
     parser.add_argument('--workers', type=int, default=1)
-    parser.add_argument('--trim-wall', action='store_true',
-                        help='shrink the room by moving its white wall instead of deleting stones')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--merge-after-first', action='store_true',
+                       help='keep one puzzle per position after the unique opening move')
+    modes.add_argument('--exclude-replaceable', action='store_true',
+                       help='exclude puzzles with a replaceable black stone next to the white wall')
+    modes.add_argument('--trim-wall', action='store_true',
+                       help='shrink the room by moving its white wall instead of deleting stones')
     args = parser.parse_args()
+    if args.merge_after_first:
+        with args.input.open() as src, args.output.open('x') as out:
+            for item in merge_after_first(map(json.loads, src)):
+                print(json.dumps(item), file=out)
+        return
+    if args.cli is None or args.budget is None:
+        parser.error('--cli and --budget are required for rescoring')
     if min(args.budget, args.workers) <= 0:
         parser.error('budget and workers must be positive')
 
@@ -86,7 +178,13 @@ def main():
 
         with args.input.open() as src, args.output.open('x') as out:
             for r in map(json.loads, src):
-                print(json.dumps(reduce_puzzle(r, score, trim_wall=args.trim_wall)), file=out, flush=True)
+                if args.exclude_replaceable:
+                    if has_replaceable_stone(r, score):
+                        continue
+                    result = r
+                else:
+                    result = reduce_puzzle(r, score, trim_wall=args.trim_wall)
+                print(json.dumps(result), file=out, flush=True)
 
 
 if __name__ == '__main__':

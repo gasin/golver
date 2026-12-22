@@ -1,6 +1,8 @@
 import unittest
 
-from .generate_forced import neighbors, parse, distinct_counters, empty_count, forced_replies
+from .generate_forced import (
+    different_reply_mistakes, distinct_counters, empty_count, forced_replies, neighbors, parse,
+)
 from .generate_tsumego import positions, points
 
 
@@ -58,10 +60,26 @@ choice aa pass"""
         self.assertEqual(result['trap'], 'ab')
         self.assertEqual(result['depth'], 2)
         self.assertEqual(result['balance'], 1)
+        self.assertEqual(different_reply_mistakes(result), [])
         self.assertEqual(result['refutations']['ab']['replies']['bb'], 'Alive')
         self.assertEqual(result['refutations']['bb']['stop'], ['aa', 'pass'])
         with self.assertRaises(ValueError):
             parse(text.split('mistake bb')[0], refutations=True)
+
+    def test_different_reply_includes_only_moves_that_need_another_point(self):
+        result = parse("""value=Alive score=1 work=120
+play aa 6 aa=1
+terminal
+mistake ab value=Dead score=1 aa=Alive ba=Dead pass=Alive
+play ba 3 ba=1
+terminal
+mistake ac value=Dead score=0 aa=Ko(0,0,0,0) ba=Dead pass=Alive
+choice aa ba
+mistake ad value=Dead score=0 aa=Alive ba=Dead bb=Dead pass=Alive
+choice ba bb
+mistake bb value=Dead score=0
+terminal""", refutations=True)
+        self.assertEqual(different_reply_mistakes(result), ['ab', 'ad'])
 
     def test_terminal_mistake_is_not_a_trap(self):
         result = parse("""value=Alive score=1 work=99

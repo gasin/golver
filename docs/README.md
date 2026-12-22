@@ -26,6 +26,7 @@ golver implements the search in Rust. The [rule inventory](SEARCH_RULES.md#proof
 | [tsumego_core](../crates/tsumego_core) | Game state, board operations and proof search |
 | [tsumego_sgf](../crates/tsumego_sgf) · [tsumego_cli](../crates/tsumego_cli) | SGF input and command-line analysis |
 | [web/browser](../web/browser) · [tsumego_wasm](../crates/tsumego_wasm) | Public browser app and WebAssembly bindings |
+| [tsumego_generator](../crates/tsumego_generator) · [collections](../collections) · [web/practice](../web/practice) | Corner generation, published problems and interactive practice |
 | [web/local](../web/local) · [tsumego_web](../crates/tsumego_web) | Local fixture editor and native server |
 | [fixtures](../fixtures) · [tsumego_fixtures](../crates/tsumego_fixtures) | Examples, benchmark inputs and regression tests |
 | [models](../models) · [scripts](../scripts) | Weights, benchmarks, training and problem generation |
