@@ -43,12 +43,16 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M3 10h11a7 7 0 0 1 7 7v2"/></svg>
       <span data-en="Undo">一手戻す</span>
     </button>
-    <button id="reply" hidden data-en="Edit reply">応手を変える</button>
     <button id="reset">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.6 10a8.5 8.5 0 1 1 1.2 6"/></svg>
       <span data-en="Restart">最初から</span>
     </button>
     <button id="cancel" hidden data-en="Cancel">キャンセル</button>
+    <button id="hint">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span data-en="Best moves">最善手を見る</span>
+    </button>
+    <button id="reply" hidden data-en="Edit reply">応手を変える</button>
     <button id="auto" hidden data-en="Restore reply">自動応手に戻す</button>
   </div>
   <div id="msg" role="status"></div>
@@ -63,12 +67,6 @@
     <p id="ko-difference" hidden></p>
     <a href="https://gasin.github.io/tsumego-spec/ja/spec/valuation.html#評価値の順序" data-en="How ko is evaluated ↗" data-en-href="https://gasin.github.io/tsumego-spec/spec/valuation.html" target="_blank" rel="noopener">コウの評価方法 ↗</a>
   </details>
-  <div class="practice-tools">
-    <button id="hint">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-      <span data-en="Show best moves">最善手を見る</span>
-    </button>
-  </div>
   <dialog id="rule-dialog" aria-labelledby="rule-title">
     <header>
       <h2 id="rule-title" data-en="Basic rules">基本ルール</h2>

@@ -38,7 +38,7 @@ summary {cursor:pointer}
 #result {color:#414141; font-size:14px; padding:8px 0}
 main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px; --accent:#195747}
 .pager {margin-bottom:12px}
-.pager button, .pager select, #pass, #controls button, .practice-tools button {min-height:44px}
+.pager button, .pager select, #pass, #controls button {min-height:44px}
 .pager select {flex:1; text-align:center; min-width:0}
 section {display:block}
 #play {border-radius:14px; background:#e6ede4}
@@ -71,19 +71,20 @@ section {display:block}
 #ko-details p {margin:7px 0 0; font-size:13px}
 #ko-details a {display:inline-block; background:none; border:0; padding:8px 0; font-size:14px;
   text-decoration:underline; text-underline-offset:3px}
-#controls {margin-top:14px; flex-wrap:nowrap}
+#controls {margin-top:14px; flex-wrap:wrap}
 #controls button:not([hidden]) {flex:1; padding:8px 4px; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap}
-#controls #reply {flex:1.15}
-@media(max-width:380px) {
-  #controls button {font-size:14px}
-  #controls:has(#reply:not([hidden])) svg {display:none}
+#controls #reply, #controls #auto {flex-basis:100%}
+#controls #hint {flex:1.35; margin-left:6px; font-size:.875rem; color:#884529;
+  background:#fff7f0; border-color:#c99780}
+#controls #hint:enabled:hover {background:#fbe8db; border-color:#a15a3c}
+#controls #hint:focus-visible {outline-color:#884529}
+@media(max-width:400px) {
+  #controls {gap:6px}
+  #controls button {font-size:.875rem}
+  #controls svg {display:none}
 }
 #play.editing {background:#e0eee9; box-shadow:0 0 0 2px #31856f}
 button svg {width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
-.practice-tools {display:flex; justify-content:center; margin-top:10px}
-.practice-tools button {display:flex; align-items:center; gap:6px; padding-inline:6px;
-  background:none; border:0; font-size:.875rem; color:#36564a}
-.practice-tools button:enabled:hover {text-decoration:underline}
 .rules-intro {margin-top:28px; border-top:1px solid var(--line); padding-top:22px}
 #rule-dialog {width:min(100% - 24px, 36rem); max-height:88vh; max-height:88dvh; padding:0; border:0;
   --gutter:clamp(1rem,4vw,1.5rem); overflow:hidden;
@@ -113,6 +114,4 @@ body:has(#rule-dialog[open]) {overflow:hidden}
   .site-nav {gap:10px;font-size:14px}
   .site-nav #language {font-size:inherit; padding-inline:6px}
   .brand h1 {font-size:1.65rem}
-  :lang(en) #controls button {font-size:13px}
-  :lang(en) #controls svg {display:none}
 }
