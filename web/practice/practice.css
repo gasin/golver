@@ -73,16 +73,22 @@ section {display:block}
   text-decoration:underline; text-underline-offset:3px}
 #controls {margin-top:14px; flex-wrap:wrap}
 #controls button:not([hidden]) {flex:1; padding:8px 4px; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap}
-#controls #reply, #controls #auto {flex-basis:100%}
-#controls #hint {flex:1.35; margin-left:6px; font-size:.875rem; color:#884529;
+#controls #auto {flex-basis:100%}
+#controls #hint, #controls #hint[hidden] + #reply {margin-left:6px}
+#controls :is(#hint,#reply) {flex:1.35; font-size:.875rem; color:#884529;
   background:#fff7f0; border-color:#c99780}
-#controls #hint:enabled:hover {background:#fbe8db; border-color:#a15a3c}
-#controls #hint:focus-visible {outline-color:#884529}
+#controls :is(#hint,#reply):enabled:hover {background:#fbe8db; border-color:#a15a3c}
+#controls :is(#hint,#reply):focus-visible {outline-color:#884529}
 @media(max-width:400px) {
   #controls {gap:6px}
   #controls button {font-size:.875rem}
   #controls svg {display:none}
 }
+/* Keep the four actions on one row, allowing long labels to wrap within it. */
+#controls:has(#reply:not([hidden])) {flex-wrap:nowrap; align-items:stretch; gap:5px}
+#controls:has(#reply:not([hidden])) button {min-width:0; padding:6px 2px; font-size:.875rem;
+  white-space:normal; text-wrap:balance; line-height:1.3}
+#controls:has(#reply:not([hidden])) svg {display:none}
 #play.editing {background:#e0eee9; box-shadow:0 0 0 2px #31856f}
 button svg {width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
 .rules-intro {margin-top:28px; border-top:1px solid var(--line); padding-top:22px}
