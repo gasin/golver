@@ -1,0 +1,25 @@
+<div class="rules">
+  <h3 data-en="Passes and ko threats">パスとコウの取り返し</h3>
+  <p data-en="Passing means playing elsewhere on the board. While the pass light is on, each pass earns you one unit of the pass resource.">パスは、詰碁の外で一手打つことを表します。パス資源のランプが点いている間は、パスするたびにパス資源を1つ得ます。</p>
+  <p data-en="To take a ko back immediately, you automatically spend one ko threat. Once the ko light goes out, you can no longer take it back immediately.">コウをすぐに取り返すと、自動でコウ資源を1つ使います。コウ資源のランプが消えると、すぐには取り返せません。</p>
+
+  <h3 data-en="When a position repeats">同じ局面に戻ったら</h3>
+  <p data-en="The stones, player to move, ko ban and both lights must all match. Count only what happened in that loop.">石の配置、手番、コウの禁止点、両方のランプが同じなら「再訪」です。前にその局面が現れてからの一周だけを比べます。</p>
+  <ol>
+    <li data-en="Whoever earned more from passing wins.">得たパス資源が多い側の勝ちです。</li>
+    <li data-en="If tied, whoever used fewer ko threats wins.">同じなら、使ったコウ資源が少ない側の勝ちです。</li>
+    <li data-en="If both spent the same nonzero number of ko threats, the result is ko.">双方がコウ資源を使い、その数も同じならコウです。</li>
+  </ol>
+  <p data-en="A win for the defender means the marked group lives. A win for the attacker means it dies.">守る側の勝ちなら対象の石は生き、攻める側の勝ちなら死にです。</p>
+
+  <h3 data-en="If passes are tied and no ko threats were used">差がなく、コウ資源も使わなかったら</h3>
+  <p data-en="If the loop included a pass, the first light still on goes out and play continues. The pass light goes out first, then the ko light. You can always pass, but once the pass light is out you earn nothing for it.">一周の中にパスがあれば、ランプが1つ消えて対局が続きます。最初に消えるのはパス資源、次はコウ資源です。パス資源が尽きてもパスはできますが、資源は得られません。</p>
+  <p data-en="If both lights are already off, or the loop had no passes, the group lives.">すでに両方のランプが消えている場合や、パスを含まない繰り返しなら、生きです。</p>
+  <div class="pass-example">
+    <strong data-en="Example · Both players keep passing">例　お互いにパスを続けたら</strong>
+    <p data-en="Starting with no ko ban and both lights on">コウの禁止点がなく、両方のランプが点いているとします。</p>
+    <div><span data-en="2 passes">2手目</span><span data-en="Pass resource depleted">パス資源が尽きる</span></div>
+    <div><span data-en="4 passes">4手目</span><span data-en="Ko threats depleted">コウ資源が尽きる</span></div>
+    <div><span data-en="6 passes">6手目</span><strong data-en="The group lives">生き</strong></div>
+  </div>
+</div>

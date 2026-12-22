@@ -41,8 +41,10 @@ function prepare(puzzles, width, expected) {
   });
 }
 
+const withRules = file => read(file).replace('<!-- RULES -->', () => read('rules.html'));
+
 function page(collection, positions) {
-  return read('practice.html')
+  return withRules('practice.html')
     .replaceAll('TITLE_JA',()=>escape(collection.title.ja))
     .replaceAll('TITLE_EN',()=>escape(collection.title.en))
     .replace('/* WIDTH */',String(collection.width))
@@ -69,7 +71,7 @@ if (site) {
     console.log(`Verified ${puzzles.length} ${id} problems in Wasm`);
   }
   assert(cards.length);
-  writeFileSync(join(out,'index.html'),read('index.html').replace('<!-- COLLECTIONS -->',()=>cards.join('\n')));
+  writeFileSync(join(out,'index.html'),withRules('index.html').replace('<!-- COLLECTIONS -->',()=>cards.join('\n')));
 } else {
   // Keep the single-file review copy available for generated runs before publication.
   const records = readFileSync(join(arg,'puzzles.jsonl'),'utf8').trim().split('\n').map((line,i)=>{
