@@ -22,13 +22,13 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 
 The build generates `third-party-licenses.html` from the Wasm crate's dependencies with [cargo-about](https://embarkstudios.github.io/cargo-about/). Review [about.toml](about.toml) if a new dependency requires another license.
 
-### Practice
+### Problems
 
 [Practice locally](http://127.0.0.1:8000/practice/?lang=en) with the
 [generated collections](../docs/GENERATION.md). The build verifies each
 problem’s unique opening and full value. The practice worker loads the same
 Wasm binary as the solver and evaluates the actual move history on the device.
-Changing problems terminates the previous worker. Practice uses a 256 MiB
+Changing problems terminates the previous worker. The worker uses a 256 MiB
 Wasm memory limit. Run `node --test web/practice/reply.test.mjs` to test reply selection.
 
 ### Browser behavior

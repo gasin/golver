@@ -16,9 +16,9 @@ Open [bent four in the corner](https://golver.pages.dev/?lang=en&example=bent). 
 
 Black can kill by passing. Try A8 instead to see White’s replies, then choose **Undo** to return to the starting position. Trial moves preserve the history of play, which matters for ko and repetition.
 
-## Practice
+## Problems
 
-Choose **Practice** to play [generated corner problems](docs/GENERATION.md).
+Choose **Problems** to play [generated corner problems](docs/GENERATION.md).
 Any move that preserves the best value is correct. The solver replies on your device
 and grades the line when it ends. Change a reply to explore a variation without a grade.
 

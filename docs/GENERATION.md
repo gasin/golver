@@ -1,6 +1,6 @@
 # Problem generation and practice
 
-[Practice](../web/practice/) uses starting positions from [collections/](../collections/).
+The [Problems page](../web/practice/) uses starting positions from [collections/](../collections/).
 The [Rust generator](../crates/tsumego_generator/) enumerates a corner on a 9×9 board.
 The [Python tools](#generate-and-rescore) sample other shapes independently.
 
