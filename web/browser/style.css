@@ -307,4 +307,12 @@ button.point:focus-visible { outline-offset: -2px; z-index: 2; }
   min-height: 2rem;
 }
 .site-bar { flex-wrap: wrap; padding-block: .35rem; }
+@media (max-width: 33rem) {
+  .site-bar:has(.solver-nav) { gap: 0; padding-top: .65rem; }
+  .solver-nav { flex-basis: 100%; justify-content: space-between; gap: .25rem; font-size: .875rem; }
+  .solver-nav #language { font-size: inherit; padding-inline: .4rem; }
+}
+@media (max-width: 22rem) {
+  .solver-nav { font-size: .8rem; }
+}
 .library, #example { min-width: 0; max-width: 100%; }

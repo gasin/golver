@@ -27,3 +27,4 @@ cargo about generate --locked --fail --manifest-path crates/tsumego_wasm/Cargo.t
     --output-file "$output/third-party-licenses.html" web/about.hbs
 node web/build-static-license.mjs "$output"
 node web/build-static-fixtures.mjs "$output" "$native"
+node web/practice/build.mjs --site "$output"
