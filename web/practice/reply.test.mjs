@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestMoves, chooseReply } from '../browser/practice-reply.js';
+import { bestMoves, chooseReply, useWinSearch } from '../browser/practice-reply.js';
 
 const choose = tree => chooseReply([], path => tree[path.map(m => m ?? 'pass').join('/')] ?? []);
 
@@ -92,4 +92,15 @@ test('an inconclusive length search falls back to a known optimal move', () => {
   }, true);
   assert.equal(reply, 'ba');
   assert.equal(reads, 129);
+});
+
+test('a changed reply can reverse the winner after a mistake', () => {
+  // First corner problem after Black passes, White changes to bb and Black plays ba.
+  const state = { turn: 'W', value: ['Alive'], best: ['ca', null] };
+  assert.equal(useWinSearch(state, true), false);
+  assert.equal(useWinSearch({ ...state, value: ['Dead'] }, true), true);
+  assert.equal(useWinSearch({ ...state, turn: 'B' }, true), true);
+  assert.equal(useWinSearch({ ...state, turn: 'B', value: ['Dead'] }, true), false);
+  assert.equal(useWinSearch({ ...state, value: ['Ko'] }, true), false);
+  assert.equal(useWinSearch({ ...state, turn: 'B' }, false), false);
 });

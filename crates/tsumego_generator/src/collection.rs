@@ -7,7 +7,11 @@ use std::path::Path;
 
 pub fn export(source: &Path, dest: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let run: Json = serde_json::from_str(&fs::read_to_string(source.join("run.json"))?)?;
-    if fs::metadata(source.join("unresolved.jsonl"))?.len() != 0 {
+    if run["counts"]
+        .get("unresolved")
+        .is_some_and(|n| n.as_u64() != Some(0))
+        || fs::metadata(source.join("unresolved.jsonl"))?.len() != 0
+    {
         return Err("finish unresolved positions before exporting".into());
     }
     // The mask, target and turn completely identify a position under the corner4 rules.

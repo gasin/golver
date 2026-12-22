@@ -98,8 +98,9 @@ Stop when one reply remains. Break complete ties in board reading order, pass la
 
 After a mistake, keep the best value in the actual continuation and prefer
 a quick finish. Count moves including passes. Try to minimize the longest line
-over all optimal player choices. For a forced win, Rust checks up to 100,000
-evaluations across the candidate replies. For ko, the worker reads up to 128 further positions
+over all optimal player choices. When the automatic side can force a win,
+Rust checks up to 100,000 evaluations across the candidate replies. For ko or a
+player win after an edited reply, the worker reads up to 128 further positions
 with exact move values. If the length comparison runs out of budget, use the
 first known optimal reply in board order. Undoing the mistake restores the
 original policy. The page reveals the grade only at settlement.

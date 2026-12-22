@@ -1,5 +1,5 @@
 import init, { practice_win, preview_sgf, preview_continuation, set_memory_stop } from '../wasm/tsumego_wasm.js';
-import { bestMoves, chooseReply } from '../practice-reply.js';
+import { bestMoves, chooseReply, useWinSearch } from '../practice-reply.js';
 import { compareValues } from '../initial-values.js';
 
 const memory = new WebAssembly.Memory({ initial: 544, maximum: 4096 });
@@ -13,7 +13,7 @@ function position(setup, moves) {
   if (!moves.length) initialKo = state.result === 'Ko' ? state : null;
   const betterKo = !best.length && state.result === 'Ko' && !!initialKo &&
     compareValues(initialKo, state) * (initialKo.turn === 'B' ? 1 : -1) > 0;
-  return { best, board: state.board, value, legal: state.legal_moves, revisits: state.revisits, betterKo };
+  return { best, turn: state.turn, board: state.board, value, legal: state.legal_moves, revisits: state.revisits, betterKo };
 }
 
 let setup;
@@ -50,9 +50,7 @@ self.onmessage = async ({data}) => {
       return child.best;
     };
     let reply;
-    if (data.afterMistake && current.best.length > 1 && current.value[0] !== 'Ko') {
-      // After a mistake the automatic side has a forced win or a ko.
-      // With a forced win, test all player moves directly in Rust.
+    if (useWinSearch(current, data.afterMistake)) {
       const win = JSON.parse(practice_win(setup, JSON.stringify(moves),
         JSON.stringify(current.best), 100_000));
       // Limit only the length tie-break. Pass (null) is a valid winner.

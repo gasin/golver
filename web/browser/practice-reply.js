@@ -71,6 +71,14 @@ function moveOrder(move) {
   return move === null ? Infinity : move.charCodeAt(1) * 256 + move.charCodeAt(0);
 }
 
+// Black defends in the corner collection. An edited reply can give the
+// player a forced win even after a mistake. Only the automatic side's own
+// win can be timed by the Rust win search.
+export function useWinSearch({ turn, value, best }, afterMistake) {
+  const win = turn === 'B' ? 'Alive' : 'Dead';
+  return !!afterMistake && best.length > 1 && value[0] === win;
+}
+
 // After a mistake, minimize the number of plies until settlement against
 // every value-preserving player choice. Each lazy node belongs to one
 // history and is evaluated at most once across the increasing depths.
