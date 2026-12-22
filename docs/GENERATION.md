@@ -83,10 +83,9 @@ outcome and any revisit information. Skip grading, ko hints and completion
 marks for that line. Restoring or undoing all changed replies resumes grading.
 Undo removes the player's last move and its reply together.
 
-At settlement, show optional ko details if either displayed value is ko.
-Show the played value alone for correct answers and edited lines. For a graded
-mistake, also show the starting optimum. Highlight the first differing ko
-component in solver order. The browser remembers whether the panel is open
+Show optional μ and β details only when the played line ends in ko.
+If a better ko was possible, a graded mistake gets a hint without revealing
+the optimal value. The browser remembers whether the panel is open
 when local storage is available.
 
 Until the player makes a mistake, prefer the reply leaving the fewest correct player moves. For ties, examine all

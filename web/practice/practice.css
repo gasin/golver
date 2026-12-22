@@ -65,9 +65,8 @@ section {display:block}
 #ko-details table {width:100%; border-spacing:0; text-align:center; font-variant-numeric:tabular-nums;
   background:#fff; border:1px solid #d3ded6; border-radius:10px; overflow:hidden}
 #ko-details th, #ko-details td {padding:7px 3px}
-#ko-details tbody :is(th, td) {border-top:1px solid #e2e8e3}
+#ko-details tbody td {border-top:1px solid #e2e8e3}
 #ko-details thead {background:#e6ede4}
-#ko-details mark {border-radius:4px; background:#ffebbb; color:#633900; font-weight:700; padding:1px 3px}
 #ko-details p {margin:7px 0 0; font-size:13px}
 #ko-details a {display:inline-block; background:none; border:0; padding:8px 0; font-size:14px;
   text-decoration:underline; text-underline-offset:3px}
