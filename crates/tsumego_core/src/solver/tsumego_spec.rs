@@ -87,7 +87,27 @@ impl Report {
     }
 }
 
+/// An actual repetition in the played prefix. Ply zero is the initial setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Revisit {
+    pub first_seen_at: usize,
+    pub after: usize,
+    pub reason: RevisitReason,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevisitReason {
+    Exhausted(Resource),
+    /// Positive balances favor the defender.
+    PassBalance(i128),
+    KoBalance(i128),
+    BalancedKo,
+    NoPassOrThreat,
+    BothExhausted,
+}
+
 pub struct Continuation {
+    pub revisits: Vec<Revisit>,
     pub board: Board,
     pub targets: Vec<Point>,
     pub turn: Color,
@@ -271,17 +291,8 @@ impl Game {
         search
     }
 
-    /// Preview or solve after replaying moves under the original problem's rules.
-    pub fn continue_after(
-        &self,
-        prefix: &[Option<Point>],
-        work: u64,
-        output: Option<OutputMode>,
-    ) -> Result<Continuation, &'static str> {
-        if work == 0 || work > MAX_WORK {
-            return Err("unsupported continuation settings");
-        }
-        let moves: Vec<_> = prefix
+    fn engine_moves(&self, prefix: &[Option<Point>]) -> Result<Vec<engine::Move>, &'static str> {
+        prefix
             .iter()
             .map(|point| match point {
                 None => Ok(engine::Move::Pass),
@@ -300,7 +311,40 @@ impl Game {
                 }
                 Some(_) => Err("illegal continuation move"),
             })
-            .collect::<Result<_, _>>()?;
+            .collect()
+    }
+
+    /// Practice only. Find the fastest forced win among the supplied optimal
+    /// replies. The outer None indicates the work budget was insufficient.
+    pub fn shortest_win_after(
+        &self,
+        prefix: &[Option<Point>],
+        replies: &[Option<Point>],
+        work: u64,
+    ) -> Result<Option<(Option<Point>, usize)>, &'static str> {
+        if work == 0 || work > MAX_WORK || replies.is_empty() {
+            return Err("unsupported practice settings");
+        }
+        let mut search = self.new_search(work);
+        let result = search.shortest_win(
+            self.root,
+            &self.engine_moves(prefix)?,
+            &self.engine_moves(replies)?,
+        )?;
+        Ok(result.map(|(movement, distance)| (self.movement(movement), distance)))
+    }
+
+    /// Preview or solve after replaying moves under the original problem's rules.
+    pub fn continue_after(
+        &self,
+        prefix: &[Option<Point>],
+        work: u64,
+        output: Option<OutputMode>,
+    ) -> Result<Continuation, &'static str> {
+        if work == 0 || work > MAX_WORK {
+            return Err("unsupported continuation settings");
+        }
+        let moves = self.engine_moves(prefix)?;
         let run = || {
             let mut search = self.new_search(work);
             search.configure_on_demand();
@@ -315,8 +359,11 @@ impl Game {
             {
                 search.enable_similar_order();
             }
-            let (position, legal, result) = search.continuation(self.root, &moves, output)?;
+            let mut revisits = Vec::new();
+            let (position, legal, result) =
+                search.continuation_with_revisits(self.root, &moves, output, &mut revisits)?;
             Ok(Continuation {
+                revisits,
                 board: self.restore(position.board),
                 targets: engine::points(position.goals)
                     .map(|q| self.point(q))
@@ -686,6 +733,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn practice_prefers_a_shorter_forced_win_and_respects_the_reply_set() {
+        let mut board = Board::new(9);
+        let mut area = Vec::new();
+        for x in 0..=4 {
+            for y in 0..=4 {
+                let point = Point::new(x, y);
+                let color = if x == 4 || y == 4 {
+                    Color::White
+                } else {
+                    area.push(point);
+                    if !matches!((x, y), (1, 1) | (2, 2) | (1, 3)) {
+                        continue;
+                    }
+                    Color::Black
+                };
+                board.set(
+                    point,
+                    Some(Stone {
+                        color,
+                        fixed: false,
+                    }),
+                );
+            }
+        }
+        let game = Game::new(&board, Color::Black, &[Point::new(1, 1)], &area).unwrap();
+        let prefix = [Some(Point::new(1, 2))];
+        let slow = Some(Point::new(0, 0));
+        let fast = Some(Point::new(2, 0));
+        let solve =
+            |replies: &[Option<Point>]| game.shortest_win_after(&prefix, replies, 100_000).unwrap();
+        assert_eq!(solve(&[slow]), Some((slow, 9)));
+        assert_eq!(solve(&[slow, fast]), Some((fast, 5)));
+        assert_eq!(game.shortest_win_after(&prefix, &[fast], 10).unwrap(), None);
+    }
+
+    #[test]
     fn forced_line_preserves_ko_history_and_charges_all_positions() {
         let game = small_ko();
         let line = game.forced_line(1000).unwrap().unwrap();
@@ -767,6 +850,56 @@ mod tests {
             }
         }
         assert!(saw_partial);
+    }
+
+    #[test]
+    fn only_played_revisits_are_reported_even_when_solving_all_replies() {
+        let game = small_ko();
+        let play = |moves: &[Option<Point>], mode| {
+            game.continue_after(moves, 100_000, mode).unwrap().revisits
+        };
+        let full = Some(OutputMode::InitialValues);
+        let ba = Some(Point::new(1, 0));
+        let ca = Some(Point::new(2, 0));
+        assert!(play(&[], full).is_empty());
+        assert!(play(&[ba, ca, ba], full).is_empty());
+        let pass = Revisit {
+            first_seen_at: 0,
+            after: 2,
+            reason: RevisitReason::Exhausted(Resource::Pass),
+        };
+        let threats = Revisit {
+            first_seen_at: 2,
+            after: 4,
+            reason: RevisitReason::Exhausted(Resource::Ko),
+        };
+        let life = Revisit {
+            first_seen_at: 4,
+            after: 6,
+            reason: RevisitReason::BothExhausted,
+        };
+        let ko = Revisit {
+            first_seen_at: 2,
+            after: 4,
+            reason: RevisitReason::BalancedKo,
+        };
+        for mode in [None, full] {
+            assert_eq!(play(&[None; 2], mode), [pass]);
+            assert_eq!(play(&[None; 4], mode), [pass, threats]);
+            assert_eq!(play(&[None; 6], mode), [pass, threats, life]);
+            assert_eq!(play(&[ba, ca, ba, ca], mode), [ko]);
+            assert_eq!(
+                play(&[None, None, ba, ca, ba, ca], mode),
+                [
+                    pass,
+                    Revisit {
+                        first_seen_at: 4,
+                        after: 6,
+                        ..ko
+                    }
+                ]
+            );
+        }
     }
 
     #[test]

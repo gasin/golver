@@ -1,4 +1,5 @@
 //! Tsumego-spec search with a live target-region rule for legal moves.
+use super::tsumego_spec::{Resource, Revisit, RevisitReason};
 use std::collections::HashMap;
 
 use smallvec::SmallVec;
@@ -22,6 +23,7 @@ mod initial_values;
 mod move_generation;
 mod move_hints;
 mod move_targets;
+mod practice;
 mod reply_history;
 mod similar_order;
 mod spatial_order;
@@ -1457,12 +1459,58 @@ impl<'a> Search<'a> {
         moves: &[Move],
         mode: Option<OutputMode>,
     ) -> Result<(Config, Vec<Move>, Option<Result<Output>>)> {
+        self.continuation_with_revisits(root, moves, mode, &mut Vec::new())
+    }
+
+    pub(super) fn continuation_with_revisits(
+        &mut self,
+        root: Config,
+        moves: &[Move],
+        mode: Option<OutputMode>,
+        revisits: &mut Vec<Revisit>,
+    ) -> Result<(Config, Vec<Move>, Option<Result<Output>>)> {
+        let (p, epoch, end) = self.replay(root, moves, revisits)?;
+        if let Some(end) = end {
+            let output = Output::terminal(end, mode.unwrap_or(OutputMode::Value));
+            return Ok((p.config, Vec::new(), Some(Ok(output))));
+        }
+        let legal = self
+            .board
+            .generate_legal_children_in(p.config, p.resources.ko, self.board.grid.region)
+            .map(|child| child.movement)
+            .collect();
+        let result = mode.map(|mode| match mode {
+            OutputMode::InitialValues => self.initial_in_history(p, epoch),
+            OutputMode::Value | OutputMode::ValueLine => {
+                self.solve_continuation(root, p, epoch, mode)
+            }
+        });
+        Ok((p.config, legal, result))
+    }
+
+    fn replay(
+        &mut self,
+        root: Config,
+        moves: &[Move],
+        revisits: &mut Vec<Revisit>,
+    ) -> Result<(Position, Epoch, Option<Ending>)> {
         let mut p = Position::root(root);
         let mut epoch = Epoch::default();
         let mut remaining = moves.iter();
         loop {
             match self.inspect(p, &epoch)? {
                 Inspection::Retire(next) => {
+                    let before = epoch.earlier(p).expect("retirement follows a revisit");
+                    let resource = if p.resources.pass {
+                        Resource::Pass
+                    } else {
+                        Resource::Ko
+                    };
+                    revisits.push(Revisit {
+                        first_seen_at: before.ply,
+                        after: p.history.ply,
+                        reason: RevisitReason::Exhausted(resource),
+                    });
                     p = next;
                     epoch = Epoch::default();
                 }
@@ -1470,8 +1518,23 @@ impl<'a> Search<'a> {
                     if remaining.next().is_some() {
                         return Err("move after the end of the game");
                     }
-                    let output = Output::terminal(end, mode.unwrap_or(OutputMode::Value));
-                    return Ok((p.config, Vec::new(), Some(Ok(output))));
+                    if let Ending::Cycle(value, first_seen_at, [pass, ko]) = end {
+                        let reason = match (pass, ko) {
+                            (n, _) if n != 0 => RevisitReason::PassBalance(n),
+                            (_, n) if n != 0 => RevisitReason::KoBalance(n),
+                            _ if matches!(value, Value::Ko(_)) => RevisitReason::BalancedKo,
+                            _ if moves[first_seen_at..].contains(&Move::Pass) => {
+                                RevisitReason::BothExhausted
+                            }
+                            _ => RevisitReason::NoPassOrThreat,
+                        };
+                        revisits.push(Revisit {
+                            first_seen_at,
+                            after: p.history.ply,
+                            reason,
+                        });
+                    }
+                    return Ok((p, epoch, Some(end)));
                 }
                 Inspection::Choose => {
                     let children = self.board.generate_legal_children_in(
@@ -1492,14 +1555,7 @@ impl<'a> Search<'a> {
                         }
                         p = p.child(&child);
                     } else {
-                        let legal = children.map(|child| child.movement).collect();
-                        let result = mode.map(|mode| match mode {
-                            OutputMode::InitialValues => self.initial_in_history(p, epoch),
-                            OutputMode::Value | OutputMode::ValueLine => {
-                                self.solve_continuation(root, p, epoch, mode)
-                            }
-                        });
-                        return Ok((p.config, legal, result));
+                        return Ok((p, epoch, None));
                     }
                 }
             }
