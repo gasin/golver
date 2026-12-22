@@ -106,8 +106,4 @@ body:has(#rule-dialog[open]) {overflow:hidden}
 .rules ol {margin:.75rem 0; padding-left:1.45em}
 .rules li::marker {color:var(--brand); font-weight:700}
 .rules li+li {margin-top:.4rem}
-.pass-example {margin-top:1rem; border-radius:12px; padding:14px; background:#e6ede4}
-.pass-example p {color:#44594d; font-size:.875rem}
-.pass-example div {display:grid; grid-template-columns:5.5em 1fr; align-items:center;
-  padding:6px 0; border-top:1px solid #cad9ce}
 #again {width:100%; margin-top:12px}
