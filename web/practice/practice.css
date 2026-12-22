@@ -1,6 +1,10 @@
 /* Practice uses the solver site header and the same language switch. */
 main {line-height:1.6; color:#163e35}
-.catalog {padding-top:14px}
+.catalog {padding-top:14px; max-width:36rem; width:calc(100% - 32px)}
+.brand a {color:inherit; text-decoration:none}
+.site-bar {max-width:36rem}
+#show-rules {background:none; padding:0; border:0; white-space:nowrap; text-decoration:underline}
+#show-rules:hover {text-decoration-thickness:2px}
 .collection {display:flex; align-items:center; gap:14px; background:white; padding:18px;
   margin-top:16px; border:1px solid var(--line); border-radius:12px; text-decoration:none; color:inherit}
 .collection:hover,.collection:focus-visible {border-color:var(--brand)}
@@ -76,21 +80,26 @@ section {display:block}
 }
 #play.editing {background:#e0eee9; box-shadow:0 0 0 2px #31856f}
 button svg {width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
-.practice-tools {display:flex; justify-content:space-evenly; margin-top:10px}
+.practice-tools {display:flex; justify-content:center; margin-top:10px}
 .practice-tools button {display:flex; align-items:center; gap:6px; padding-inline:6px;
   background:none; border:0; font-size:.875rem; color:#36564a}
 .practice-tools button:enabled:hover {text-decoration:underline}
-.rules-intro {margin-top:28px; border-top:1px solid var(--line); padding:22px 4px}
-#rule-dialog {width:min(100% - 24px, 30rem); max-height:88dvh; padding:0; border:0;
+.rules-intro {margin-top:28px; border-top:1px solid var(--line); padding-top:22px}
+#rule-dialog {width:min(100% - 24px, 36rem); max-height:88vh; max-height:88dvh; padding:0; border:0;
+  --gutter:clamp(1rem,4vw,1.5rem); overflow:hidden;
   border-radius:14px; color:inherit; overscroll-behavior:contain}
+#rule-dialog[open] {display:flex; flex-direction:column}
+body:has(#rule-dialog[open]) {overflow:hidden}
 #rule-dialog::backdrop {background:#0e282575}
 #rule-dialog header {display:flex; align-items:center; justify-content:space-between;
-  position:sticky; top:0; background:white; border-bottom:1px solid var(--line); padding:10px 18px}
-#rule-dialog .rules {padding:0 18px 20px}
+  flex:none; border-bottom:1px solid var(--line); padding:8px var(--gutter)}
+#rule-dialog .rules {padding:0 var(--gutter) 8px; overflow-y:auto; overscroll-behavior:contain}
+.rules-spec {display:flex; align-items:center; width:fit-content; max-width:100%; min-height:44px;
+  margin-top:.6rem; color:var(--brand); font-weight:650; text-underline-offset:.2em}
 .rules {font-size:1rem; color:#263931; line-height:1.65; overflow-wrap:anywhere}
-.rules h3 {margin:1.15rem 0 .35rem; color:var(--brand); font-size:1.0625rem}
-.rules p {margin:.4rem 0}
-.rules ol {margin:.6rem 0; padding-left:1.5em}
+.rules h3 {margin:1.25rem 0 .5rem; color:var(--brand); font-size:1.0625rem}
+.rules p {margin:.5rem 0}
+.rules ol {margin:.75rem 0; padding-left:1.45em}
 .rules li::marker {color:var(--brand); font-weight:700}
 .rules li+li {margin-top:.4rem}
 .pass-example {margin-top:1rem; border-radius:12px; padding:14px; background:#e6ede4}
@@ -102,6 +111,7 @@ button svg {width:18px; height:18px; fill:none; stroke:currentColor; stroke-widt
 @media(max-width:400px) {
   .site-bar {width:calc(100% - 24px);gap:6px}
   .site-nav {gap:10px;font-size:14px}
+  .site-nav #language {font-size:inherit; padding-inline:6px}
   .brand h1 {font-size:1.65rem}
   :lang(en) #controls button {font-size:13px}
   :lang(en) #controls svg {display:none}

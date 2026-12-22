@@ -10,10 +10,10 @@
 <body>
 <header class="site-header">
   <div class="site-bar">
-    <div class="brand"><h1>golver</h1></div>
+    <div class="brand"><h1><a href="./../../" aria-label="golver ソルバ" data-en-label="golver solver">golver</a></h1></div>
     <nav class="site-nav">
       <a class="spec-link" href="./../" data-en="Practice">問題集</a>
-      <a class="spec-link" href="./../../" data-en="Solver">ソルバ</a>
+      <button id="show-rules" class="spec-link" aria-haspopup="dialog" aria-controls="rule-dialog" data-en="Basic rules">基本ルール</button>
       <button id="language">English</button>
     </nav>
   </div>
@@ -64,10 +64,6 @@
     <a href="https://gasin.github.io/tsumego-spec/ja/spec/valuation.html#評価値の順序" data-en="How ko is evaluated ↗" data-en-href="https://gasin.github.io/tsumego-spec/spec/valuation.html" target="_blank" rel="noopener">コウの評価方法 ↗</a>
   </details>
   <div class="practice-tools">
-    <button id="show-rules" aria-haspopup="dialog" aria-controls="rule-dialog">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
-      <span data-en="Basic rules">基本ルール</span>
-    </button>
     <button id="hint">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span data-en="Show best moves">最善手を見る</span>
@@ -333,7 +329,7 @@ el('hint').onclick=()=>render(true);
 el('show-rules').onclick=()=>{
   const dialog=el('rule-dialog');
   dialog.showModal();
-  dialog.scrollTop=0;
+  dialog.querySelector('.rules').scrollTop=0;
 };
 document.addEventListener('golver-language',()=>{
   puzzles.forEach((_,j)=>el('pick').options[j].text=numberLabel(j));

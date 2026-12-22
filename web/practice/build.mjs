@@ -89,6 +89,7 @@ if (site) {
     .replace(/<link rel="stylesheet".*$/gm,'')
     .replace('</head>',()=>`<style>${read('../browser/style.css')}\n${read('practice.css')}</style></head>`)
     .replace(/<a class="spec-link".*<\/a>/g,'')
+    .replace(/<a href="\.\/\.\.\/\.\.\/"[^>]*>golver<\/a>/,'golver')
     .replace('<script type="module">',()=>`<template id="license-notices"><pre>${escape(read('../../LICENSE'))}</pre>${notices.slice(notices.indexOf('>')+1)}</template><script>`)
     .replace("import { t } from '../../i18n.js';",()=>read('../browser/i18n.js').replace(/^export /gm,'')
       .replace("navigator.language.startsWith('ja') ? 'ja' : 'en'", "'ja'")
