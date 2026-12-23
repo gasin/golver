@@ -6,8 +6,6 @@ use super::{
     },
     BoardContext, BoardMove, Config, Move, Result, Side,
 };
-mod closed_region;
-
 pub(super) struct BoardBuilder {
     index: BoardIndex,
     pub(super) nodes: BoardNodes,
@@ -19,9 +17,7 @@ pub(super) struct BoardBuilder {
     next: usize,
     root_proofs: Option<RootProofs>,
     no_ko_proofs: Option<RootProofs>,
-    closed: Vec<bool>,
     moves: Vec<BoardMove>,
-    region_scratch: closed_region::RegionScratch,
 }
 
 #[cfg(test)]
@@ -48,9 +44,7 @@ impl BoardBuilder {
             next: 0,
             root_proofs: value_only.then(RootProofs::default),
             no_ko_proofs: None,
-            closed: Vec::new(),
             moves: Vec::new(),
-            region_scratch: closed_region::RegionScratch::default(),
         })
     }
 
@@ -332,11 +326,10 @@ impl BoardBuilder {
             root_proofs,
             no_ko_proofs,
             moves,
-            region_scratch,
             ..
         } = self;
         let layouts = std::mem::take(&mut index.layouts);
-        drop((index, root_proofs, no_ko_proofs, moves, region_scratch));
+        drop((index, root_proofs, no_ko_proofs, moves));
         let parents = Parents::new(&nodes, &edges);
         let without_ko = board_proofs(&nodes, &parents, false);
         let with_ko = board_proofs(&nodes, &parents, true);
