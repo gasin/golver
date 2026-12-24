@@ -41,6 +41,19 @@ struct Path {
     stop_moves: Vec<Option<Point>>,
 }
 
+impl Path {
+    // Keep playing if a further decision is available. A terminal has no
+    // width and ranks after every nonterminal choice at the same score.
+    fn priority(&self, compare_width: bool) -> (std::cmp::Reverse<usize>, usize, usize) {
+        let width = if compare_width && !self.stop_moves.is_empty() {
+            self.stop_moves.len()
+        } else {
+            usize::MAX
+        };
+        (std::cmp::Reverse(self.score), width, self.passes)
+    }
+}
+
 fn walk(
     prefix: &mut Vec<engine::Move>,
     target: Value,
@@ -78,6 +91,8 @@ fn walk(
             stop_moves: candidates.into_iter().map(point).collect(),
         });
     }
+    // The optional refutation scorer counts punishments, not player decisions.
+    let priority = |path: &Path| path.priority(original.is_none());
     let mut best: Option<(engine::Move, Path)> = None;
     let mut alternatives = Vec::new();
     for m in candidates {
@@ -91,9 +106,10 @@ fn walk(
         path.score += usize::from(counted);
         path.passes += usize::from(m == engine::Move::Pass);
         alternatives.push((point(m), path.score));
-        if best.as_ref().is_none_or(|(_, b)| {
-            path.score > b.score || (path.score == b.score && path.passes < b.passes)
-        }) {
+        if best
+            .as_ref()
+            .is_none_or(|(_, b)| priority(&path) < priority(b))
+        {
             best = Some((m, path));
         }
     }
@@ -106,7 +122,96 @@ fn walk(
     Ok(path)
 }
 
+/// An exact unique non-pass opening and the wrong moves requiring a
+/// different reply. The optional value is absent for an illegal reply.
+pub struct PuzzleOpening {
+    pub answer: Point,
+    pub value: Value,
+    pub mistakes: Vec<(Point, Option<Value>)>,
+}
+
 impl Game {
+    /// A tie, a terminal or a best pass returns None. Budget exhaustion
+    /// is an error. An empty mistakes list indicates an obvious solution.
+    pub fn puzzle_opening(
+        &self,
+        work: u64,
+        verification: u64,
+    ) -> Result<Option<PuzzleOpening>, &'static str> {
+        if !(1..=MAX_WORK).contains(&work) || !(1..=MAX_WORK).contains(&verification) {
+            return Err("invalid work limit");
+        }
+        let search = |limit, mode| {
+            self.configured_search(
+                limit,
+                mode,
+                Some(MoveRanker::bundled()),
+                DEFAULT_CNN_MIN_CANDIDATES,
+                0,
+                SearchMode::OnDemand,
+            )
+        };
+        let Some((q, value)) = search(work, OutputMode::InitialValues)?
+            .unique_placement(self.root)
+            .map_err(|e| {
+                if e == "work limit reached" {
+                    "screen budget"
+                } else {
+                    e
+                }
+            })?
+        else {
+            return Ok(None);
+        };
+        let answer = engine::Move::Play(q);
+        let mut preview = self.new_search(verification);
+        let (_, moves, _) = preview.continuation(self.root, &[], None)?;
+        let mut mistakes = vec![];
+        let mut used = 0;
+        for m in moves {
+            if m == answer {
+                continue;
+            }
+            let Some(mistake) = self.movement(m) else {
+                continue;
+            };
+            let (_, replies, _) = preview.continuation(self.root, &[m], None)?;
+            let left = verification
+                .checked_sub(used + preview.metrics().evaluations())
+                .ok_or("work limit reached")?;
+            if replies.is_empty() {
+                continue;
+            }
+            if !replies.contains(&answer) {
+                mistakes.push((mistake, None));
+                continue;
+            }
+            // Uniqueness already establishes a loss on this move. Test just
+            // the reply at the answer, preserving the actual two-ply history.
+            if left == 0 {
+                return Err("work limit reached");
+            }
+            let mut probe = search(left, OutputMode::Value)?;
+            let (_, _, result) =
+                probe.continuation(self.root, &[m, answer], Some(OutputMode::Value))?;
+            let alt = result.expect("value requested")?.value;
+            used += probe.metrics().evaluations();
+            let punished = match self.root.turn {
+                engine::Side::Defense => alt < value,
+                engine::Side::Attack => alt > value,
+            };
+            if !punished {
+                mistakes.push((mistake, Some(alt)));
+            }
+        }
+        mistakes.sort_by_key(|(p, _)| (p.y, p.x));
+        Ok(Some(PuzzleOpening {
+            answer: self.point(q),
+            value,
+            mistakes,
+        }))
+    }
+
     /// A shared work limit covers all prefixes. A partial maximum is not a score.
     pub fn forced_line(&self, work: u64) -> Result<Option<ForcedLine>, &'static str> {
         self.score_puzzle(work, false)
@@ -257,6 +362,35 @@ mod tests {
             [(point(Play(1)), 0), (point(Play(2)), 1)]
         );
         assert_eq!(path.reverse[0].play, None);
+    }
+
+    #[test]
+    fn equal_runs_prefer_a_narrower_player_choice_before_pass_count() {
+        let point = |m| match m {
+            Play(x) => Some(Point::new(x as u8, 0)),
+            Pass => None,
+        };
+        let mut read = |prefix: &[engine::Move]| {
+            let replies = match prefix {
+                [Play(0), Play(1)] => vec![(Play(4), Alive), (Play(5), Alive), (Pass, Alive)],
+                [Play(0), Play(2)] => vec![],
+                [Play(0), Pass] => vec![(Play(4), Alive), (Pass, Alive)],
+                _ => panic!("must stop at the first player choice"),
+            };
+            Ok((Alive, replies))
+        };
+        let path = walk(
+            &mut vec![Play(0)],
+            Alive,
+            vec![(Play(1), Alive), (Play(2), Alive), (Pass, Alive)],
+            None,
+            &mut read,
+            &point,
+        )
+        .unwrap();
+        assert_eq!(path.score, 0);
+        assert_eq!(path.reverse[0].play, None);
+        assert_eq!(path.stop_moves, [point(Play(4)), None]);
     }
 
     #[test]

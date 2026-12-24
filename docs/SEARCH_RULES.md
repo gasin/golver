@@ -70,6 +70,22 @@ Let $P$ be the board, $M \subseteq P$ the `XQ` area, $A$ and $D$ the attacking a
 - $\mathrm{Reach}(U,S)$ floods through $U$ from $S \cap U$, including the seeds.
 - Chains are maximal orthogonally connected components of one color. A defending chain meeting $G$ is a target chain.
 
+### Multiple targets
+
+Mark one stone per selected initial chain. After each move intersect the old markers with the new defending stones. Captures only remove markers. Reoccupation does not restore them. A merge preserves all markers until their common chain is captured. Position keys and revisit tests must distinguish surviving marker sets.
+
+The defender needs **any** survivor. The attacker must eliminate **all** markers in one game. A strategy for each separate target can require incompatible replies to the same move. In the [four-chain regression](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs), White can kill each target separately after `bc`, but the joint value is ko.
+
+| Check | Scope with multiple markers |
+| --- | --- |
+| Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
+| K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
+| D1 and L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
+| D2 and D3 | Exactly one marker must remain, even if several markers now share a chain |
+| R1 | Flood from all surviving markers. Distinct components can both contain targets |
+
+Losing a marker rules out returning to the previous state. Extending a marked chain also prevents return. Removing the new stone would require capturing that whole chain and losing a marker. This argument concerns history truncation only. It does not justify dropping a legal move. See [joint-target checks](VERIFICATION.md#multiple-targets) for the remaining limits.
+
 ### External walls and search area
 
 External liberties are adjacent points in $E \setminus M$. For each color $S$ (either $A$ or $D$), let $H_S$ be the initial external stones and $W_S$ the current external stones. Both colors form the wall.
@@ -105,7 +121,9 @@ All points in $R$ are dame. They are **target dame** if $C \cap G \ne \varnothin
 
 ### Small pockets
 
-D3 skips defensive plays in $R \cap E$ for a maximal component $R$ of $P \setminus D$ satisfying the following conditions for one target chain $C$.
+D3 applies only when $\lvert G\rvert = 1$. With multiple surviving markers the defender may fill a pocket or capture its intruder, even after the marked chains merge. Recheck the marker count after each capture.
+
+For a single surviving marker, D3 skips defensive plays in $R \cap E$ for a maximal component $R$ of $P \setminus D$ satisfying the following conditions for one target chain $C$.
 
 ```math
 R \subseteq M,\qquad 1 \le \lvert R\rvert \le 2,\qquad

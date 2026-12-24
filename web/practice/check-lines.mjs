@@ -1,0 +1,44 @@
+// Replay the published puzzles through the actual worker, including moves
+// beyond the reply table. Run after the static build with Node.js 22+.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { catalog } from './collection.mjs';
+
+const site = new URL('../dist-static/', import.meta.url);
+const read = url => readFileSync(url, 'utf8');
+
+// Emulate only the worker boundary. Load Wasm from the build directory.
+globalThis.fetch = url => new Response(readFileSync(url), {
+  headers: {'Content-Type': 'application/wasm'},
+});
+let response;
+globalThis.self = {postMessage(message) { response = message; }};
+await import(new URL('practice/worker.js', site));
+
+async function send(data, id) {
+  response = undefined;
+  await self.onmessage({data});
+  assert(response?.current, id + ' ' + (response?.error ?? 'missing worker result'));
+  return response;
+}
+
+for (const {id: collection} of catalog()) {
+  const {plans} = JSON.parse(read(new URL('../../collections/'+collection+'/replies.json', import.meta.url)));
+  const page = read(new URL('practice/'+collection+'/index.html', site));
+  const puzzles = JSON.parse(page.match(/^const puzzles = (.*);$/m)[1]);
+  assert.deepEqual(new Set(puzzles.map(p => p.id)), new Set(Object.keys(plans)));
+  for (const {id, sgf, plan} of puzzles) {
+    const line = plans[id].shortest;
+    let {current} = await send({sgf, plan, moves: []}, id);
+    const value = current.value;
+    for (let i = 0; i < line.length; i += 2) {
+      assert(current.best.includes(line[i]), id + ' at ply ' + (i+1));
+      const next = await send({moves: line.slice(0, i+1)}, id);
+      assert.equal(next.reply, line[i+1], id + ' after ply ' + (i+1));
+      current = next.current;
+      assert.deepEqual(current.value, value, id);
+    }
+    assert.equal(current.legal.length, 0, id);
+  }
+  console.log('Verified', puzzles.length, collection, 'solutions in the practice worker');
+}

@@ -1,17 +1,22 @@
 {
+  "all_initial_chains": true,
   "budget": 2000000,
   "counts": {
     "converging": 26,
+    "early_choice": 57,
     "included": 53,
-    "kept": 264,
+    "joint_opening_changed": 20,
+    "kept": 187,
     "no_unique_placement": 33768,
     "obvious": 5234,
     "replaceable": 242,
     "short": 201
   },
   "max_stones": 8,
+  "min_forced_decisions": 3,
   "min_stones": 1,
   "positions": 39788,
+  "require_same_joint_opening": true,
   "shapes": 19894,
   "verify_budget": 5000000
 }

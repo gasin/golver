@@ -25,9 +25,11 @@ The build generates `third-party-licenses.html` from the Wasm crate's dependenci
 ### Problems
 
 [Practice locally](http://127.0.0.1:8000/practice/?lang=en) with the
-[generated collections](../docs/GENERATION.md). The build verifies each
-problem’s unique opening and full value. The practice worker loads the same
-Wasm binary as the solver and evaluates the actual move history on the device.
+[generated collections](../docs/GENERATION.md). The 4×4 and 5×4 corners
+use all initial black chains. [Prepare replies offline](../docs/GENERATION.md#prepare-practice-replies)
+when the solver rules or collections change. The static build checks the
+stored openings and replays each saved history. The practice worker solves
+positions outside the table with the same Wasm binary as the solver.
 Changing problems terminates the previous worker. The worker uses a 256 MiB
 Wasm memory limit. Run `node --test web/practice/reply.test.mjs` to test reply selection.
 

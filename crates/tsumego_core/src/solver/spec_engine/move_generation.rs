@@ -141,9 +141,19 @@ impl BoardContext {
     }
 
     fn omitted_plays(&self, c: Config, region: Bits, attack: Bits) -> Bits {
+        #[cfg(test)]
+        if self.grid.bypass.moves {
+            return 0;
+        }
         if c.turn == Side::Defense {
-            return defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack)
-                | defense_order::small_target_eyes(&self.grid, c.board, c.goals);
+            let dame = defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
+            // An eye fill can matter to another target. As for attacking
+            // dame, keep every such play while multiple markers survive.
+            return if c.goals.is_power_of_two() {
+                dame | defense_order::small_target_eyes(&self.grid, c.board, c.goals)
+            } else {
+                dame
+            };
         }
         if !c.goals.is_power_of_two() {
             return 0;

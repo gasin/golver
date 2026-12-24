@@ -1,3 +1,4 @@
 [
-  {"id":"corner4","title":{"ja":"隅の4×4","en":"4×4 corner"},"width":4}
+  {"id":"corner4","title":{"ja":"隅の4×4","en":"4×4 corner"},"width":4},
+  {"id":"corner5x4","title":{"ja":"隅の5×4","en":"5×4 corner"},"width":5,"height":4}
 ]

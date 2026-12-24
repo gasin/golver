@@ -94,3 +94,149 @@ fn exhaustive_small_boards_and_restricted_move_domains() {
     );
     assert!(counts.1 > 0);
 }
+
+// A literal minimax for tiny multi-target positions. No graph, board proof,
+// history truncation or candidate restriction. Share only placement and the
+// resource/revisit semantics with the production search.
+fn tiny_moves(grid: &Grid, p: Position) -> impl Iterator<Item = (Move, Position)> + '_ {
+    let c = p.config;
+    let plays = points(grid.region & !c.board.occupied()).filter_map(move |q| {
+        if !p.resources.ko && c.ban == Some(q as u8) {
+            return None;
+        }
+        let board = grid.place(c.board, c.turn, q)?;
+        let ban = points(c.board.occupied() & !board.occupied())
+            .find(|&r| grid.place(board, c.turn.other(), r) == Some(c.board))
+            .map(|r| r as u8);
+        Some((Move::Play(q), board, ban))
+    });
+    plays
+        .chain([(Move::Pass, c.board, None)])
+        .map(move |(movement, board, ban)| {
+            let config = Config {
+                board,
+                turn: c.turn.other(),
+                ban,
+                goals: c.goals & board.stones(Side::Defense),
+            };
+            (
+                movement,
+                p.child(&Child {
+                    movement,
+                    config,
+                    node: None,
+                    irreversible: false,
+                    irreversible_if_fresh: false,
+                    priority: 0,
+                    large_atari: false,
+                }),
+            )
+        })
+}
+
+fn tiny_value(
+    grid: &Grid,
+    p: Position,
+    path: &mut Vec<Position>,
+    initial: &mut Vec<(Move, Value)>,
+    collect: bool,
+) -> Value {
+    let c = p.config;
+    if c.goals == 0 {
+        return Value::Dead;
+    }
+    if points(c.goals).any(|goal| !literal(grid, c.board, goal, &mut HashMap::new())) {
+        return Value::Alive;
+    }
+    if let Some(before) = path.iter().find(|v| v.config == c) {
+        return match p.revisit(before.history.checkpoint()) {
+            Inspection::Finish(end) => end.value(),
+            Inspection::Retire(next) => tiny_value(grid, next, &mut Vec::new(), initial, collect),
+            Inspection::Choose => unreachable!(),
+        };
+    }
+    path.push(p);
+    let mut best = board_result(c.turn.other());
+    for (m, next) in tiny_moves(grid, p) {
+        let value = tiny_value(grid, next, path, initial, false);
+        if collect {
+            initial.push((m, value));
+        }
+        best = if c.turn == Side::Defense {
+            best.max(value)
+        } else {
+            best.min(value)
+        };
+        if !collect && best == board_result(c.turn) {
+            break;
+        }
+    }
+    path.pop();
+    best
+}
+
+#[test]
+fn multi_chain_minimax() {
+    let mut checked = 0;
+    let full = Grid::new(3, 2, 63).unwrap();
+    for layout in 0..3u32.pow(6) {
+        let mut cells = layout;
+        let mut board = Board([0; 2]);
+        for i in 0..6 {
+            if !cells.is_multiple_of(3) {
+                board.0[(cells % 3 - 1) as usize] |= 1 << i;
+            }
+            cells /= 3;
+        }
+        for goals in 1u128..64 {
+            if goals.count_ones() < 2
+                || goals & !board.stones(Side::Defense) != 0
+                || full.validate(board, goals).is_err()
+            {
+                continue;
+            }
+            for region in 0..64 {
+                let grid = Grid::new(3, 2, region).unwrap();
+                let mut anchored = grid.clone();
+                anchored.anchor_walls(board, goals);
+                for turn in [Side::Attack, Side::Defense] {
+                    let c = Config {
+                        board,
+                        turn,
+                        goals,
+                        ban: None,
+                    };
+                    let mut expected = Vec::new();
+                    let value = tiny_value(
+                        &grid,
+                        Position::root(c),
+                        &mut Vec::new(),
+                        &mut expected,
+                        true,
+                    );
+                    let mut actual = Search::new(anchored.clone(), 1_000_000, true);
+                    actual.configure_on_demand();
+                    let output = actual
+                        .continuation(c, &[], Some(OutputMode::InitialValues))
+                        .unwrap()
+                        .2
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(output.value, value, "{c:?} region={region}");
+                    assert_eq!(output.initial.unwrap(), expected, "{c:?} region={region}");
+                    let mut direct = Search::new(anchored.clone(), 1_000_000, true);
+                    direct.configure_on_demand();
+                    let direct = direct
+                        .continuation(c, &[], Some(OutputMode::Value))
+                        .unwrap()
+                        .2
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(direct.value, value, "value only: {c:?} region={region}");
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 20_736);
+}

@@ -2,7 +2,7 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>隅の4×4 ｜ golver 詰碁集</title>
+<title>隅のWIDTH×4 ｜ golver 詰碁集</title>
 <style>
 * { box-sizing:border-box }
 body { margin:0; background:#f6f5ef; color:#163e35; font:16px/1.6 system-ui,sans-serif }
@@ -16,21 +16,20 @@ button:disabled { opacity:.45; cursor:default }
 .primary { color:white; background:#195747 }
 section { display:grid; grid-template-columns:1fr 1fr; gap:24px }
 h1 { font-size:22px; margin:4px 0 }
-#board { display:grid; grid-template-columns:repeat(5,1fr); aspect-ratio:1; align-self:start;
+#board { display:grid; grid-template-columns:repeat(SPAN,1fr); aspect-ratio:SPAN/5; align-self:start;
   border-radius:14px; background:#dfb578; padding:7%; box-shadow:inset 0 0 28px #77480c24 }
 #board button { position:relative; border:0; border-radius:0; padding:0; opacity:1;
   background:linear-gradient(#74502f,#74502f) left center/100% 1px no-repeat,
              linear-gradient(#74502f,#74502f) center top/1px 100% no-repeat }
-#board button:nth-child(-n+5) { background-position:left center,center bottom; background-size:100% 1px,1px 50% }
-#board button:nth-child(5n+1) { background-position:right center,center top; background-size:50% 1px,1px 100% }
+#board button:nth-child(-n+SPAN) { background-position:left center,center bottom; background-size:100% 1px,1px 50% }
+#board button:nth-child(SPANn+1) { background-position:right center,center top; background-size:50% 1px,1px 100% }
 #board button:first-child { background-position:right center,center bottom; background-size:50% 1px,1px 50% }
 #board button::after { content:""; position:absolute; inset:4%; border-radius:50% }
 #board button:enabled::after { background:#275449; inset:42% }
 #board button.B::after { background:radial-gradient(circle at 30% 25%,#4c504f,#101110 65%) }
 #board button.W::after { background:radial-gradient(circle at 35% 30%,white,#f5f1e7 62%,#c8bfae) }
-#board .target::before, #board .last::before { content:""; position:absolute; z-index:1; inset:31%;
-  transform:rotate(45deg); border:2px solid white; background:#146a98 }
-#board .last::before { inset:37%; border-radius:50%; background:#b84428 }
+#board .last::before { content:""; position:absolute; z-index:1; inset:37%;
+  border:2px solid white; border-radius:50%; background:#b84428 }
 #msg { border-radius:10px; background:#e0ecdf; padding:12px; margin:12px 0; white-space:pre-line }
 #msg.bad { background:#f8e2d9; color:#812c1b }
 #info, details { font-size:14px; color:#47635b }
@@ -38,7 +37,7 @@ details { margin-top:18px }
 summary { cursor:pointer }
 @media (max-width:650px) { main {max-width:440px;padding:12px} section {grid-template-columns:1fr;gap:12px} }
 </style>
-<header>golver　／　隅の4×4</header>
+<header>golver　／　隅のWIDTH×4</header>
 <main>
 <nav>
   <button id="prev">‹ 前へ</button>
@@ -55,9 +54,11 @@ summary { cursor:pointer }
   </aside>
 </section>
 <details><summary>遊び方と選び方</summary>
-<p>9路盤の左上隅。青いひし形が生存対象です。右と下の白石は外に呼吸点を持ち、内側の4×4に打てます。赤い丸は直前の着手です。</p>
+<p>9路盤の左上隅。右と下の白石は外に呼吸点を持ち、内側のWIDTH×4に打てます。赤い丸は直前の着手です。</p>
 <p>正解が一つの間は相手が自動で応じます。複数の最善手がある局面に達したら正解とし、その先の一例を示します。コウは資源差と消費順を含めて比較します。</p>
+<p>相手が最善値を保ちながら、1・3・5手目に唯一の正解を要求できる問題です。唯一解が長く続く応手を優先し、同じ長さなら、その次の正解が少ない応手を選びます。</p>
 <p>双方が最善値を保ったまま3手以内で終わる問題を除き、相手が初手の正解点に打つだけではとがめられない誤答がある問題を選びました。外壁に接する黒石を白に替えても正解初手と値が変わらない問題も除いています。</p>
+<p>最初にある黒の連をすべて対象とします。一つでも生きれば黒の生き、すべて取られれば黒の死にです。</p>
 </details>
 </main>
 <script>
@@ -72,7 +73,7 @@ function select(n) {
   p = puzzles[i];
   el('pick').selectedIndex = i;
   el('sgf').href = 'data:application/x-go-sgf;charset=utf-8,' + encodeURIComponent(p.sgf);
-  el('sgf').download = 'corner4-' + String(i+1).padStart(3,'0') + '.sgf';
+  el('sgf').download = 'cornerWIDTHx4-' + String(i+1).padStart(3,'0') + '.sgf';
   play(0);
 }
 function play(depth) {
@@ -111,12 +112,11 @@ function button(label,action,disabled=false,primary=false) {
 function draw(active) {
   const last = moves[ply-1];
   el('board').replaceChildren();
-  for (let n=0;n<25;n++) {
-    const x=n%5, y=Math.floor(n/5), m='abcde'[x]+'abcde'[y];
-    const stone = x===4 || y===4 ? 'W' : frames[ply][4*y+x];
+  for (let n=0;n<SPAN*5;n++) {
+    const x=n%SPAN, y=Math.floor(n/SPAN), m='abcdef'[x]+'abcde'[y];
+    const stone = x===WIDTH || y===4 ? 'W' : frames[ply][WIDTH*y+x];
     const b = document.createElement('button');
     b.className = stone === '.' ? '' : stone;
-    if (m === p.target && stone === 'B') b.classList.add('target');
     if (m === last) b.classList.add('last');
     b.disabled = !active || !(m===p.solution[k] || Object.hasOwn(p.options[k],m));
     b.setAttribute('aria-label',point(m));
@@ -129,7 +129,7 @@ function draw(active) {
   const msg = el('msg');
   msg.className = branch ? 'bad' : '';
   if (active) {
-    msg.textContent = k ? '相手は '+point(last)+'。次の手を選んでください。' : '青いひし形が対象です。初手を選んでください。';
+    msg.textContent = k ? '相手は '+point(last)+'。次の手を選んでください。' : '初手を選んでください。';
     button('パス',()=>attempt('pass'));
     button('最初から',()=>play(0),k===0);
     button('解答を見る',()=>review(1));

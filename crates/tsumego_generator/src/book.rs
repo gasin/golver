@@ -1,14 +1,20 @@
 //! Render only retained puzzles. Every variation starts at the original root.
-use super::{coord, solve, Check, Game, Json, OutputMode, Play, Puzzle, Value};
+use super::selection::{solve, Puzzle};
+use super::{Check, Json, Play};
 use serde_json::json;
 use std::collections::BTreeMap;
+use tsumego_core::solver::tsumego_spec::{Game, OutputMode, Value};
 use tsumego_core::{Board, Point};
 
-fn frame(board: &Board) -> String {
-    (0..16)
+pub(super) fn coord(m: Play) -> String {
+    m.map_or_else(|| "pass".into(), Point::to_sgf)
+}
+
+fn frame(board: &Board, width: u8) -> String {
+    (0..4 * width)
         .map(|i| {
             board
-                .cell(Point::new(i % 4, i / 4))
+                .cell(Point::new(i % width, i / width))
                 .flatten()
                 .map_or('.', |s| {
                     if s.color == tsumego_core::Color::Black {
@@ -24,6 +30,7 @@ fn frame(board: &Board) -> String {
 // Store moves and resulting frames relative to the last decision.
 fn variation(
     game: &Game,
+    width: u8,
     prefix: &[Play],
     from: usize,
     expected: Value,
@@ -39,17 +46,19 @@ fn variation(
         moves.push(coord(prefix[i]));
         frames.push(frame(
             &game.continue_after(&prefix[..=i], budget, None)?.board,
+            width,
         ));
     }
     for step in s.line.ok_or("missing variation")?.steps {
         moves.push(coord(step.point));
-        frames.push(frame(&step.board));
+        frames.push(frame(&step.board, width));
     }
     Ok(json!({"value":expected.to_string(),"moves":moves,"frames":frames}))
 }
 
 pub fn record(p: &Puzzle, budget: u64) -> Check<Json> {
-    let setup = p.shape.setup();
+    let width = p.shape.width;
+    let setup = p.shape.joint_setup();
     let game = setup.game()?;
     let mut frames = vec![];
     let mut options = BTreeMap::new();
@@ -57,7 +66,7 @@ pub fn record(p: &Puzzle, budget: u64) -> Check<Json> {
     let goal = p.line.value;
     for i in 0..=moves.len() {
         let state = game.continue_after(&moves[..i], budget, None)?;
-        frames.push(frame(&state.board));
+        frames.push(frame(&state.board, width));
         if state.legal_moves.is_empty() != (i == moves.len()) {
             return Err("unexpected line ending");
         }
@@ -82,17 +91,11 @@ pub fn record(p: &Puzzle, budget: u64) -> Check<Json> {
             }
             let mut prefix = moves[..i].to_vec();
             prefix.push(m);
-            let mut branch = variation(&game, &prefix, i, v, budget)?;
-            if i == 0 && m.is_some_and(|q| p.mistakes.contains(&q)) {
-                let r = p
-                    .line
-                    .refutations
-                    .iter()
-                    .find(|r| Some(r.mistake) == m)
-                    .unwrap();
-                if let Some(&(_, alt)) = r.replies.iter().find(|(reply, _)| *reply == moves[0]) {
+            let mut branch = variation(&game, width, &prefix, i, v, budget)?;
+            if i == 0 {
+                if let Some(&(_, Some(alt))) = p.mistakes.iter().find(|(q, _)| Some(*q) == m) {
                     prefix.push(moves[0]);
-                    branch["same"] = variation(&game, &prefix, 0, alt, budget)?;
+                    branch["same"] = variation(&game, width, &prefix, 0, alt, budget)?;
                 }
             }
             wrong.insert(coord(m), branch);
@@ -114,24 +117,29 @@ pub fn record(p: &Puzzle, budget: u64) -> Check<Json> {
             .map(Point::to_sgf)
             .collect::<Vec<_>>()
     };
-    let wall: Vec<_> = (0..=4)
+    let wall: Vec<_> = (0..=width)
         .flat_map(|x| (0..=4).map(move |y| Point::new(x, y)))
-        .filter(|p| p.x == 4 || p.y == 4)
+        .filter(|p| p.x == width || p.y == 4)
         .map(Point::to_sgf)
         .collect();
     Ok(json!({
-        "sgf":setup.to_sgf(), "target":p.shape.target.to_sgf(),"turn":p.shape.turn.as_str(),
-        "black":coords(p.shape.black),"white":wall,"area":coords(u16::MAX),
+        "sgf":setup.to_sgf(), "target":p.shape.target.to_sgf(),
+        "targets":setup.targets.iter().copied().map(Point::to_sgf).collect::<Vec<_>>(),
+        "turn":p.shape.turn.as_str(),
+        "black":coords(p.shape.black),"white":wall,"area":coords(p.shape.area()),
         "score":p.line.score,"value":goal.to_string(),"steps":steps,
         "stop":p.line.stop_moves.iter().copied().map(coord).collect::<Vec<_>>(),
         "solution":moves.iter().copied().map(coord).collect::<Vec<_>>(),
-        "different_reply_mistakes":p.mistakes.iter().map(|q|q.to_sgf()).collect::<Vec<_>>(),
+        "different_reply_mistakes":p.mistakes.iter().map(|(q,_)|q.to_sgf()).collect::<Vec<_>>(),
         "frames":frames,"options":options
     }))
 }
 
-pub fn html(records: &[Json]) -> String {
+pub fn html(records: &[Json], width: u8) -> String {
     // SGF and all strings are generated locally. Keep the inline JSON inert.
     let data = json!(records).to_string().replace('<', "\\u003c");
-    include_str!("book.html").replace("/* PUZZLES */", &data)
+    include_str!("book.html")
+        .replace("WIDTH", &width.to_string())
+        .replace("SPAN", &(width + 1).to_string())
+        .replace("/* PUZZLES */", &data)
 }

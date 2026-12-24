@@ -1,7 +1,7 @@
 //! Publish only reviewed root positions. Keep expected answers separate for regression checks.
 use super::{shape, Json};
 use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -14,30 +14,35 @@ pub fn export(source: &Path, dest: &Path) -> Result<(), Box<dyn std::error::Erro
     {
         return Err("finish unresolved positions before exporting".into());
     }
-    // The mask, target and turn completely identify a position under the corner4 rules.
+    let width = match run.get("width") {
+        None => 4,
+        Some(n) if n.as_u64() == Some(5) => 5,
+        _ => return Err("unexpected corner width".into()),
+    };
     // IDs must survive changes to ranking and additions to the collection.
     let mut puzzles = Vec::new();
     let mut expected = Vec::new();
     let mut seen = HashSet::new();
     let records = fs::read_to_string(source.join("puzzles.jsonl"))?;
-    let mut by_mask = BTreeMap::new();
-    for shape in shape::enumerate(1, 8) {
-        by_mask.insert((shape.black, shape.turn.as_str()), shape);
-    }
     for line in records.lines() {
         let row: Json = serde_json::from_str(line)?;
         let sgf = row["sgf"].as_str().ok_or("missing SGF")?;
         let setup = tsumego_sgf::parse_setup(sgf)?;
-        let mask = shape::points(u16::MAX)
+        let mask = shape::points((1 << (4 * width)) - 1)
             .filter(|&p| setup.problem.board.cell(p).flatten().is_some())
             .map(shape::bit)
-            .sum::<u16>();
+            .sum::<u32>();
         let turn = setup.problem.to_play.as_str();
-        let shape = by_mask.get(&(mask, turn)).ok_or("invalid corner4 shape")?;
-        if shape.setup().to_sgf() != sgf {
-            return Err("unexpected corner4 setup".into());
+        let shape = shape::Shape::from_mask(width, mask, setup.problem.to_play)
+            .ok_or("invalid corner shape")?;
+        if shape.joint_setup().to_sgf() != sgf {
+            return Err("unexpected corner setup".into());
         }
-        let id = format!("corner4-{mask:04x}-{}-{turn}", shape.target.to_sgf());
+        let id = if width == 4 {
+            format!("corner4-{mask:04x}-{}-{turn}", shape.target.to_sgf())
+        } else {
+            format!("corner5x4-{mask:05x}-{}-{turn}", shape.target.to_sgf())
+        };
         if !seen.insert(id.clone()) {
             return Err(format!("duplicate puzzle {id}").into());
         }
