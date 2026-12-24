@@ -123,6 +123,20 @@ pub(super) struct Grid {
     has_east: Bits,
     walls: [Wall; 2],
     terminal_area: Option<Bits>,
+    #[cfg(test)]
+    pub(super) bypass: Bypass,
+}
+
+// Per game, so differential runs cannot affect concurrent tests.
+#[cfg(test)]
+#[derive(Clone, Copy, Default)]
+pub(super) struct Bypass {
+    pub(super) moves: bool,
+    pub(super) regions: bool,
+    pub(super) enclosure: bool,
+    pub(super) bent_four: bool,
+    pub(super) shared_eye: bool,
+    pub(super) pocket: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -223,6 +237,8 @@ impl Grid {
             has_east,
             walls: [Wall::default(); 2],
             terminal_area: None,
+            #[cfg(test)]
+            bypass: Bypass::default(),
         })
     }
 
@@ -247,6 +263,10 @@ impl Grid {
     }
 
     fn terminal_key(&self, config: Config) -> (Board, Bits) {
+        #[cfg(test)]
+        if self.bypass.regions {
+            return (config.board, config.goals);
+        }
         let area = self.terminal_area.unwrap_or(Bits::MAX);
         (
             Board(config.board.0.map(|stones| stones & area)),
@@ -261,6 +281,10 @@ impl Grid {
 
     fn region_with_walls(&self, config: Config, walls: [Bits; 2]) -> Bits {
         let outside = self.on_board & !config.board.occupied() & !self.region;
+        #[cfg(test)]
+        if self.bypass.regions {
+            return self.region;
+        }
         if outside == 0 {
             return self.region;
         }
@@ -462,6 +486,8 @@ impl Grid {
         let empty = self.on_board & !board.occupied();
         let defenders = board.stones(Side::Defense);
         let pairs = liberties & self.adjacent(liberties) & self.region;
+        #[cfg(test)]
+        let pairs = if self.bypass.shared_eye { 0 } else { pairs };
         points(pairs).filter_map(move |first| {
             let second = self.edges[first] & empty;
             if !second.is_power_of_two() || second & pairs == 0 || second < 1 << first {

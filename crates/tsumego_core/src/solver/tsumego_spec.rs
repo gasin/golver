@@ -6,7 +6,7 @@ pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;
 
 use super::spec_engine as engine;
 use crate::{Board, Color, Point, Stone};
-pub use forced_line::{ForcedLine, ForcedStep, Refutation};
+pub use forced_line::{ForcedLine, ForcedStep, PuzzleOpening, Refutation};
 
 #[cfg(target_arch = "wasm32")]
 pub use engine::{set_wasm_memory_stop, wasm_memory_stop_enabled};
@@ -727,6 +727,9 @@ impl Game {
         Ok(Report::from_search(search, solution, initial_progress))
     }
 }
+
+#[cfg(test)]
+mod pruning_checks;
 
 #[cfg(test)]
 mod tests {

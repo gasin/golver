@@ -30,6 +30,10 @@ impl Grid {
         original: Bits,
         cache: &mut AttackRoom,
     ) -> bool {
+        #[cfg(test)]
+        if self.bypass.enclosure {
+            return false;
+        }
         if goals == 0 {
             return false;
         }
@@ -247,6 +251,10 @@ impl Grid {
     // instead require a fresh history, no ko ban and no other playable space.
     // Use only for a minimax value, never as a board terminal or graph proof.
     pub(super) fn x2_bent_four_dead(&self, c: Config) -> bool {
+        #[cfg(test)]
+        if self.bypass.bent_four {
+            return false;
+        }
         let free = self.region & !c.board.occupied();
         let n = free.count_ones();
         if c.ban.is_some() || !matches!(n, 2 | 3) {
@@ -344,6 +352,10 @@ impl Grid {
     // Unlike X2, L2 needs a real connection to the target at every
     // intersection, including those which can open up after capture.
     pub(super) fn live_pocket(&self, target: Bits, area: Bits, attackers: Bits) -> bool {
+        #[cfg(test)]
+        if self.bypass.pocket {
+            return false;
+        }
         (4..=MAX_POCKET).contains(&area.count_ones())
             && area & !self.region == 0
             && area & !self.adjacent(target) == 0

@@ -870,6 +870,43 @@ fn small_target_eyes_are_pruned_only_in_defensive_search() {
 }
 
 #[test]
+fn small_target_eyes_stay_playable_while_multiple_markers_survive() {
+    // ..O.   Both O chains are targets. The upper left pocket is
+    // OOO.   enclosed entirely by the first chain.
+    // ...O
+    let root = Config {
+        board: Board([0, (1 << 2) | (0b111 << 4) | (1 << 11)]),
+        turn: Side::Defense,
+        goals: (1 << 2) | (1 << 11),
+        ban: None,
+    };
+    let grid = Grid::new(4, 3, 0xfff).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    let ctx = BoardContext::new(grid, 100_000);
+    let play = |c, movement| {
+        ctx.generate_children(c, true)
+            .find(|child| child.movement == movement)
+            .map(|child| child.config)
+    };
+    let pass = |c| play(c, Move::Pass).unwrap();
+    for point in [0, 1] {
+        let fill = play(root, Move::Play(point)).unwrap();
+        assert!(play(pass(fill), Move::Play(1 - point)).is_some());
+        let invaded = play(pass(root), Move::Play(point)).unwrap();
+        let captured = play(invaded, Move::Play(1 - point)).unwrap();
+        assert_eq!(captured.board.stones(Side::Attack), 0);
+    }
+    // A merge preserves both markers. A capture removes one and restores D3.
+    let joined = pass(play(root, Move::Play(7)).unwrap());
+    assert_eq!(joined.goals, root.goals);
+    assert!(play(joined, Move::Play(0)).is_some());
+    let atari = play(pass(root), Move::Play(7)).unwrap();
+    let one_left = play(pass(atari), Move::Play(10)).unwrap();
+    assert_eq!(one_left.goals, 1 << 2);
+    assert!(play(one_left, Move::Play(0)).is_none());
+}
+
+#[test]
 fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
     let root = Config {
         board: Board([
@@ -910,6 +947,30 @@ fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
         assert!(legal
             .iter()
             .all(|movement| values.iter().any(|(m, _)| m == movement)));
+    }
+}
+
+#[test]
+fn attack_dame_reduction_requires_one_surviving_marker() {
+    let mut grid = Grid::new(5, 5, ((1 << 25) - 1) & !0b11).unwrap();
+    let board = Board([
+        (1 << 5) | (1 << 6),
+        (0b11 << 7) | (0b11 << 12) | (0b1111 << 15) | (1 << 24),
+    ]);
+    let goals = (1 << 7) | (1 << 24);
+    grid.validate(board, goals).unwrap();
+    grid.anchor_walls(board, goals);
+    let ctx = BoardContext::new(grid, 100);
+    // A second surviving marker disables D2 even after a merge.
+    for markers in [goals, (1 << 7) | (1 << 12)] {
+        let c = Config {
+            board,
+            turn: Side::Attack,
+            goals: markers,
+            ban: None,
+        };
+        let region = ctx.candidate_region(c, ctx.grid.current_walls(board));
+        assert_eq!(region & (0b11 << 10), 0b11 << 10);
     }
 }
 
