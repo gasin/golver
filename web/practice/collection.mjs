@@ -1,0 +1,121 @@
+// Build inputs: catalog entries and raw generator runs share the same setup
+// checks. Only explicit planning and single-file review may solve positions.
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { initialValueText } from '../browser/initial-values.js';
+import { bestMoves } from '../browser/practice-reply.js';
+import { checkBook, loadBooks, serializeBooks } from './books.mjs';
+import { planReplies, shortestLine } from './plan.mjs';
+import { blackChains } from './targets.mjs';
+
+const readJSON = file => JSON.parse(readFileSync(file, 'utf8'));
+const root = new URL('../../collections/', import.meta.url);
+
+export function catalog() {
+  const entries = readJSON(new URL('index.json', root));
+  const ids = new Set();
+  assert(entries.length);
+  for (const {id} of entries) {
+    assert(typeof id === 'string' && /^[a-z0-9-]+$/.test(id) && !ids.has(id), id);
+    ids.add(id);
+  }
+  return entries;
+}
+
+function setupFor(wasm, {id, sgf}, {width, height = width}) {
+  const {board, size, turn, targets, move_points} = JSON.parse(wasm.preview_sgf(sgf, undefined, false));
+  const inCorner = p => p.charCodeAt(0) - 97 < width && p.charCodeAt(1) - 97 < height;
+  assert.equal(size, 9, id);
+  assert.deepEqual(targets, blackChains(board, size, targets[0]), id);
+  assert(targets.every(inCorner), id);
+  assert.equal(move_points.length, width * height, id);
+  assert(move_points.every(inCorner), id);
+  return {board, size, turn, targets, move_points};
+}
+
+function solvePlan(answer, replay) {
+  let value;
+  function read(path) {
+    const state = replay(path, 'initial-values');
+    assert.equal(initialValueText(state), answer.value, answer.id);
+    if (!path.length) value = {result: state.result, ko: state.ko};
+    return bestMoves(state);
+  }
+  const {book, run} = planReplies(read);
+  // Generator records also include the forced run and first choice width.
+  if (answer.score !== undefined) {
+    assert.equal(run.forced + 1, answer.score, answer.id);
+    assert.equal(run.width, answer.width || Infinity, answer.id);
+  }
+  const shortest = shortestLine(book, read, path => !replay(path).legal_moves.length);
+  return {value, book, shortest};
+}
+
+function prepare(wasm, collection, {puzzles, expected, minForced}, getPlan) {
+  const {width, height = width} = collection;
+  assert([width, height].every(n => Number.isInteger(n) && n >= 2 && n < 9));
+  const answers = new Map(expected.map(row => [row.id, row]));
+  const seen = new Set();
+  assert(puzzles.length && puzzles.length === expected.length && answers.size === expected.length);
+  return puzzles.map(puzzle => {
+    const {id, sgf} = puzzle;
+    assert(typeof id === 'string' && /^[a-zA-Z0-9-]+$/.test(id), id);
+    const answer = answers.get(id);
+    assert(answer && !seen.has(sgf), 'Missing answer or duplicate puzzle '+id);
+    answers.delete(id);
+    seen.add(sgf);
+    const position = setupFor(wasm, puzzle, collection);
+    const setup = JSON.stringify(position);
+    const replay = (path, mode) => JSON.parse(wasm.preview_continuation(setup, JSON.stringify(path), mode));
+    const plan = getPlan(answer, replay);
+    checkBook(answer, plan, replay, minForced);
+    const stones = position.board.map(p => p?.color ?? '.').join('');
+    return {id, sgf, turn: position.turn, stones, plan};
+  });
+}
+
+function readCollection(collection) {
+  const base = new URL(collection.id+'/', root);
+  const puzzles = readJSON(new URL('puzzles.json', base));
+  const expected = readJSON(new URL('expected.json', base));
+  const run = readJSON(new URL('run.json', base));
+  assert.equal(puzzles.length, run.counts.kept);
+  assert.equal(run.all_initial_chains, true);
+  assert.equal(run.require_same_joint_opening, true);
+  assert.equal(run.min_forced_decisions, 3);
+  assert.equal(run.counts.unresolved ?? 0, 0);
+  assert.equal(Object.values(run.counts).reduce((sum, n) => sum + n, 0), run.positions);
+  assert.equal(run.width ?? 4, collection.width);
+  return {puzzles, expected, minForced: run.min_forced_decisions, file: new URL('replies.json', base)};
+}
+
+export function compileReplies(wasm, collection) {
+  const data = readCollection(collection);
+  const positions = prepare(wasm, collection, data, solvePlan);
+  writeFileSync(data.file, serializeBooks(positions));
+  return positions.length;
+}
+
+export function replayCollection(wasm, collection) {
+  const data = readCollection(collection);
+  const plans = loadBooks(data.puzzles, readJSON(data.file), collection.id);
+  return prepare(wasm, collection, data, ({id}) => {
+    assert(Object.hasOwn(plans, id), id);
+    return plans[id];
+  });
+}
+
+export function reviewRun(wasm, dir) {
+  const run = readJSON(join(dir, 'run.json'));
+  const width = run.width ?? 4;
+  assert(width === 4 || width === 5);
+  const collection = {width, height: 4, title: {ja: '隅の'+width+'×4', en: width+'×4 corner'}};
+  const records = readFileSync(join(dir, 'puzzles.jsonl'), 'utf8').trim().split('\n').map((line, i) => {
+    const {sgf, value, solution, score, stop} = JSON.parse(line);
+    return {id: 'run-'+(i+1), sgf, value, first: solution[0], score, width: stop.length};
+  });
+  const data = {puzzles: records, expected: records, minForced: run.min_forced_decisions ?? 1};
+  const positions = prepare(wasm, collection, data, solvePlan);
+  return {collection, positions};
+}

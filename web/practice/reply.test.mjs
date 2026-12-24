@@ -1,8 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestMoves, chooseReply, useWinSearch } from '../browser/practice-reply.js';
+import { bestMoves, chooseReply, historyKey } from '../browser/practice-reply.js';
 
-const choose = tree => chooseReply([], path => tree[path.map(m => m ?? 'pass').join('/')] ?? []);
+import { checkBook, loadBooks, serializeBooks } from './books.mjs';
+import { planReplies, practiceOrder, shortestLine } from './plan.mjs';
+import { blackChains } from './targets.mjs';
+
+test('practice marks each initial black chain once, comparison point first', () => {
+  const board = [...'B..B' + 'B.B.' + '..BB' + 'W...'].map(color => ({color}));
+  assert.deepEqual(blackChains(board, 4, 'cb'), ['cb', 'aa', 'da']);
+  assert.throws(() => blackChains(board, 4, 'ad'));
+});
+
+function compile(tree) {
+  return planReplies(path => path.length
+    ? tree[path.slice(1).map(m => m ?? 'pass').join('/')] ?? []
+    : ['dd']);
+}
 
 test('accept all exact ties including pass and compare all four ko components', () => {
   const state = {
@@ -14,93 +28,128 @@ test('accept all exact ties including pass and compare all four ko components', 
   assert.throws(() => bestMoves({ ...state, initial: [], legal_moves: [null] }));
 });
 
-test('only player width counts, even when the automatic side has many replies', () => {
-  const tree = {
-    '': ['aa','bb'], aa: ['x'], bb: ['x'],
-    'aa/x': ['u'], 'bb/x': ['u','v','w'],
-    'aa/x/u': ['x','y'], 'bb/x/u': ['x','y'], 'bb/x/v': ['x'],
-  };
-  assert.equal(choose(tree), 'bb');
-  tree['bb/x/v'] = ['x','y'];
-  assert.equal(choose(tree), 'aa');
+test('maximize consecutive forced player moves, ignoring opponent width', () => {
+  const {run,book} = compile({
+    '': ['aa','bb'], aa: ['ab'], bb: ['ab'],
+    'aa/ab': ['ba'], 'bb/ab': ['ba','bc','bd'],
+    'aa/ab/ba': ['cb','cc'], 'bb/ab/ba': ['cb','cc'], 'bb/ab/bc': ['cb'],
+  });
+  assert.equal(run.forced,2);
+  assert.deepEqual(book.dd,['bb','aa']);
+  assert.deepEqual(book.ddbbabbc,['cb']);
+  assert.deepEqual(book.ddbbabbccb,[]);
+  assert.equal(book.ddaa,undefined);
 });
 
-test('compare all optimal player branches, independently of enumeration order', () => {
+test('prefer a narrower next choice before breaking ties by pass count', () => {
   const tree = {
-    '': ['aa','bb'], aa: ['x','y'], bb: ['x','y'],
-    'aa/x': ['u'], 'aa/y': ['u'], 'bb/x': ['u'], 'bb/y': ['u'],
-    'aa/x/u': ['x','y'], 'aa/y/u': ['x','y'],
-    'bb/x/u': ['x','y','z'], 'bb/y/u': ['x'],
+    '': ['aa','bb'], aa: ['cc'], bb: [null],
+    'aa/cc': ['ca'], 'bb/pass': ['ca'],
+    'aa/cc/ca': ['ab','ac','ad'], 'bb/pass/ca': ['ab','ac'],
   };
-  // [1, 3] beats [2, 2]. No player move is picked or discarded.
-  assert.equal(choose(tree), 'bb');
+  assert.equal(compile(tree).book.dd[0], 'bb');
+  tree['aa/cc/ca'] = ['ab','ac'];
+  assert.equal(compile(tree).book.dd[0], 'aa');
+});
+
+test('read every correct player choice and store independent continuations', () => {
+  const tree = {
+    '': ['aa','bb'], aa: ['ca','cb'], bb: ['cb','ca'],
+    'aa/ca': ['ba'], 'aa/ca/ba': ['dc'],
+    'bb/ca': ['ba'], 'bb/ca/ba': ['dc'],
+    'bb/cb': ['ba', null], 'bb/cb/pass': ['da'],
+    'bb/cb/pass/da': ['bc'], 'bb/cb/pass/da/bc': ['ab','ac'],
+    'bb/cb/pass/da/bc/ab': ['dd'],
+  };
+  const {book,run} = compile(tree);
+  assert.equal(book.dd[0], 'bb');
+  assert.deepEqual(run.profile.map(r=>r.forced),[1,1]);
+  assert.deepEqual(book.ddbbca,['ba']);
+  assert.deepEqual(book.ddbbcb,[null,'ba']);
+  assert.deepEqual(book['ddbbcb--dabc'],['ab','ac']);
+  assert.equal(book['ddbbcb--dabcab'],undefined);
   tree.bb.reverse();
-  assert.equal(choose(tree), 'bb');
-  tree['bb/y/u'] = ['x','y'];
-  assert.equal(choose(tree), 'aa');
+  assert.deepEqual(compile(tree).run.path,run.path);
 });
 
-test('prefer another decision over a terminal and stop at the first difference', () => {
-  const tree = { '': ['aa', 'bb', 'cc'], aa: [], bb: ['x','y'], cc: ['x'] };
-  assert.equal(chooseReply([], path => {
-    assert.ok(path.length <= 1);
-    return tree[path.map(m => m ?? 'pass').join('/')];
-  }), 'cc');
-  assert.equal(choose({ '': ['aa','bb'], aa: ['x'], bb: ['x'], 'bb/x': ['y'], 'bb/x/y': ['x','y'] }), 'bb');
+test('a continuing choice outranks a terminal, pass differs from a missing entry', () => {
+  const {book} = compile({'':['aa',null], pass:['bb','cc']});
+  assert.equal(book.dd[0],null);
+  assert.deepEqual(book[historyKey(['dd',null])],['bb','cc']);
+  assert.equal(book[historyKey([null,'dd'])],undefined);
+  assert.deepEqual(book[historyKey(['dd',null,'bb'])],[]);
+  assert.deepEqual(compile({'':[null,'bb','aa']}).book.dd[0],'aa');
+  assert.throws(()=>planReplies(()=>['aa','bb']));
 });
 
-test('pass can be essential. Terminal is distinct from pass', () => {
-  assert.equal(choose({'': [null]}), null);
-  assert.equal(choose({'': []}), undefined);
-  assert.equal(choose({'': [null,'aa']}), 'aa');
-  assert.equal(chooseReply([], p => p.length ? (p[0] ? ['x','y'] : ['x']) : [null,'aa']), null);
+test('only break ties by immediate settlement after a mistake, including a pass', () => {
+  const best = ['aa', null, 'bb'];
+  assert.equal(chooseReply(best, false, () => assert.fail()), 'aa');
+  assert.equal(chooseReply(best, true, move => move === null), null);
+  assert.equal(chooseReply(best, true, () => false), 'aa');
+  assert.equal(chooseReply([null], true, () => assert.fail()), null);
+  assert.throws(() => chooseReply([], true, () => true));
+  assert.throws(() => bestMoves({
+    result:'Alive', legal_moves:['aa',null], initial:[['aa','Alive'],['aa','Alive']],
+  }));
 });
 
-test('only after a mistake prefer immediate settlement, including a pass', () => {
-  const read = path => path.length === 0 ? ['aa', null] : path[0] === null ? [] : ['bb'];
-  assert.equal(chooseReply([], read, true), null);
-  assert.equal(chooseReply([], read, false), 'aa');
-  assert.equal(chooseReply([], () => [], true), undefined);
+test('reject a changed setup or a modified table and allow renumbering', () => {
+  const positions = ['aa','bb'].map(id => ({id,sgf:'AB['+id+']',plan:{book:{'':[id]}}}));
+  const stored = JSON.parse(serializeBooks(positions));
+  assert.deepEqual(loadBooks([...positions].reverse(), stored, 'test').aa, positions[0].plan);
+  assert.throws(() => loadBooks([{...positions[0],sgf:'changed'},positions[1]], stored, 'test'));
+  stored.plans.aa.book[''] = [null];
+  assert.throws(() => loadBooks(positions, stored, 'test'));
 });
 
-test('minimize the longest optimal player continuation, including later automatic choices', () => {
-  const tree = {
-    'cc': ['aa', 'bb'],
-    'cc/aa': ['x', 'y'], // x ends at once, but y takes four plies in total
-    'cc/aa/y': ['u'], 'cc/aa/y/u': ['x'],
-    'cc/bb': ['x', 'y'],
-    'cc/bb/x': ['u', 'v'], 'cc/bb/y': ['u', 'v'], // v ends on ply three
-    'cc/bb/x/u': ['x'], 'cc/bb/y/u': ['x'],
+test('replay all branches and require three unique player decisions, even after pass', () => {
+  const answer = {id:'test',first:'dd',value:'Alive'};
+  const {book} = compile({
+    '':['aa','ab'], aa:['bb'], 'aa/bb':[null], 'aa/bb/pass':['cc'],
+    'aa/bb/pass/cc':['da'], 'aa/bb/pass/cc/da':['ab','ac'],
+  });
+  const replay = path => {
+    const legal_moves = book[historyKey(path)];
+    return {legal_moves, result:legal_moves.length ? null : 'Alive'};
   };
-  const prefix = ['cc'];
-  const seen = new Set();
-  assert.equal(chooseReply(prefix, path => {
-    const key = path.join('/');
-    assert.ok(!seen.has(key));
-    seen.add(key);
-    return tree[key] ?? [];
-  }, true), 'bb');
-  assert.deepEqual(prefix, ['cc']);
-  assert.equal(chooseReply([], path => path.length ? [] : [null, 'bb', 'aa'], true), 'aa');
+  const plan = {value:{result:'Alive'},book,shortest:shortestLine(book, assert.fail, assert.fail)};
+  assert.throws(() => checkBook(answer, {...plan, shortest:['dd']}, replay, 3));
+  checkBook(answer, plan, replay, 3);
+  assert.throws(() => checkBook(answer, plan, replay, 4));
+  assert.throws(() => checkBook(answer, plan, path => ({...replay(path),result:'Dead'}), 3));
+  assert.throws(() => checkBook(answer, plan, () => ({legal_moves:[null]}), 3));
+  delete book['ddaabb--ccdaac'];
+  assert.throws(() => checkBook(answer, plan, replay, 3));
 });
 
-test('an inconclusive length search falls back to a known optimal move', () => {
-  let reads = 0;
-  const reply = chooseReply([], () => {
-    reads++;
-    return [null, 'ab', 'ba'];
-  }, true);
-  assert.equal(reply, 'ba');
-  assert.equal(reads, 129);
+test('search past the second choice and follow only the selected automatic reply', () => {
+  const book = {'':['aa'], aa:['bb',null], aabb:['ab','ac'], aabbab:['bc'], aabbac:['cb'],
+    aabbabbc:['dd',null], aabbaccb:['cd',null]};
+  const ends = path => {
+    assert.notEqual(path[1], null);
+    return path.length === 6 || (path.length === 5 && path[2] === 'ac');
+  };
+  // No need to solve siblings once a terminal exists at this depth.
+  assert.deepEqual(shortestLine(book, assert.fail, ends), ['aa','bb','ac','cb','cd']);
+  const longer = shortestLine(book, () => ['cc', null], path => path.length === 6);
+  assert.deepEqual(longer, ['aa','bb','ab','bc','dd','cc']);
 });
 
-test('a changed reply can reverse the winner after a mistake', () => {
-  // First corner problem after Black passes, White changes to bb and Black plays ba.
-  const state = { turn: 'W', value: ['Alive'], best: ['ca', null] };
-  assert.equal(useWinSearch(state, true), false);
-  assert.equal(useWinSearch({ ...state, value: ['Dead'] }, true), true);
-  assert.equal(useWinSearch({ ...state, turn: 'B' }, true), true);
-  assert.equal(useWinSearch({ ...state, turn: 'B', value: ['Dead'] }, true), false);
-  assert.equal(useWinSearch({ ...state, value: ['Ko'] }, true), false);
-  assert.equal(useWinSearch({ ...state, turn: 'B' }, false), false);
+test('rank life and death by length, then ko by passes and length, with stable ties', () => {
+  const position = (id, shortest, result = 'Ko') => ({id, plan:{shortest, value:{result}}});
+  const input = [
+    position('two', [null,null]),
+    position('life', ['aa',null,null], 'Alive'),
+    position('zero longer', ['aa','ba','ab']),
+    position('one longer', ['aa',null,'ab']),
+    position('zero', ['aa']),
+    position('one', [null,'aa']),
+    position('one tied', ['aa',null]),
+    position('death', ['aa'], 'Dead'),
+  ];
+  assert.deepEqual(practiceOrder(input).map(p => p.id), [
+    'death', 'life', 'zero', 'zero longer', 'one', 'one tied', 'one longer', 'two',
+  ]);
+  assert.equal(input[0].id, 'two');
 });

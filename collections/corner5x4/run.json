@@ -1,0 +1,31 @@
+{
+  "all_initial_chains": true,
+  "budget": 10000000,
+  "counts": {
+    "converging": 10,
+    "early_choice": 499,
+    "included": 93,
+    "joint_opening_changed": 276,
+    "kept": 1289,
+    "no_unique_placement": 137352,
+    "obvious": 13547,
+    "replaceable": 1598,
+    "same_as_4x4": 289,
+    "short": 87
+  },
+  "max_stones": 7,
+  "min_forced_decisions": 3,
+  "min_stones": 7,
+  "offset": 0,
+  "positions": 155040,
+  "require_same_joint_opening": true,
+  "retry": {
+    "budget": 50000000,
+    "positions": 12,
+    "verify_budget": 100000000
+  },
+  "shapes": 77520,
+  "total_shapes": 77520,
+  "verify_budget": 50000000,
+  "width": 5
+}

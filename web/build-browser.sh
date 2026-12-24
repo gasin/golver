@@ -28,3 +28,6 @@ cargo about generate --locked --fail --manifest-path crates/tsumego_wasm/Cargo.t
 node web/build-static-license.mjs "$output"
 node web/build-static-fixtures.mjs "$output" "$native"
 node web/practice/build.mjs --site "$output"
+if [[ -n "$native" ]]; then
+    node web/practice/check-lines.mjs
+fi
