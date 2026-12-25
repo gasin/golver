@@ -147,27 +147,20 @@ impl BoardContext {
         }
         if c.turn == Side::Defense {
             let dame = defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
-            // An eye fill can matter to another target. As for attacking
-            // dame, keep every such play while multiple markers survive.
+            // An eye fill can matter to another target.
             return if c.goals.is_power_of_two() {
                 dame | defense_order::small_target_eyes(&self.grid, c.board, c.goals)
             } else {
                 dame
             };
         }
-        if !c.goals.is_power_of_two() {
-            return 0;
-        }
-
-        // A ko recapture point cannot touch an attacking stone: the
-        // preceding capture removed a single stone. Every target dame
-        // touches the attack wall, so keep just the first one.
+        // Every dame touches the attacking wall. A ko recapture point
+        // cannot touch an attacker after a single-stone capture.
         let empty = region & !c.board.occupied();
         if empty == 0 || empty.is_power_of_two() {
             return 0;
         }
-        let dame = empty & defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
-        dame & dame.saturating_sub(1)
+        defense_order::redundant_attack_dame(&self.grid, c.board, attack, region)
     }
 
     #[cfg(test)]

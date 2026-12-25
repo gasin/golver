@@ -52,7 +52,7 @@ GOLVER_MULTI_CASES=/tmp/golver-multi.txt cargo test --release --locked -p tsumeg
 | Rule | Filter | Check |
 | --- | --- | --- |
 | D1 | `defending_dame` | Only dame bounded by a target chain are excluded |
-| D2 | `attack_dame` | Each first move is reported and a separate ko recapture survives |
+| D2 | `attack_dame` | Keep one dame per chain, including unmarked chains. Regroup after a merge. Report every legal first move and preserve separate ko recaptures |
 | D3 | `small_target_eyes` | Keep fills and captures with multiple surviving markers, including after a merge. Resume pruning at one marker. Trial moves and first moves remain legal |
 | R1 | `outside_the_search_region` | First moves include legal placements outside the reduced area |
 

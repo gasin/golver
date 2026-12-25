@@ -951,26 +951,51 @@ fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
 }
 
 #[test]
-fn attack_dame_reduction_requires_one_surviving_marker() {
-    let mut grid = Grid::new(5, 5, ((1 << 25) - 1) & !0b11).unwrap();
-    let board = Board([
-        (1 << 5) | (1 << 6),
-        (0b11 << 7) | (0b11 << 12) | (0b1111 << 15) | (1 << 24),
-    ]);
-    let goals = (1 << 7) | (1 << 24);
-    grid.validate(board, goals).unwrap();
-    grid.anchor_walls(board, goals);
-    let ctx = BoardContext::new(grid, 100);
-    // A second surviving marker disables D2 even after a merge.
-    for markers in [goals, (1 << 7) | (1 << 12)] {
+fn attack_dame_keeps_one_per_current_chain_even_without_a_marker() {
+    // .......  Outside XQ
+    // XXXXXXX  Attacking wall
+    // ..X.X..  Two dame on each side
+    // OOO.OOO  Playing at 24 merges the two defending chains
+    // .......
+    let board = Board([0x7f << 7 | 0b0010100 << 14, 0b1110111 << 21]);
+    let left = 1 << 21;
+    let right = 1 << 27;
+    let mut grid = Grid::new(7, 5, ((1 << 35) - 1) & !0x7f).unwrap();
+    grid.validate(board, left | right).unwrap();
+    grid.anchor_walls(board, left | right);
+    let ctx = BoardContext::new(grid, 1000);
+    let slots = 0b1100011 << 14;
+    for goals in [left, right, left | right] {
         let c = Config {
             board,
             turn: Side::Attack,
-            goals: markers,
+            goals,
             ban: None,
         };
-        let region = ctx.candidate_region(c, ctx.grid.current_walls(board));
-        assert_eq!(region & (0b11 << 10), 0b11 << 10);
+        let candidates = |c: Config| ctx.candidate_region(c, ctx.grid.current_walls(c.board));
+        assert_eq!(candidates(c) & slots, (1 << 14) | (1 << 19));
+        let defense = Config {
+            turn: Side::Defense,
+            ..c
+        };
+        let joined = ctx
+            .generate_children(defense, true)
+            .find(|child| child.movement == Move::Play(24))
+            .unwrap()
+            .config;
+        assert_eq!(joined.goals, goals);
+        // All three disconnected dame regions now belong to one chain.
+        assert_eq!(candidates(joined) & (slots | (1 << 17)), 1 << 14);
+        // Excluding a point from the search must not lose the next choice.
+        let reduced = ctx.grid.region & !(1 << 14);
+        let retained = ctx
+            .generate_children_in(joined, true, reduced)
+            .filter_map(|m| match m.movement {
+                Move::Play(q) if q < 21 => Some(q),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(retained, [15]);
     }
 }
 
