@@ -21,6 +21,10 @@ fn points(s: &str) -> Vec<Point> {
 }
 
 fn fixture(row: &str) -> Game {
+    fixture_on(9, row)
+}
+
+fn fixture_on(size: u8, row: &str) -> Game {
     // Case ID, turn, black, white, target representatives, move area.
     let fields: Vec<_> = row.split_whitespace().collect();
     let turn = match fields[1] {
@@ -28,7 +32,7 @@ fn fixture(row: &str) -> Game {
         "W" => Color::White,
         _ => panic!("{row}"),
     };
-    let mut board = Board::new(9);
+    let mut board = Board::new(size);
     for (field, color) in [(fields[2], Color::Black), (fields[3], Color::White)] {
         for p in points(field) {
             board.set(
@@ -205,4 +209,50 @@ fn joining_two_targets_keeps_both_representatives() {
     let b = values(&mut game, &join, REFERENCE).unwrap();
     assert_eq!(a.value, b.value);
     assert_eq!(a.initial, b.initial);
+}
+
+#[test]
+fn trapped_atari_is_a_board_terminal_for_both_turns() {
+    // White can extend at ca, but Black captures next at ba or aa.
+    // If Black plays aa first instead, White lives.
+    for row in [
+        "one B eaabbbebacbcecedbecedeeeafbf dacbdbccdcadbdcdddae db aabacaabbbcbacbcccadaeaf",
+        "three B eaabbbebacecadedbecedeeebf badacbdbbcccdcbdcddd db aabacaabbbcbacbcccadaeaf",
+    ] {
+        for turn in ["B", "W"] {
+            let mut game = fixture_on(6, &row.replace(" B ", &format!(" {turn} ")));
+            let result = values(&mut game, &[], Bypass::default()).unwrap();
+            assert_eq!(result.value, Value::Dead);
+            assert!(result.initial.is_empty());
+            assert!(game.continue_after(&[None], 100_000, None).is_err());
+
+            let reference = values(&mut game, &[], REFERENCE).unwrap();
+            assert_eq!(reference.value, result.value);
+            if turn == "B" {
+                assert!(reference
+                    .initial
+                    .contains(&(Some(Point::new(0, 0)), Value::Alive)));
+            }
+        }
+    }
+}
+
+#[test]
+fn trapped_atari_keeps_the_move_that_reaches_the_terminal() {
+    let mut game = fixture_on(
+        6,
+        "life B eaebecedbecedeeebf dadbdcbdcddd db aaabacadaeafbabbbccacbcc",
+    );
+    for line in ["abadbbcbbcaeacccaf", "bbcbabbaadccacbc"] {
+        let prefix: Vec<_> = points(line).into_iter().map(Some).collect();
+        let (last, before) = prefix.split_last().unwrap();
+        let prior = values(&mut game, before, Bypass::default()).unwrap();
+        assert!(prior.initial.contains(&(*last, Value::Dead)));
+        let after = values(&mut game, &prefix, Bypass::default()).unwrap();
+        assert_eq!(after.value, Value::Dead);
+        assert!(after.initial.is_empty());
+        let reference = values(&mut game, &prefix, REFERENCE).unwrap();
+        assert_eq!(after.value, reference.value);
+        assert!(!reference.initial.is_empty());
+    }
 }

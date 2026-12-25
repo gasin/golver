@@ -6,7 +6,7 @@ The [rule inventory](SEARCH_RULES.md#proof-status) records the assumptions behin
 
 ## Board checks
 
-[BoardContext::terminal](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) returns death if all targets have been captured or the [enclosure test](#enclosed-targets) succeeds. Otherwise it checks each surviving target for life. One living chain suffices. If neither side is established, search continues.
+[BoardContext::terminal](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) checks for capture of all targets, [trapped atari](#trapped-atari) and [enclosure](#enclosed-targets). Any one suffices for death. Otherwise it checks each surviving target for life. One living chain suffices. If neither side is established, search continues.
 
 ### Survival under repeated attack
 
@@ -29,6 +29,18 @@ For **L1**, two adjacent empty points in the playing area can form a shared eye.
 ![White encloses three black stones and two liberties along the top edge.](images/local-life.svg)
 
 White is the target. After Black fills one vacancy, White captures four at the other. The remaining path can split into two eyes. Use the [pocket key](#pocket-table) regardless of outside liberties. A miss leaves other checks available. See [L1 and L2 obligations](SEARCH_RULES.md#proof-status).
+
+### Trapped atari
+
+**A1** declares death on the [first arrival](SEARCH_RULES.md#first-terminal-position) when all three conditions hold.
+
+1. All surviving markers belong to one actual chain of at least two stones. Its only liberty $q$ lies in the playing area.
+2. Try the defensive play at $q$ even if a ko ban would forbid it. It must be suicide or leave the resulting chain off the defending wall with exactly one liberty inside the playing area and none outside.
+3. No adjacent attacking chain outside the attacking wall has a sole liberty in the playing area other than $q$. Such a chain could be captured elsewhere to create air.
+
+Attack can take the chain at $q$ immediately. A ko ban on $q$ would require the adjacent capturing stone to be alone, which is impossible for this target chain. A defensive extension joins the chain, so it cannot impose a ko ban on the final capture. Passing clears the ban. Any other defense leaves $q$ vacant and creates no new liberty. A new ban could only cover a point just vacated by a captured stone.
+
+This establishes the local capture sequence. See [A1's proof status](SEARCH_RULES.md#proof-status) for the remaining history question. The [small-board check](VERIFICATION.md#trapped-atari) verifies the reply to each defense.
 
 ## Enclosed targets
 

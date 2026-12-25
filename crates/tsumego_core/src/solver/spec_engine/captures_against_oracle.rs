@@ -240,3 +240,59 @@ fn multi_chain_minimax() {
     }
     assert_eq!(checked, 20_736);
 }
+
+#[test]
+fn trapped_atari_allows_a_free_capture_after_every_defense() {
+    // Enumerate the full domain and two restricted areas on each 3x3 board.
+    // Allow all defenses, even a recapture. Determine a new ban independently
+    // by restoring the position, then forbid *any* paid reply.
+    let mut checked = 0;
+    for layout in 0..3u32.pow(9) {
+        let mut cells = layout;
+        let mut board = Board([0; 2]);
+        for i in 0..9 {
+            if !cells.is_multiple_of(3) {
+                board.0[(cells % 3 - 1) as usize] |= 1 << i;
+            }
+            cells /= 3;
+        }
+        let full = Grid::new(3, 3, 511).unwrap();
+        let Some(goal) = points(board.stones(Side::Defense)).next() else {
+            continue;
+        };
+        if full.validate(board, 1 << goal).is_err() {
+            continue;
+        }
+        for region in [511, 0b011_011_011, 0b111_101_111] {
+            let mut grid = Grid::new(3, 3, region).unwrap();
+            for q in points(board.stones(Side::Defense)) {
+                let goals = 1 << q;
+                grid.anchor_walls(board, goals);
+                let c = Config {
+                    board,
+                    goals,
+                    turn: Side::Defense,
+                    ban: None,
+                };
+                let target = grid.block(q, board.stones(Side::Defense));
+                let liberty = grid.adjacent(target) & !board.occupied();
+                if !liberty.is_power_of_two()
+                    || liberty & region == 0
+                    || !grid.trapped_in_atari(board, target, liberty, grid.current_walls(board)[0])
+                {
+                    continue;
+                }
+                checked += 1;
+                for (m, mut next) in tiny_moves(&grid, Position::root(c)) {
+                    next.resources.ko = false;
+                    assert!(
+                        tiny_moves(&grid, next).any(|(_, end)| end.config.goals == 0),
+                        "{c:?} region={region:x} defense={m:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(checked > 0);
+    println!("verified {checked} trapped targets");
+}

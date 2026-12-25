@@ -14,7 +14,15 @@ Let $h$ denote a legal history and its state, including ko ban, resources, revis
 | First moves at an open root, including after trial play | Enumerate all of $L(h)$, including pass. Apply each move without pruning and require $V_S(h \cdot a) = V(h \cdot a)$ for every established result |
 | Early decision | At every first cutoff, return $V(h)$, even if the cutoff precedes revisit adjudication |
 
-A root is open if neither a [board check](TERMINAL.md#board-checks) nor repetition has ended play. A settled root has a complete, empty move list. An early board decision can therefore hide moves the specification would still allow. Check coverage separately from value preservation and [budget exhaustion](SPEC_SEARCH.md#output-and-budget).
+### First terminal position
+
+Apply the same [board checks](TERMINAL.md#board-checks) at the initial position, after each trial move and inside search. Within a problem they depend only on the stones and surviving markers. Check them before adjudicating a revisit.
+
+- Stop at the **first** terminal position. Return its value and a complete, empty first-move list, even at move zero. A trial prefix may end there. Reject any further move, including pass.
+- When first moves are requested at an open position, evaluate all legal moves including pass. A move reaching a terminal child still appears with that child's value. Record [budget exhaustion](SPEC_SEARCH.md#output-and-budget) separately.
+- A search shortcut that proves a value without declaring the board terminal leaves the displayed move list open. A win for either turn alone does not make every move optimal.
+
+A board already terminal on first arrival cannot recur later on a valid path. A continuation that requires playing past that cutoff is outside the solver's contract. For a new rule, check the value at the **first** cutoff against the reference rules. Include histories through earlier open positions, especially when a hypothetical reply in the reference game could return to a *different* earlier position. See [verification](VERIFICATION.md#changing-move-restrictions-or-early-decisions).
 
 With downstream values fixed to the specification, restricting the original moves $M_0(h)$ to a nonempty subset $M_1(h)$ preserves the local optimum exactly when at least one best move remains.
 
@@ -44,6 +52,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
 | R3 | [Skip defenses behind a possible wall extension](#defensive-wall-cuts) | Assumed | Can a move behind the cut change a later capture or repetition? |
 | R4 | [Merge layouts behind a sealed wall](#sealed-layouts) | Assumed | Can changing hidden stones affect terminal checks or later ko comparisons under R1? |
+| A1 | [Trapped atari](TERMINAL.md#trapped-atari) | Open | The capture argument covers both turns. Can a defensive reply revisit another earlier position before capture under the reference rules? |
 | K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
 | K2 | [One layer of two-point connections](TERMINAL.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
 | K3 | [Multiple layers](TERMINAL.md#virtual-walls) in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
@@ -63,7 +72,7 @@ Black attacks the marked white stone. Only the top left two points are playable.
 (;SZ[3]PL[B]AB[ca][ab][bb][cb]AW[aa]TR[aa]XQ[aa][ba])
 ```
 
-Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. If play continues under the specification, repeated passes invalidate the pass resource on move two and the ko resource on move four. After Black passes on move five, White can pass to repeat and live. The same stones can therefore have different values under different histories.
+Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. In a comparison that disables the early decision and continues under the specification, repeated passes invalidate the pass resource on move two and the ko resource on move four. After Black passes on move five, White can pass to repeat and live. The same stones can therefore have different values under different histories.
 
 ## Geometry
 
@@ -82,7 +91,7 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | Check | Scope with multiple markers |
 | --- | --- |
 | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
-| K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
+| A1, K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
 | L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
 | D1 | Skip all defensive dame, including those on unmarked chains |
 | D2 | Group dame by current defending chain, regardless of markers. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
@@ -231,7 +240,7 @@ D1–D3 apply from the root in value and line modes. Trial moves and enumerated 
 
 ## Other stopping conditions
 
-- Check capture, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](TERMINAL.md). Repetition can decide a value or disable a resource.
+- Check capture, trapped atari, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](TERMINAL.md). Repetition can decide a value or disable a resource.
 - One immediate best terminal move suffices unless other outputs are required. After terminal and revisit checks, use a compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a proven child. With both resources disabled on a complete graph, failure to force capture in finite play implies life.
 - On defense, one move meeting the threshold proves the comparison. On attack, one move refuting it suffices. After a paid recapture, an immediate paid reply restoring the previous position can settle the comparison before candidate generation. If the displayed root is still open after board checks, evaluate each legal move separately.
 - [Proof-number thresholds](SPEC_SEARCH.md#proof-number-search) suspend work on the same history and comparison. Only coincident bounds establish an exact value. Empty-history entries reuse compatible bounds and compose the resource prefix for ko.

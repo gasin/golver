@@ -32,13 +32,21 @@ Hold board, turn, trial sequence, other rules and budget fixed. Compare whole va
 
 Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset of checks. The filters below refer to the [move tests](../crates/tsumego_core/src/solver/spec_engine/tests.rs), [enclosure tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/tests.rs) and [pocket tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs).
 
+### Trapped atari
+
+- `trapped_atari_allows_a_free_capture_after_every_defense` enumerates valid 3×3 layouts with three playing areas. For each qualifying target, allow every defense including pass and recapture. Require an immediate capture without spending a threat.
+- `trapped_atari_is_a_board_terminal_for_both_turns` compares two positions against a less restricted search. Check the value, the complete empty list and rejection of further play. A losing attack in the reference move list does not change the optimum.
+- `trapped_atari_keeps_the_move_that_reaches_the_terminal` replays the same two shapes from a 6×6 problem. The last move remains in the preceding list with its exact value. The resulting position has no next move.
+
+For any [new board terminal](SEARCH_RULES.md#first-terminal-position), separate newly closed roots from changes to values or missing moves at open roots. Test trial prefixes up to the first decision.
+
 ### Multiple targets
 
 [Target semantics and rule scope](SEARCH_RULES.md#multiple-targets) apply to the surviving markers at each node.
 
 - `multi_chain_minimax` compares value-only and all-move searches against [direct minimax](../crates/tsumego_core/src/solver/spec_engine/captures_against_oracle.rs) on 3×2 boards. Enumerate all valid placements, marker sets with at least two initial chains, 64 move areas and both turns (20,736 roots). The oracle tests survival by literal attack sequences, checks recapture by restoring the board and keeps the full path within each resource stage. It shares stone placement and resource/revisit arithmetic.
 - [Continuation tests](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs) cover a merge, reoccupation after a paid recapture, and incompatible killing strategies. They also record a coverage difference. After White captures one target at `aa`, enclosure can settle death before Black’s legal `ba` recapture is displayed. Reading all replies also gives death.
-- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, enclosure (including X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, trapped atari and enclosure (A1, X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
 
 From the repository root, run the optional check on all valid 3×3 corner fillings with a white wall and multiple black chains. Use `--varied` for 5,000 sampled 4×3 cases in both turns, or pass one or more corner `puzzles.jsonl` paths to check all initial black chains together.
 
