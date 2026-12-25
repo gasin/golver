@@ -216,7 +216,14 @@ impl BoardBuilder {
                 Move::Pass => None,
             };
             let paid = point.is_some() && point == config.ban;
+            let local =
+                if config.turn == Side::Attack && child.irreversible && child.terminal.is_none() {
+                    ctx.grid.project_sealed_area(child.config)
+                } else {
+                    child.config
+                };
             let child_id = if self.defer_placements
+                && local.board == child.config.board
                 && check_death
                 && point.is_some()
                 && child.terminal.is_none()
@@ -231,7 +238,7 @@ impl BoardBuilder {
                 self.index
                     .node_on_board(board_id, child.config, &mut self.nodes)?
             } else {
-                self.index.node(child.config, &mut self.nodes)?
+                self.index.node(local, &mut self.nodes)?
             };
             if child_id != BoardEdge::DEFERRED
                 && check_death

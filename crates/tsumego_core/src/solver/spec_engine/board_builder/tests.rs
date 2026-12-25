@@ -1,6 +1,6 @@
 use super::super::board_graph::BoardNode;
 use super::*;
-use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position, Search};
+use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position, Search, Step};
 
 #[test]
 fn free_win_is_a_one_move_proof_not_a_board_terminal() {
@@ -359,4 +359,214 @@ fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
     };
     assert_eq!(search.children(root).unwrap().len(), 1);
     assert_eq!(search.board.metrics.generated_moves.get(), 2);
+}
+
+#[test]
+fn wall_closure_shares_a_layout_without_erasing_trial_stones() {
+    // 7 .......   outside XQ
+    // 6 XXXXXXX
+    // 5 ...X...
+    // 4 .OO*.O.   B4 is the target, Black closes the wall at D4
+    // 3 .O.X...
+    // 2 ...X..X
+    // 1 ...X...
+    let target = 1 << 22;
+    let white = 1 << 26;
+    let black = 1 << 41;
+    let cut = 24;
+    let domain = ((1 << 49) - 1) & !0x7f;
+    let wall = (0x7f << 7) | (1 << 17) | (1 << 31) | (1 << 38) | (1 << 45);
+    let group = target | (1 << 23) | (1 << 29);
+    let root = Config {
+        board: Board([wall | black, group | white]),
+        goals: target,
+        turn: Side::Attack,
+        ban: None,
+    };
+    let mut grid = Grid::new(7, 7, domain).unwrap();
+    grid.validate(root.board, target).unwrap();
+    grid.anchor_walls(root.board, target);
+    assert_eq!(grid.project_sealed_area(root), root);
+    let mut ctx = BoardContext::new(grid, 10000);
+    let mut graph = BoardBuilder::new(&mut ctx, root, false).unwrap();
+    let other = Config {
+        board: Board([wall, group]),
+        ..root
+    };
+    let second = graph
+        .register_position(other, &mut ctx.metrics.board_layouts)
+        .unwrap();
+    // E3 extends the lower arm of the wall on the side away from B4.
+    let thicker = Config {
+        board: Board([wall | (1 << 32), group]),
+        ..root
+    };
+    let third = graph
+        .register_position(thicker, &mut ctx.metrics.board_layouts)
+        .unwrap();
+    assert_ne!(second, 0);
+    assert_ne!(third, second);
+    let mut close = |id: usize| {
+        graph.expand(&mut ctx, id).unwrap();
+        graph.edges[graph.nodes[id].edges()]
+            .iter()
+            .find(|e| e.movement() == Move::Play(cut))
+            .unwrap()
+            .child()
+    };
+    let after = close(0);
+    assert_eq!(after, close(second as usize));
+    assert_eq!(after, close(third as usize));
+    let local = graph.config(after as usize);
+    let back = (2..7).fold(0, |area, row| area | (0b1110000 << (row * 7)));
+    assert_eq!(local.board, Board([wall | (1 << cut) | back, group]));
+    assert_eq!(ctx.grid.project_sealed_area(local), local);
+    // C3 changes the target-facing boundary and must remain distinguishable.
+    let inside = Config {
+        board: Board([local.board.0[0] | (1 << 30), group]),
+        ..local
+    };
+    assert_ne!(ctx.grid.project_sealed_area(inside), local);
+    let trial = ctx
+        .generate_legal_children_in(root, true, domain)
+        .find(|c| c.movement == Move::Play(cut))
+        .unwrap();
+    assert!(trial.irreversible);
+    assert_eq!(
+        trial.config.board,
+        Board([wall | black | (1 << cut), group | white])
+    );
+    let step = Step::replay(&ctx.grid, root.board, root, Move::Play(cut)).unwrap();
+    assert_eq!(step.board, trial.config.board);
+    assert_ne!(step.board, local.board);
+    let pass = Step::replay(&ctx.grid, step.board, local, Move::Pass).unwrap();
+    assert_eq!(pass.board, trial.config.board);
+    let reachable = |c: Config| {
+        ctx.grid
+            .region_with_walls(c, ctx.grid.current_walls(c.board))
+    };
+    assert_eq!(reachable(trial.config), reachable(local));
+    assert_eq!(ctx.grid.current_walls(local.board)[0], local.board.0[0]);
+    let both = Config {
+        goals: target | white,
+        ..trial.config
+    };
+    assert_eq!(ctx.grid.project_sealed_area(both), both);
+}
+
+#[test]
+fn wall_projection_preserves_a_ko_after_one_target_is_captured() {
+    // O.XO*O   * captures the right marker and leaves a ko at index 3
+    // ..XXO.
+    // XXXXXX
+    // ......   outside XQ
+    let root = Config {
+        board: Board([
+            (1 << 2) | (3 << 8) | (0x3f << 12),
+            1 | (1 << 3) | (1 << 5) | (1 << 10),
+        ]),
+        goals: 1 | (1 << 3),
+        turn: Side::Attack,
+        ban: None,
+    };
+    let domain = (1 << 18) - 1;
+    let mut grid = Grid::new(6, 4, domain).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let ctx = BoardContext::new(grid, 1000);
+    let capture = ctx
+        .generate_legal_children_in(root, true, domain)
+        .find(|child| child.movement == Move::Play(4))
+        .unwrap();
+    assert!(capture.irreversible);
+    let after = capture.config;
+    assert_eq!(after.goals, 1);
+    assert_eq!(after.ban, Some(3));
+    assert_eq!(ctx.grid.project_sealed_area(after), after);
+    let cleared = Config { ban: None, ..after };
+    assert_ne!(ctx.grid.project_sealed_area(cleared), cleared);
+}
+
+#[test]
+fn wall_boundary_distinguishes_a_reachable_notch() {
+    // Initial wall is row 6 only. Compare two later positions in one game.
+    //    ABCDEFG        ABCDEFG
+    // 7  .......        .......   outside XQ
+    // 6  XXXXXXX        XXXXXXX
+    // 5  ...X...        ....X..   C5 reaches D5 only on the right
+    // 4  .OOX...        .OOXX..
+    // 3  .OXX...        .OXX...
+    // 2  ...X...        ...X...
+    // 1  ...X...        ...X...
+    let row = 0x7f << 7;
+    let group = (1 << 22) | (1 << 23) | (1 << 29);
+    let domain = ((1 << 49) - 1) & !0x7f;
+    let mut grid = Grid::new(7, 7, domain).unwrap();
+    let target = 1 << 22;
+    grid.anchor_walls(Board([row, group]), target);
+    let c5 = 1 << 16;
+    let d5 = 1 << 17;
+    let base = row | (1 << 24) | (1 << 30) | (1 << 31) | (1 << 38) | (1 << 45);
+    let left = base | d5;
+    let right = base | (1 << 18) | (1 << 25);
+    let make = |stones| Config {
+        board: Board([stones, group]),
+        goals: target,
+        turn: Side::Defense,
+        ban: None,
+    };
+    let area = |c: Config| grid.region_with_walls(c, grid.current_walls(c.board));
+    assert_eq!(area(make(right)) ^ area(make(left)), d5);
+    let a = grid.project_sealed_area(make(left));
+    let b = grid.project_sealed_area(make(right));
+    assert_eq!(a.board.0[0] ^ b.board.0[0], d5);
+    assert!(a.layout() != b.layout());
+    let ctx = BoardContext::new(grid.clone(), 1000);
+    // White D5 is legal, but a black reply at C5 would seal it off.
+    // R3 skips it only during internal search without a ko ban.
+    assert!(!ctx
+        .generate_children(b, true)
+        .any(|m| m.movement == Move::Play(17)));
+    assert!(ctx
+        .generate_children(Config { ban: Some(0), ..b }, true)
+        .any(|m| m.movement == Move::Play(17)));
+    assert!(ctx
+        .generate_legal_children_in(make(right), true, domain)
+        .any(|m| m.movement == Move::Play(17)));
+    // Move the black stone from C3 to C5 on both boards. D5 is now
+    // inaccessible. Closing at D4 must intern the same node in both lines.
+    let left = (left & !(1 << 30)) | c5;
+    let right = (right & !(1 << 30)) | c5;
+    assert_eq!(area(make(left)), area(make(right)));
+    assert_eq!(
+        grid.project_sealed_area(make(left)),
+        grid.project_sealed_area(make(right))
+    );
+    assert!(!ctx
+        .generate_legal_children_in(make(right), true, domain)
+        .any(|m| m.movement == Move::Play(17)));
+    let before = |stones: u128| Config {
+        turn: Side::Attack,
+        ..make(stones & !(1 << 24))
+    };
+    let mut ctx = ctx;
+    let mut graph = BoardBuilder::new(&mut ctx, before(left), false).unwrap();
+    let other = graph
+        .register_position(before(right), &mut ctx.metrics.board_layouts)
+        .unwrap();
+    assert_ne!(other, 0);
+    let mut close = |id: usize| {
+        graph.expand(&mut ctx, id).unwrap();
+        graph.edges[graph.nodes[id].edges()]
+            .iter()
+            .find(|e| e.movement() == Move::Play(24))
+            .unwrap()
+            .child()
+    };
+    let id = close(0);
+    assert_eq!(id, close(other as usize));
+    assert_eq!(
+        graph.config(id as usize),
+        grid.project_sealed_area(make(right))
+    );
 }

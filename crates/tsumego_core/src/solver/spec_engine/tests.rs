@@ -582,11 +582,13 @@ fn extending_the_target_chain_is_irreversible_without_proving_life() {
 fn two_forced_connections_cut_only_a_fresh_point() {
     // The black wall has an outside liberty at (4, 0). White can
     // reach its target through (1, 1) and (2, 1), both under that wall.
+    // Exercise the history rule on a legal move even when a wall cut prunes it.
     let domain = ((1 << 10) - 1) & !(1 << 4);
     let board = Board([0b0_1110, 1 << 8]);
     let goals = 1 << 8;
     let mut grid = Grid::new(5, 2, domain).unwrap();
     grid.anchor_walls(board, goals);
+    grid.bypass.regions = true;
     let mut search = Search::new(grid, 1_000, true);
     let config = Config {
         board,
@@ -644,6 +646,7 @@ fn two_forced_connections_cut_only_a_fresh_point() {
     };
     let mut grid = Grid::new(5, 2, domain).unwrap();
     grid.anchor_walls(with_gap.board, goals);
+    grid.bypass.regions = true;
     let mut search = Search::new(grid, 1_000, true);
     let child = search
         .children(Position::root(with_gap))
@@ -812,13 +815,30 @@ fn wall_cut_absorbs_attackers_but_preserves_other_targets_and_trial_moves() {
     let all = domain & !root.board.occupied();
     let detached = (3 << 13) | (1 << 19);
     assert_eq!(mask(root), all & !detached);
+    let defense = Config {
+        turn: Side::Defense,
+        ..root
+    };
+    assert_eq!(mask(defense), all & !detached);
+    // A ban anywhere suspends the defensive cut rule, even away from the cut.
     assert_eq!(
         mask(Config {
-            turn: Side::Defense,
-            ..root
+            ban: Some(11),
+            ..defense
         }),
         all
     );
+    for ko_enabled in [false, true] {
+        let has = |c| {
+            ctx.generate_children(c, ko_enabled)
+                .any(|child| child.movement == Move::Play(14))
+        };
+        assert!(!has(defense));
+        assert!(has(Config {
+            ban: Some(11),
+            ..defense
+        }));
+    }
     // A second target behind the cut keeps the right side in play.
     let both = Config {
         board: Board([root.board.0[0], root.board.0[1] | 1 << 19]),
@@ -826,23 +846,32 @@ fn wall_cut_absorbs_attackers_but_preserves_other_targets_and_trial_moves() {
         ..root
     };
     assert_eq!(mask(both), all & !(1 << 19));
+    assert_eq!(
+        mask(Config {
+            turn: Side::Defense,
+            ..both
+        }),
+        all & !(1 << 19)
+    );
 
     // Exercise actual first-move enumeration even if an early death
     // shortcut would otherwise settle this small shape.
     grid.bypass.enclosure = true;
-    let mut search = Search::new(grid.clone(), 100_000, true);
-    search.configure_on_demand();
-    let (_, legal, result) = search
-        .continuation(root, &[], Some(OutputMode::InitialValues))
-        .unwrap();
-    let initial = result.unwrap().unwrap().initial.unwrap();
-    assert_eq!(legal.len(), initial.len());
-    for point in [13, 14, 19] {
-        let movement = Move::Play(point);
-        assert!(initial.iter().any(|(m, _)| *m == movement));
-        let mut replay = Search::new(grid.clone(), 100_000, true);
-        let (after, _, _) = replay.continuation(root, &[movement], None).unwrap();
-        assert_ne!(after.board.stones(Side::Attack) & (1 << point), 0);
+    for start in [root, defense] {
+        let mut search = Search::new(grid.clone(), 100_000, true);
+        search.configure_on_demand();
+        let (_, legal, result) = search
+            .continuation(start, &[], Some(OutputMode::InitialValues))
+            .unwrap();
+        let initial = result.unwrap().unwrap().initial.unwrap();
+        assert_eq!(legal.len(), initial.len());
+        for point in [13, 14, 19] {
+            let movement = Move::Play(point);
+            assert!(initial.iter().any(|(m, _)| *m == movement));
+            let mut replay = Search::new(grid.clone(), 100_000, true);
+            let (after, _, _) = replay.continuation(start, &[movement], None).unwrap();
+            assert_ne!(after.board.stones(start.turn) & (1 << point), 0);
+        }
     }
 }
 
@@ -867,6 +896,12 @@ fn wall_cut_keeps_a_witness_when_two_plays_connect_the_same_chain() {
     let ctx = BoardContext::new(grid, 1000);
     let remaining = ctx.candidate_region(root, walls);
     assert_eq!(remaining & (0x1f << 10), 1 << 10);
+    // Each point has a different attacking reply that seals it off.
+    let defense = Config {
+        turn: Side::Defense,
+        ..root
+    };
+    assert_eq!(ctx.candidate_region(defense, walls) & (0x1f << 10), 0);
 }
 
 #[test]

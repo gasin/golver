@@ -137,20 +137,34 @@ impl BoardContext {
     // were omitted. Only the displayed root evaluates their complement.
     pub(super) fn candidate_region(&self, c: Config, walls: [Bits; 2]) -> Bits {
         let region = self.grid.region_with_walls(c, walls);
-        let candidates = region & !self.omitted_plays(c, region, walls[Side::Attack as usize]);
-        if c.turn == Side::Defense {
+        // R1 sets the domain. D1–D3 remove dame and small eye fills
+        // before R2/R3 consider possible wall extensions.
+        let candidates =
+            region & !self.dame_and_eye_omissions(c, region, walls[Side::Attack as usize]);
+        if c.turn == Side::Defense && c.ban.is_some() {
             return candidates;
         }
         #[cfg(test)]
         if self.grid.bypass.regions {
             return candidates;
         }
-        candidates & !self.detachable_attacks(c, walls, candidates)
+        // R3 considers all attacking cuts, even at points omitted by D1/D3.
+        let extensions = match c.turn {
+            Side::Attack => candidates,
+            Side::Defense => region,
+        };
+        candidates & !self.behind_wall_cut(c, walls, candidates, extensions)
     }
 
     /// Skip moves cut off from every target by a different attacking wall play.
     /// Keep the original targets as seeds: merely capturing one is not a cut.
-    fn detachable_attacks(&self, c: Config, walls: [Bits; 2], candidates: Bits) -> Bits {
+    fn behind_wall_cut(
+        &self,
+        c: Config,
+        walls: [Bits; 2],
+        candidates: Bits,
+        extensions: Bits,
+    ) -> Bits {
         let grid = &self.grid;
         let empty = grid.on_board & !c.board.occupied();
         let outside = empty & !grid.region;
@@ -162,7 +176,7 @@ impl BoardContext {
         let plays = candidates & empty;
         // A liberty next to a surviving marker cannot be separated from it.
         let mut remote = plays & !grid.adjacent(targets);
-        let mut cuts = plays & grid.adjacent(walls[Side::Attack as usize] | outside);
+        let mut cuts = extensions & empty & grid.adjacent(walls[Side::Attack as usize] | outside);
         let attackers = open & c.board.stones(Side::Attack);
         let mut omitted = 0;
         while cuts != 0 && remote != 0 {
@@ -180,12 +194,16 @@ impl BoardContext {
             let lost = others & !reached;
             omitted |= lost;
             remote &= !lost;
-            cuts &= !lost;
+            // For attacks keep one witness when two cuts isolate each other.
+            // For defense both cuts are available to the opponent.
+            if c.turn == Side::Attack {
+                cuts &= !lost;
+            }
         }
         omitted
     }
 
-    fn omitted_plays(&self, c: Config, region: Bits, attack: Bits) -> Bits {
+    fn dame_and_eye_omissions(&self, c: Config, region: Bits, attack: Bits) -> Bits {
         #[cfg(test)]
         if self.grid.bypass.moves {
             return 0;
@@ -216,7 +234,7 @@ impl BoardContext {
         region: Bits,
     ) -> impl Iterator<Item = BoardMove> + '_ {
         let walls = self.grid.current_walls(c.board);
-        let omitted = self.omitted_plays(c, region, walls[Side::Attack as usize]);
+        let omitted = self.dame_and_eye_omissions(c, region, walls[Side::Attack as usize]);
         self.plays_with_walls(c, ko_enabled, region & !omitted, walls, false)
     }
 
@@ -390,7 +408,7 @@ impl BoardContext {
         let region = liberties & candidates;
         let walls = self.grid.current_walls(config.board);
         let omitted = if opponent == Side::Defense {
-            self.omitted_plays(hypothetical, region, walls[0])
+            self.dame_and_eye_omissions(hypothetical, region, walls[0])
         } else {
             0
         };

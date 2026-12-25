@@ -19,7 +19,7 @@ Dynamic value and line searches propagate terminal proofs separately with and wi
 [Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) covers all legal first moves in two batches.
 
 1. Within the [restricted candidate set](SEARCH_RULES.md#geometry), try moves with more on-board neighbors on the trimmed board first, ignoring occupancy. Keep generation order on ties and try pass last in this batch.
-2. Evaluate every legal placement omitted by the area, dame or pocket rules in row-major order.
+2. Evaluate every legal placement omitted by the area, dame, pocket or wall-cut rules in row-major order.
 
 Both batches reuse boards and proofs. Within the first batch, the solver can also try the point that refuted a previous first move. It rechecks legality and value. Stream results in completion order. The Rust API and CLI return placements in row-major order followed by pass. The browser sorts by value for the player to move.
 
@@ -41,7 +41,7 @@ Resume suspended branches at the same comparison and history. With multiple cand
 
 Trim to stones, playable points and their on-board neighbors, up to 128 points. A board comprises stones and surviving representatives, one per initial target chain. A captured target stays gone if a stone returns. Position adds turn and ko ban. State adds resource flags, current revisit interval and resource valuation from the beginning.
 
-Trial plays and displayed first moves use the full `XQ` area. Chains, liberties and captures use the whole board, including points outside `XQ`. `MA` is a display mark. A move needs a liberty after capture. Only internal [move generation](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) applies the [reduced area and dame rules](SEARCH_RULES.md#geometry), allowing paths through capturable stones.
+Trial plays and displayed first moves use the full `XQ` area. Chains, liberties and captures use the whole board, including points outside `XQ`. `MA` is a display mark. A move needs a liberty after capture. Only internal [move generation](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) applies the [candidate restrictions](SEARCH_RULES.md#order-of-application), allowing paths through capturable stones.
 
 A placement sets a ko ban on the captured point if it captures one stone inside the area and leaves the new stone alone with that point as its only liberty. Other moves clear the ban. Playing at the banned point spends a ko threat and requires the threat resource to be active. Pass is always legal during play and switches turns.
 

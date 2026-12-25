@@ -262,6 +262,36 @@ impl Grid {
             (self.region & open & !target_area != 0).then_some(target_area | permanent);
     }
 
+    /// Canonicalize the back of an attacking wall at a fresh interval.
+    /// Keep any component that can still affect a target or external air.
+    fn project_sealed_area(&self, c: Config) -> Config {
+        #[cfg(test)]
+        if self.bypass.regions {
+            return c;
+        }
+        let empty = self.on_board & !c.board.occupied();
+        let outside = empty & !self.region;
+        if outside == 0 || c.goals == 0 {
+            return c;
+        }
+        let wall = self.external_stones(c.board, empty, Side::Attack);
+        let open = self.on_board & !(wall | outside);
+        // A capture of one of several targets can leave a ko ban in
+        // the detached area. Its recapture point must stay empty.
+        let ban = c.ban.map_or(0, |q| 1 << q);
+        let seeds = c.goals | ban | !self.region | self.adjacent(outside);
+        let local = self.connected(seeds & open, open);
+        // Encode the entire sealed side as solid wall. Its shape behind
+        // the boundary disappears, but the boundary still has a path to
+        // outside air, even when its original connecting stones were hidden.
+        let sealed = open & !local;
+        let board = Board([
+            c.board.stones(Side::Attack) | sealed,
+            c.board.stones(Side::Defense) & !sealed,
+        ]);
+        Config { board, ..c }
+    }
+
     fn terminal_key(&self, config: Config) -> (Board, Bits) {
         #[cfg(test)]
         if self.bypass.regions {
@@ -394,7 +424,6 @@ impl Grid {
         }
     }
 
-    #[cfg(test)]
     fn place(&self, b: Board, side: Side, p: usize) -> Option<Board> {
         self.place_with_liberties(b, side, p)
             .map(|placement| placement.board)
@@ -1379,6 +1408,7 @@ impl<'a> Search<'a> {
         mut epoch: Epoch,
     ) -> Result<Line> {
         let start_ply = p.history.ply;
+        let mut display = p.config.board;
         let mut steps = Vec::new();
         let mut deactivations = Vec::new();
         loop {
@@ -1409,7 +1439,15 @@ impl<'a> Search<'a> {
                             if successor.resets_history(&epoch) {
                                 epoch = Epoch::default();
                             }
-                            steps.push(Step::new(p, successor.movement, child));
+                            let step = Step::replay(
+                                &self.board.grid,
+                                display,
+                                p.config,
+                                successor.movement,
+                            )?;
+                            debug_assert_eq!(step.goals, child.config.goals);
+                            display = step.board;
+                            steps.push(step);
                             chosen = Some(child);
                             break;
                         }
@@ -1681,14 +1719,21 @@ pub(super) struct Step {
 }
 
 impl Step {
-    fn new(p: Position, movement: Move, child: Position) -> Self {
-        let paid_ko = matches!(movement, Move::Play(q) if p.config.ban == Some(q as u8));
-        Self {
+    /// Keep the line on the original stones even when the graph merges
+    /// layouts behind a wall. A pass also preserves the displayed board.
+    fn replay(grid: &Grid, display: Board, parent: Config, movement: Move) -> Result<Self> {
+        let board = match movement {
+            Move::Pass => display,
+            Move::Play(q) => grid
+                .place(display, parent.turn, q)
+                .ok_or("illegal move in solution line")?,
+        };
+        Ok(Self {
             movement,
-            paid_ko,
-            board: child.config.board,
-            goals: child.config.goals,
-        }
+            paid_ko: matches!(movement, Move::Play(q) if parent.ban == Some(q as u8)),
+            board,
+            goals: parent.goals & board.stones(Side::Defense),
+        })
     }
 }
 
