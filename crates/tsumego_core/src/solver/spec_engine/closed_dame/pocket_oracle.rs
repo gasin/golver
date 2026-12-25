@@ -1,5 +1,5 @@
 use super::*;
-use crate::solver::spec_engine::defense_order::target_dame_regions;
+use crate::solver::spec_engine::defense_order::defensive_dame;
 use crate::solver::spec_engine::{Epoch, Inspection, Move, Position, Search, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -550,7 +550,7 @@ fn check_enclosed_corner(width: usize) {
                 grid.eye_region_liberties(target, room, liberties, neighbors),
                 shared
             );
-            assert_eq!(target_dame_regions(&grid, board, goal, real) & shared, 0);
+            assert_eq!(defensive_dame(&grid, board, real, region) & shared, 0);
             let joined = grid.virtual_target(board, target, liberties, real, neighbors);
             let mut expected = target;
             let mut others = board.stones(Side::Defense) & !target;

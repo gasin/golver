@@ -137,37 +137,93 @@ impl BoardContext {
     // were omitted. Only the displayed root evaluates their complement.
     pub(super) fn candidate_region(&self, c: Config, walls: [Bits; 2]) -> Bits {
         let region = self.grid.region_with_walls(c, walls);
-        region & !self.omitted_plays(c, region, walls[Side::Attack as usize])
+        // R1 sets the domain. D1–D3 remove dame and small eye fills
+        // before R2/R3 consider possible wall extensions.
+        let candidates =
+            region & !self.dame_and_eye_omissions(c, region, walls[Side::Attack as usize]);
+        if c.turn == Side::Defense && c.ban.is_some() {
+            return candidates;
+        }
+        #[cfg(test)]
+        if self.grid.bypass.regions {
+            return candidates;
+        }
+        // R3 considers all attacking cuts, even at points omitted by D1/D3.
+        let extensions = match c.turn {
+            Side::Attack => candidates,
+            Side::Defense => region,
+        };
+        candidates & !self.behind_wall_cut(c, walls, candidates, extensions)
     }
 
-    fn omitted_plays(&self, c: Config, region: Bits, attack: Bits) -> Bits {
+    /// Skip moves cut off from every target by a different attacking wall play.
+    /// Keep the original targets as seeds: merely capturing one is not a cut.
+    fn behind_wall_cut(
+        &self,
+        c: Config,
+        walls: [Bits; 2],
+        candidates: Bits,
+        extensions: Bits,
+    ) -> Bits {
+        let grid = &self.grid;
+        let empty = grid.on_board & !c.board.occupied();
+        let outside = empty & !grid.region;
+        if outside == 0 {
+            return 0;
+        }
+        let open = grid.on_board & !(outside | walls[0] | walls[1]);
+        let targets = c.goals & open;
+        let plays = candidates & empty;
+        // A liberty next to a surviving marker cannot be separated from it.
+        let mut remote = plays & !grid.adjacent(targets);
+        let mut cuts = extensions & empty & grid.adjacent(walls[Side::Attack as usize] | outside);
+        let attackers = open & c.board.stones(Side::Attack);
+        let mut omitted = 0;
+        while cuts != 0 && remote != 0 {
+            let q = cuts.trailing_zeros() as usize;
+            let point = 1 << q;
+            cuts &= cuts - 1;
+            let others = remote & !point;
+            if others == 0 {
+                continue;
+            }
+            // The new wall absorbs every adjacent attacking chain. All other
+            // mutable stones stay traversable, including any captured defenders.
+            let extension = grid.connected(point, attackers);
+            let reached = grid.fill_until(targets, open & !extension, others);
+            let lost = others & !reached;
+            omitted |= lost;
+            remote &= !lost;
+            // For attacks keep one witness when two cuts isolate each other.
+            // For defense both cuts are available to the opponent.
+            if c.turn == Side::Attack {
+                cuts &= !lost;
+            }
+        }
+        omitted
+    }
+
+    fn dame_and_eye_omissions(&self, c: Config, region: Bits, attack: Bits) -> Bits {
         #[cfg(test)]
         if self.grid.bypass.moves {
             return 0;
         }
         if c.turn == Side::Defense {
-            let dame = defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
-            // An eye fill can matter to another target. As for attacking
-            // dame, keep every such play while multiple markers survive.
+            let dame = defense_order::defensive_dame(&self.grid, c.board, attack, region);
+            // An eye fill can matter to another target.
             return if c.goals.is_power_of_two() {
                 dame | defense_order::small_target_eyes(&self.grid, c.board, c.goals)
             } else {
                 dame
             };
         }
-        if !c.goals.is_power_of_two() {
-            return 0;
-        }
-
-        // A ko recapture point cannot touch an attacking stone: the
-        // preceding capture removed a single stone. Every target dame
-        // touches the attack wall, so keep just the first one.
+        // Every dame touches the attacking wall. A ko recapture point
+        // cannot touch an attacker after a single-stone capture.
         let empty = region & !c.board.occupied();
         if empty == 0 || empty.is_power_of_two() {
             return 0;
         }
-        let dame = empty & defense_order::target_dame_regions(&self.grid, c.board, c.goals, attack);
-        dame & dame.saturating_sub(1)
+        defense_order::redundant_attack_dame(&self.grid, c.board, attack, region)
     }
 
     #[cfg(test)]
@@ -178,7 +234,7 @@ impl BoardContext {
         region: Bits,
     ) -> impl Iterator<Item = BoardMove> + '_ {
         let walls = self.grid.current_walls(c.board);
-        let omitted = self.omitted_plays(c, region, walls[Side::Attack as usize]);
+        let omitted = self.dame_and_eye_omissions(c, region, walls[Side::Attack as usize]);
         self.plays_with_walls(c, ko_enabled, region & !omitted, walls, false)
     }
 
@@ -352,7 +408,7 @@ impl BoardContext {
         let region = liberties & candidates;
         let walls = self.grid.current_walls(config.board);
         let omitted = if opponent == Side::Defense {
-            self.omitted_plays(hypothetical, region, walls[0])
+            self.dame_and_eye_omissions(hypothetical, region, walls[0])
         } else {
             0
         };

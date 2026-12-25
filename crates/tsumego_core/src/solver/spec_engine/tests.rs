@@ -2,7 +2,7 @@ use super::*;
 use super::{board_graph::BoardNode, history::History};
 
 #[test]
-fn defending_dame_is_excluded_only_when_bound_by_a_target_chain() {
+fn defending_dame_is_excluded_for_marked_and_unmarked_chains() {
     let domain = 0x7fff << 5;
     let grid = Grid::new(5, 5, domain).unwrap();
     let wall = (1 << 5) | (1 << 6);
@@ -14,22 +14,61 @@ fn defending_dame_is_excluded_only_when_bound_by_a_target_chain() {
         ban: None,
         goals: 1 << 7,
     };
-    let searched = |position, movement| {
-        ctx.generate_children_in(position, true, domain)
-            .any(|child| child.movement == movement)
-    };
-    for point in [10, 11] {
-        let movement = Move::Play(point);
-        assert!(!searched(config, movement));
-        assert!(searched(
-            Config {
-                goals: 1 << 24,
-                ..config
-            },
-            movement
-        ));
+    for goals in [1 << 7, 1 << 24, (1 << 7) | (1 << 24)] {
+        let position = Config { goals, ..config };
+        for ko in [false, true] {
+            let moves: Vec<_> = ctx
+                .generate_children_in(position, ko, domain)
+                .map(|child| child.movement)
+                .collect();
+            assert!(moves.contains(&Move::Pass));
+            for point in [10, 11] {
+                let movement = Move::Play(point);
+                assert!(!moves.contains(&movement));
+                assert!(ctx
+                    .generate_legal_children_in(position, ko, domain)
+                    .any(|child| child.movement == movement));
+            }
+        }
     }
-    assert!(searched(config, Move::Pass));
+}
+
+#[test]
+fn defending_dame_on_an_unmarked_chain_remains_a_legal_first_or_trial_move() {
+    // Only the lower right stone is marked. Points 10 and 11 touch
+    // the upper attacking wall and the unmarked defending chain.
+    let root = Config {
+        board: Board([
+            0b11 << 5,
+            (0b11 << 7) | (0b11 << 12) | (0b1111 << 15) | (1 << 24),
+        ]),
+        turn: Side::Defense,
+        goals: 1 << 24,
+        ban: None,
+    };
+    let mut grid = Grid::new(5, 5, ((1 << 25) - 1) & !0b11).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let attack = Config {
+        turn: Side::Attack,
+        ..root
+    };
+    for (initial, replay) in [(root, &[][..]), (attack, &[Move::Pass][..])] {
+        let mut search = Search::new(grid.clone(), 1_000_000, true);
+        search.configure_on_demand();
+        let (_, legal, output) = search
+            .continuation(initial, replay, Some(OutputMode::InitialValues))
+            .unwrap();
+        let values = output.unwrap().unwrap().initial.unwrap();
+        assert_eq!(values.len(), legal.len());
+        for q in [10, 11] {
+            let m = Move::Play(q);
+            assert!(legal.contains(&m));
+            assert!(values.iter().any(|(point, _)| *point == m));
+            let mut trial = Search::new(grid.clone(), 1_000_000, true);
+            trial.continuation(root, &[m], None).unwrap();
+        }
+    }
 }
 
 #[test]
@@ -65,7 +104,7 @@ fn attack_tightens_shared_liberties_before_filling_its_own_eye() {
             .find(|m| m.movement == Move::Play(q))
             .unwrap();
         let child = search.board.generated_child(c, mv, None);
-        search.candidate_order(c, &child, None, None, 0)
+        search.candidate_order(c, &child, None, None)
     };
     assert!(order(2) < order(8));
     assert!(order(32) < order(8));
@@ -96,7 +135,7 @@ fn an_isolated_defensive_atari_stays_ahead_of_pass_and_behind_other_plays() {
             priority: BoardContext::move_priority(config, child.config, child.terminal),
             large_atari: child.large_atari,
         };
-        search.candidate_order(config, &child, None, reply, 0)
+        search.candidate_order(config, &child, None, reply)
     };
 
     let atari = Move::Play(4);
@@ -140,8 +179,8 @@ fn a_three_stone_chain_with_one_liberty_is_ordered_after_pass() {
                 .find(|child| child.movement == Move::Pass)
                 .unwrap();
             assert_eq!(child.large_atari, large_atari);
-            let pass_order = search.candidate_order(config, pass, Some(play), Some(play), 0);
-            let play_order = search.candidate_order(config, child, Some(play), Some(play), 0);
+            let pass_order = search.candidate_order(config, pass, Some(play), Some(play));
+            let play_order = search.candidate_order(config, child, Some(play), Some(play));
             assert_eq!(play_order > pass_order, large_atari);
         }
     }
@@ -171,7 +210,7 @@ fn captures_rank_between_hints_and_ordinary_moves() {
                 .iter()
                 .find(|child| child.movement == movement)
                 .unwrap();
-            search.candidate_order(config, child, Some(hint), reply, 0)
+            search.candidate_order(config, child, Some(hint), reply)
         };
         let capture_rank = rank(capture, Some(capture));
         let hint_rank = rank(hint, None);
@@ -209,7 +248,7 @@ fn defending_ko_captures_compete_with_ordinary_moves_even_when_isolated() {
         .unwrap();
     assert_eq!(capture.config.ban, Some(7));
     assert_eq!(
-        search.candidate_order(config, capture, None, None, 0),
+        search.candidate_order(config, capture, None, None),
         CandidateOrder::Ordinary,
     );
     let paid = Config {
@@ -218,11 +257,11 @@ fn defending_ko_captures_compete_with_ordinary_moves_even_when_isolated() {
     };
     let m = Some(capture.movement);
     assert_eq!(
-        search.candidate_order(paid, capture, None, m, 0),
+        search.candidate_order(paid, capture, None, m),
         CandidateOrder::Ordinary
     );
     assert_eq!(
-        search.candidate_order(paid, capture, m, None, 0),
+        search.candidate_order(paid, capture, m, None),
         CandidateOrder::CachedHint
     );
 
@@ -241,7 +280,7 @@ fn defending_ko_captures_compete_with_ordinary_moves_even_when_isolated() {
     assert_eq!(isolated.config.board, capture.config.board);
     assert_eq!(isolated.config.ban, None);
     assert_eq!(
-        search.candidate_order(open, &isolated, None, None, 0),
+        search.candidate_order(open, &isolated, None, None),
         CandidateOrder::IsolatedAtari,
     );
 }
@@ -543,11 +582,13 @@ fn extending_the_target_chain_is_irreversible_without_proving_life() {
 fn two_forced_connections_cut_only_a_fresh_point() {
     // The black wall has an outside liberty at (4, 0). White can
     // reach its target through (1, 1) and (2, 1), both under that wall.
+    // Exercise the history rule on a legal move even when a wall cut prunes it.
     let domain = ((1 << 10) - 1) & !(1 << 4);
     let board = Board([0b0_1110, 1 << 8]);
     let goals = 1 << 8;
     let mut grid = Grid::new(5, 2, domain).unwrap();
     grid.anchor_walls(board, goals);
+    grid.bypass.regions = true;
     let mut search = Search::new(grid, 1_000, true);
     let config = Config {
         board,
@@ -605,6 +646,7 @@ fn two_forced_connections_cut_only_a_fresh_point() {
     };
     let mut grid = Grid::new(5, 2, domain).unwrap();
     grid.anchor_walls(with_gap.board, goals);
+    grid.bypass.regions = true;
     let mut search = Search::new(grid, 1_000, true);
     let child = search
         .children(Position::root(with_gap))
@@ -750,6 +792,116 @@ fn a_permanent_wall_separates_moves_and_board_terminal_facts() {
     assert_eq!(reference.terminal(root, true), Ok(terminal));
     assert_eq!(reference.terminal(remote, true), Ok(terminal));
     assert!(reference.metrics.attack_states > attack_states);
+}
+
+#[test]
+fn wall_cut_absorbs_attackers_but_preserves_other_targets_and_trial_moves() {
+    // .....   outside the move area
+    // XXXXX   permanent attacking wall
+    // O....   target at 10, cut at 12
+    // ..XX.   17 and 18 join the wall only after the cut
+    let domain = ((1 << 20) - 1) & !0x1f;
+    let root = Config {
+        board: Board([0x1f << 5 | 3 << 17, 1 << 10]),
+        turn: Side::Attack,
+        goals: 1 << 10,
+        ban: None,
+    };
+    let mut grid = Grid::new(5, 4, domain).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let ctx = BoardContext::new(grid.clone(), 100_000);
+    let mask = |c| ctx.candidate_region(c, grid.current_walls(c.board)) & !c.board.occupied();
+    let all = domain & !root.board.occupied();
+    let detached = (3 << 13) | (1 << 19);
+    assert_eq!(mask(root), all & !detached);
+    let defense = Config {
+        turn: Side::Defense,
+        ..root
+    };
+    assert_eq!(mask(defense), all & !detached);
+    // A ban anywhere suspends the defensive cut rule, even away from the cut.
+    assert_eq!(
+        mask(Config {
+            ban: Some(11),
+            ..defense
+        }),
+        all
+    );
+    for ko_enabled in [false, true] {
+        let has = |c| {
+            ctx.generate_children(c, ko_enabled)
+                .any(|child| child.movement == Move::Play(14))
+        };
+        assert!(!has(defense));
+        assert!(has(Config {
+            ban: Some(11),
+            ..defense
+        }));
+    }
+    // A second target behind the cut keeps the right side in play.
+    let both = Config {
+        board: Board([root.board.0[0], root.board.0[1] | 1 << 19]),
+        goals: root.goals | 1 << 19,
+        ..root
+    };
+    assert_eq!(mask(both), all & !(1 << 19));
+    assert_eq!(
+        mask(Config {
+            turn: Side::Defense,
+            ..both
+        }),
+        all & !(1 << 19)
+    );
+
+    // Exercise actual first-move enumeration even if an early death
+    // shortcut would otherwise settle this small shape.
+    grid.bypass.enclosure = true;
+    for start in [root, defense] {
+        let mut search = Search::new(grid.clone(), 100_000, true);
+        search.configure_on_demand();
+        let (_, legal, result) = search
+            .continuation(start, &[], Some(OutputMode::InitialValues))
+            .unwrap();
+        let initial = result.unwrap().unwrap().initial.unwrap();
+        assert_eq!(legal.len(), initial.len());
+        for point in [13, 14, 19] {
+            let movement = Move::Play(point);
+            assert!(initial.iter().any(|(m, _)| *m == movement));
+            let mut replay = Search::new(grid.clone(), 100_000, true);
+            let (after, _, _) = replay.continuation(start, &[movement], None).unwrap();
+            assert_ne!(after.board.stones(start.turn) & (1 << point), 0);
+        }
+    }
+}
+
+#[test]
+fn wall_cut_keeps_a_witness_when_two_plays_connect_the_same_chain() {
+    // .....   outside the move area
+    // XXXXX   wall
+    // .....   every point connects the lower chain and cuts off all others
+    // XXXXX   mutable chain
+    // ..O..
+    let domain = ((1 << 25) - 1) & !0x1f;
+    let root = Config {
+        board: Board([0x1f << 5 | 0x1f << 15, 1 << 22]),
+        turn: Side::Attack,
+        goals: 1 << 22,
+        ban: None,
+    };
+    let mut grid = Grid::new(5, 5, domain).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let walls = grid.current_walls(root.board);
+    let ctx = BoardContext::new(grid, 1000);
+    let remaining = ctx.candidate_region(root, walls);
+    assert_eq!(remaining & (0x1f << 10), 1 << 10);
+    // Each point has a different attacking reply that seals it off.
+    let defense = Config {
+        turn: Side::Defense,
+        ..root
+    };
+    assert_eq!(ctx.candidate_region(defense, walls) & (0x1f << 10), 0);
 }
 
 #[test]
@@ -951,26 +1103,98 @@ fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
 }
 
 #[test]
-fn attack_dame_reduction_requires_one_surviving_marker() {
-    let mut grid = Grid::new(5, 5, ((1 << 25) - 1) & !0b11).unwrap();
-    let board = Board([
-        (1 << 5) | (1 << 6),
-        (0b11 << 7) | (0b11 << 12) | (0b1111 << 15) | (1 << 24),
-    ]);
-    let goals = (1 << 7) | (1 << 24);
-    grid.validate(board, goals).unwrap();
-    grid.anchor_walls(board, goals);
-    let ctx = BoardContext::new(grid, 100);
-    // A second surviving marker disables D2 even after a merge.
-    for markers in [goals, (1 << 7) | (1 << 12)] {
+fn attack_dame_keeps_one_per_current_chain_even_without_a_marker() {
+    // .......  Outside XQ
+    // XXXXXXX  Attacking wall
+    // ..X.X..  Two dame on each side
+    // OOO.OOO  Playing at 24 merges the two defending chains
+    // .......
+    let board = Board([0x7f << 7 | 0b0010100 << 14, 0b1110111 << 21]);
+    let left = 1 << 21;
+    let right = 1 << 27;
+    let mut grid = Grid::new(7, 5, ((1 << 35) - 1) & !0x7f).unwrap();
+    grid.validate(board, left | right).unwrap();
+    grid.anchor_walls(board, left | right);
+    let ctx = BoardContext::new(grid, 1000);
+    let slots = 0b1100011 << 14;
+    for goals in [left, right, left | right] {
         let c = Config {
             board,
             turn: Side::Attack,
-            goals: markers,
+            goals,
             ban: None,
         };
-        let region = ctx.candidate_region(c, ctx.grid.current_walls(board));
-        assert_eq!(region & (0b11 << 10), 0b11 << 10);
+        let candidates = |c: Config| ctx.candidate_region(c, ctx.grid.current_walls(c.board));
+        assert_eq!(candidates(c) & slots, (1 << 14) | (1 << 19));
+        let defense = Config {
+            turn: Side::Defense,
+            ..c
+        };
+        let joined = ctx
+            .generate_children(defense, true)
+            .find(|child| child.movement == Move::Play(24))
+            .unwrap()
+            .config;
+        assert_eq!(joined.goals, goals);
+        // All three disconnected dame regions now belong to one chain.
+        assert_eq!(candidates(joined) & (slots | (1 << 17)), 1 << 14);
+        // Excluding a point from the search must not lose the next choice.
+        let reduced = ctx.grid.region & !(1 << 14);
+        let retained = ctx
+            .generate_children_in(joined, true, reduced)
+            .filter_map(|m| match m.movement {
+                Move::Play(q) if q < 21 => Some(q),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(retained, [15]);
+    }
+}
+
+#[test]
+fn attack_dame_yields_only_to_a_wall_liberty_of_the_same_chain() {
+    // ........  Outside XQ
+    // XXXXXXXX
+    // ..X..X..  16,17 and 22,23 are dame. Of 19,20 only 19 touches a chain.
+    // OOOOXXOO
+    // ........
+    let root = Config {
+        board: Board([0xff << 8 | 0b00100100 << 16 | 0b11 << 28, 0b11001111 << 24]),
+        turn: Side::Attack,
+        goals: 1 << 30,
+        ban: None,
+    };
+    let domain = ((1 << 40) - 1) & !0xff;
+    let mut grid = Grid::new(8, 5, domain).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let ctx = BoardContext::new(grid, 1000);
+    let row = |region| {
+        ctx.generate_children_in(root, false, region)
+            .filter_map(|child| match child.movement {
+                Move::Play(point @ 16..=23) => Some(point),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(row(domain), [19, 20, 22]);
+    // A wall-adjacent empty point that is not a liberty cannot substitute.
+    assert_eq!(row(domain & !(1 << 19)), [16, 20, 22]);
+    // Removing 20 from the candidates must not turn 19 into dame.
+    assert_eq!(row(domain & !(1 << 20)), [19, 22]);
+    // Opening 28 and 29 also gives the right chain a wall liberty at 29.
+    let open = Board([root.board.0[0] & !(0b11 << 28), root.board.0[1]]);
+    let mut grid = Grid::new(8, 5, domain).unwrap();
+    grid.anchor_walls(open, root.goals);
+    let wall = grid.current_walls(open)[Side::Attack as usize];
+    assert_eq!(
+        defense_order::redundant_attack_dame(&grid, open, wall, domain),
+        0b11000011 << 16
+    );
+    for point in [16, 17, 22, 23] {
+        assert!(ctx
+            .generate_legal_children_in(root, false, domain)
+            .any(|child| child.movement == Move::Play(point)));
     }
 }
 
@@ -1031,16 +1255,12 @@ fn a_region_containing_a_non_liberty_is_not_dame() {
     let mut grid = Grid::new(5, 5, ((1 << 25) - 1) & !(0b11 | 0b11 << 20)).unwrap();
     grid.anchor_walls(root.board, root.goals);
     assert_eq!(
-        defense_order::dame_regions(&grid, root.board) & (0b11 << 10),
-        0
-    );
-    assert_eq!(
-        defense_order::target_dame_regions(
+        defense_order::defensive_dame(
             &grid,
             root.board,
-            root.goals,
-            grid.current_walls(root.board)[0]
-        ),
+            grid.current_walls(root.board)[0],
+            grid.region
+        ) & (0b11 << 10),
         0
     );
     let mut search = Search::new(grid, 100_000, true);
@@ -1070,7 +1290,11 @@ fn extending_a_permanent_wall_removes_moves_beyond_the_new_partition() {
     grid.anchor_walls(root.board, root.goals);
     let ctx = BoardContext::new(grid, 100);
     let remote = Move::Play(4);
-    assert!(ctx
+    // R1 still reaches point 4. R2 already excludes it because 12 can
+    // connect the two attacking chains and close the partition.
+    let walls = ctx.grid.current_walls(root.board);
+    assert_ne!(ctx.grid.region_with_walls(root, walls) & (1 << 4), 0);
+    assert!(!ctx
         .generate_children(root, true)
         .any(|child| child.movement == remote));
     let closure = ctx

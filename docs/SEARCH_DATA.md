@@ -26,6 +26,12 @@ A layout stores attacking stones, defending stones and surviving initial represe
 
 Mutable points include playable intersections and initially occupied points, excluding initial walls. This includes capturable stones outside the area. Share fixed wall stones and targets. Unpack before move generation. [Layout indices](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs) use `u32` IDs and check hash matches against full contents.
 
+### Layout projection after a wall cut
+
+Initial walls are constant within a problem. The packed format restores them on decode. [R4](SEARCH_RULES.md#sealed-layouts) also lets the [graph builder](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) share a layout across different stones behind a wall formed during play. It fills the sealed area with attacking stones so the front stays connected to external air.
+
+A changed layout needs an explicit child ID. A deferred edge can reconstruct only a single added stone. Trial play keeps the actual board. To display a solution line, replay each chosen move on that board so the fill never appears in the output.
+
 ## Position graph
 
 A position adds turn and ko ban to a layout ID. Without a ban, index two `u32` slots per layout by turn. With a ban, check hash candidates against position records. A pass changes position while keeping the layout.
@@ -48,7 +54,7 @@ Cache unchecked, ongoing, alive or dead per layout. Share life checks across sep
 Only intermediate replies in shared first-move mode qualify. Evaluate all displayed moves normally.
 
 - Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks.
-- Defer new noncapturing attacking placements after checking death. Life can wait. Register defense, captures and passes immediately.
+- Defer new noncapturing attacking placements after checking death only if R4 leaves the layout unchanged. Life can wait. Register defense, captures and passes immediately.
 - Keep the edge with child ID `u32::MAX`. Reconstruct by adding one stone, switching turn and clearing the ban. Count pending replies when proving all moves.
 - On traversal assign an ID and link parent and child once before reuse or revisit checks. Exclude threat moves from proofs without threats.
 

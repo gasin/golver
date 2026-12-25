@@ -37,10 +37,13 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 
 | ID | Rule | Status | Open question |
 | --- | --- | --- | --- |
-| D1 | [Skip defensive target dame](#defensive-dame) | Assumed | Does a preserving strategy exist after fixing each first move? |
-| D2 | [Keep one attacking target dame](#attacking-dame) | Assumed | Can a fixed order change revisits or ko values? |
+| D1 | [Skip defensive dame](#defensive-dame) | Assumed | Does a preserving strategy exist after fixing each first move? |
+| D2 | [Keep at most one attacking dame per defending chain](#attacking-dame) | Assumed | Can a wall play or a fixed order change revisits or ko values? |
 | D3 | [Skip defensive fills in small pockets](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
 | R1 | [Skip disconnected regions](#external-walls-and-search-area) | Open | Remote play may affect board equality and pass consumption |
+| R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
+| R3 | [Skip defenses behind a possible wall extension](#defensive-wall-cuts) | Assumed | Can a move behind the cut change a later capture or repetition? |
+| R4 | [Merge layouts behind a sealed wall](#sealed-layouts) | Assumed | Can changing hidden stones affect terminal checks or later ko comparisons under R1? |
 | K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
 | K2 | [One layer of two-point connections](TERMINAL.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
 | K3 | [Multiple layers](TERMINAL.md#virtual-walls) in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
@@ -80,9 +83,14 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | --- | --- |
 | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
 | K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
-| D1 and L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
-| D2 and D3 | Exactly one marker must remain, even if several markers now share a chain |
+| L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
+| D1 | Skip all defensive dame, including those on unmarked chains |
+| D2 | Group dame by current defending chain, regardless of markers. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
+| D3 | Exactly one marker must remain, even if several markers now share a chain |
 | R1 | Flood from all surviving markers. Distinct components can both contain targets |
+| R2 | Keep a play reachable from any current marker after the proposed cut |
+| R3 | A single hypothetical wall extension must separate the defense from every surviving marker |
+| R4 | Retain every component containing a surviving marker or the current ko ban |
 
 Losing a marker rules out returning to the previous state. Extending a marked chain also prevents return. Removing the new stone would require capturing that whole chain and losing a marker. This argument concerns history truncation only. It does not justify dropping a legal move. See [joint-target checks](VERIFICATION.md#multiple-targets) for the remaining limits.
 
@@ -108,6 +116,63 @@ M_{\mathrm{search}} &= M \cap \mathrm{Reach}(U,G)
 
 Otherwise use all of $M$. First-move enumeration always uses all of $M$ when the board is open for play.
 
+### Order of application
+
+At each open search node, start with R1. For attack apply D2 then R2. For defense apply D1 and D3 then R3. All these rules keep pass. At a displayed root [evaluate omitted legal moves separately](SPEC_SEARCH.md#all-first-moves-and-memory-limits), including after trial play.
+
+R2 and R3 test a **possible** cut before a move. R4 changes the graph layout only **after** an irreversible attack. It cannot use a hypothetical wall.
+
+### One-move wall cuts
+
+When external empty points exist, **R2** starts with the attacking candidates left by R1 and D2. A remaining point $q$ can extend the attacking wall if it touches $W_A$ or an external empty point. Such a move has an external liberty and cannot be a ko recapture. Include the attacking chains it connects to the wall.
+
+```math
+\begin{aligned}
+B_q &= \mathrm{Reach}((A \cap U) \cup \lbrace q\rbrace, \lbrace q\rbrace) \\[0pt]
+U_q &= U \setminus B_q \\[0pt]
+R_q &= \mathrm{Reach}(U_q,G)
+\end{aligned}
+```
+
+Visit extensions in row-major order, skipping points already removed. At each step remove every remaining candidate outside $R_q$ except $q$ itself. If two extensions would cut each other off, the first survives their comparison. Use the original markers even if the move would capture a chain. Capturing a marker alone cannot exclude other plays. This test leaves all other mutable stones traversable.
+
+If a later extension $r$ cuts off $q$, it also cuts off the points already excluded by $q$. Indeed, $R_r$ cannot meet $B_q$. Any attacking chain attached to $q$ either joins the new wall or still provides a path to $q$ if reached. Hence $R_r \subseteq R_q$.
+
+R2 assumes at least one optimal attack remains. Geometric separation alone does not establish this for every history. The rule applies only to internal search, including value and line roots. First-move lists and trial moves retain all legal placements.
+
+### Defensive wall cuts
+
+**R3** applies on the defender’s turn only when the current ko ban is empty. This condition is independent of the availability of ko threats. With a ban, keep the candidates left by R1, D1 and D3.
+
+For each remaining defense $p$, consider a different point $q$ where the attacker could extend the wall. Compute $R_q$ as in R2 on the board before $p$. The set $Q$ includes all such points, even those omitted as defensive moves. This is a geometric test. It does not simulate a capture by $p$ or recheck the extension on the resulting board.
+
+```math
+\begin{aligned}
+Q &= E \cap M_{\mathrm{search}} \cap N(W_A \cup (E \setminus M)) \\[0pt]
+\mathrm{skip}(p) &\iff \exists q \in Q \setminus \lbrace p\rbrace,\quad p \notin R_q
+\end{aligned}
+```
+
+Each defense is tested independently. If two points cut each other off, both defenses can be omitted. R3 assumes the defender retains an optimal choice, possibly pass. The test does not establish that the defender can afford to pass in every history. Trial play and displayed first moves retain all legal placements.
+
+### Sealed layouts
+
+**R4** applies when the graph registers an irreversible attack with surviving markers, external empty points and no immediate terminal result. The move must reset the revisit interval unconditionally. Use the actual successor, with $K$ the singleton ko ban or the empty set.
+
+```math
+\begin{aligned}
+O &= E \setminus M \\[0pt]
+T &= P \setminus (W_A \cup O) \\[0pt]
+J &= G \cup K \cup (T \setminus M) \cup N(O) \\[0pt]
+Z &= T \setminus \mathrm{Reach}(T,J) \\[0pt]
+(A',D') &= (A \cup Z,D \setminus Z)
+\end{aligned}
+```
+
+Keep the turn, ban, markers and resource history unchanged. Unlike R1, the flood can cross defending walls. It protects both the target side and access to external air. Every component of $Z$ borders the attacking wall. Filling it makes different wall thicknesses share a [graph layout](SEARCH_DATA.md#layout-projection-after-a-wall-cut).
+
+Assume that replacing the successor by this layout preserves its value under the remaining search rules, including terminal decisions and future revisits. Starting a fresh interval prevents a false match with an earlier board. It does not establish the assumption for later play. Never project the input or trial prefix.
+
 ### Dame regions
 
 A maximal component $R$ of $E \cap M$ is a **dame region** if every point touches both the attacking wall and the same defending chain $C$, and these stones account for its entire on-board boundary.
@@ -118,6 +183,8 @@ R \subseteq N(W_A) \cap N(C),
 ```
 
 All points in $R$ are dame. They are **target dame** if $C \cap G \ne \varnothing$. The same test applies at board edges. See [walls](../crates/tsumego_core/src/solver/spec_engine.rs) and [dame](../crates/tsumego_core/src/solver/spec_engine/defense_order.rs).
+
+Write $\mathrm{Comp}(D)$ for all current defending chains. For each such chain $C$, let $D_C$ be the union of its dame regions intersected with the reduced search area. Test the whole component in $E \cap M$ before intersecting it with the search area. Markers do not affect this test.
 
 ### Small pockets
 
@@ -134,15 +201,31 @@ A board edge may enclose the pocket. An area boundary cannot. This covers one or
 
 ### Defensive dame
 
-Let $B = S \setminus \lbrace\mathrm{D1}\rbrace$. From the remaining moves $L_B(h)$, D1 removes defensive plays on current target dame, including moves using a ko threat. Attacking choices stay unchanged.
+Let $B = S \setminus \lbrace\mathrm{D1}\rbrace$. From $L_B(h)$, D1 removes defensive plays on the following points, even when the chain has no surviving marker.
 
-Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least $V_B(h_0)$ against every legal attack without ever playing target dame. Under this assumption the restricted value equals $V_B(h_0)$ because the strategy survives and fewer defensive choices cannot improve the optimum. At intermediate histories a target dame can be the sole best move. The assumption concerns initial values only.
+```math
+\bigcup_{C \in \mathrm{Comp}(D)} D_C
+```
+
+This applies with or without a ko threat. Pass remains available.
+
+Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least $V_B(h_0)$ against every legal attack without ever playing dame. Under this assumption the restricted value equals $V_B(h_0)$ because the strategy survives and fewer defensive choices cannot improve the optimum. At intermediate histories a target dame can be the sole best move. Preservation at the initial state alone does not justify using the rule after a fixed first move or trial prefix. Each such continuation needs the same guarantee.
 
 ### Attacking dame
 
-With one surviving representative, D2 keeps only the first target dame in the reduced area in row-major order from the upper left, regardless of ko resource availability. Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every target dame touches an external attacker, so D2 retains ko recaptures.
+For each defending chain $C$, including unmarked chains, find its non-dame liberties next to the attacking wall within the current search area.
 
-For $B = S \setminus \lbrace\mathrm{D2}\rbrace$, assume the attacker can guarantee at most $V_B(h_0)$ with that fixed order throughout play. This covers ko comparison values but makes no claim about length.
+```math
+F_C = (E \cap M_{\mathrm{search}} \cap N(C) \cap N(W_A)) \setminus D_C
+```
+
+If $F_C$ is nonempty, D2 skips all of $D_C$ and passes every move in $F_C$ to R2. Otherwise it keeps the first point of $D_C$ in row-major order from the upper left, if any. Two disjoint dame regions touching the same chain cannot substitute for one another in $F_C$. A liberty shared by several chains can qualify for each of them.
+
+Recompute the groups after each move. Separate dame regions on the same chain share one choice. When two chains connect, apply the test to the merged chain.
+
+Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every point in $D_C$ or $F_C$ connects to the attacking wall and retains an external liberty. These plays are legal regardless of ko resource availability.
+
+For $B = S \setminus \lbrace\mathrm{D2}\rbrace$, assume the attacker can guarantee at most $V_B(h_0)$ under both restrictions. This includes exact ko values and must also hold after a fixed first move or trial prefix. It does not require each wall play to be strictly better than each dame.
 
 D1–D3 apply from the root in value and line modes. Trial moves and enumerated first moves use normal legality. Restrictions resume after each such move.
 

@@ -38,7 +38,7 @@ Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset
 
 - `multi_chain_minimax` compares value-only and all-move searches against [direct minimax](../crates/tsumego_core/src/solver/spec_engine/captures_against_oracle.rs) on 3×2 boards. Enumerate all valid placements, marker sets with at least two initial chains, 64 move areas and both turns (20,736 roots). The oracle tests survival by literal attack sequences, checks recapture by restoring the board and keeps the full path within each resource stage. It shares stone placement and resource/revisit arithmetic.
 - [Continuation tests](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs) cover a merge, reoccupation after a paid recapture, and incompatible killing strategies. They also record a coverage difference. After White captures one target at `aa`, enclosure can settle death before Black’s legal `ba` recapture is displayed. Reading all replies also gives death.
-- The optional corpus test disables D1–D3, R1, the local life-cache projection, enclosure (including X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, enclosure (including X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
 
 From the repository root, run the optional check on all valid 3×3 corner fillings with a white wall and multiple black chains. Use `--varied` for 5,000 sampled 4×3 cases in both turns, or pass one or more corner `puzzles.jsonl` paths to check all initial black chains together.
 
@@ -47,14 +47,17 @@ python3 -m scripts.generation.multi_cases > /tmp/golver-multi.txt
 GOLVER_MULTI_CASES=/tmp/golver-multi.txt cargo test --release --locked -p tsumego_core --lib compare_multi_corpus -- --ignored --nocapture
 ```
 
-### D1–D3 and R1
+### D1–D3 and R1–R4
 
 | Rule | Filter | Check |
 | --- | --- | --- |
-| D1 | `defending_dame` | Only dame bounded by a target chain are excluded |
-| D2 | `attack_dame` | Each first move is reported and a separate ko recapture survives |
+| D1 | `defending_dame` | Exclude dame on marked and unmarked chains. Keep every legal first move, including after trial play |
+| D2 | `attack_dame` | Keep one dame per chain unless a non-dame liberty of that chain touches the attacking wall inside the search area. Test disconnected dame, unmarked chains and merges. Report every legal first move and preserve separate ko recaptures |
 | D3 | `small_target_eyes` | Keep fills and captures with multiple surviving markers, including after a merge. Resume pruning at one marker. Trial moves and first moves remain legal |
 | R1 | `outside_the_search_region` | First moves include legal placements outside the reduced area |
+| R2 | `wall_cut` | Check chains absorbed by a wall extension, competing cuts, multiple markers, all first moves and trial play |
+| R3 | `wall_cut` | Check defenses with and without a ko ban, both threat phases, reciprocal cuts, multiple markers, all first moves and trial play |
+| R4 | `board_builder::tests::wall_` | Merge sealed layouts, distinguish a reachable notch and protect multiple markers, ko recapture points, trial stones and solution boards |
 
 ### K1 and K4
 
