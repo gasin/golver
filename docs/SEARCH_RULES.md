@@ -41,6 +41,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | D2 | [Keep at most one attacking dame per defending chain](#attacking-dame) | Assumed | Can a wall play or a fixed order change revisits or ko values? |
 | D3 | [Skip defensive fills in small pockets](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
 | R1 | [Skip disconnected regions](#external-walls-and-search-area) | Open | Remote play may affect board equality and pass consumption |
+| R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
 | K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
 | K2 | [One layer of two-point connections](TERMINAL.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
 | K3 | [Multiple layers](TERMINAL.md#virtual-walls) in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
@@ -85,6 +86,7 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | D2 | Group dame by current defending chain, regardless of markers. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
 | D3 | Exactly one marker must remain, even if several markers now share a chain |
 | R1 | Flood from all surviving markers. Distinct components can both contain targets |
+| R2 | Keep a play reachable from any current marker after the proposed cut |
 
 Losing a marker rules out returning to the previous state. Extending a marked chain also prevents return. Removing the new stone would require capturing that whole chain and losing a marker. This argument concerns history truncation only. It does not justify dropping a legal move. See [joint-target checks](VERIFICATION.md#multiple-targets) for the remaining limits.
 
@@ -109,6 +111,24 @@ M_{\mathrm{search}} &= M \cap \mathrm{Reach}(U,G)
 ```
 
 Otherwise use all of $M$. First-move enumeration always uses all of $M$ when the board is open for play.
+
+### One-move wall cuts
+
+When external empty points exist, **R2** starts with the attacking candidates left by R1 and D2. A remaining point $q$ can extend the attacking wall if it touches $W_A$ or an external empty point. Such a move has an external liberty and cannot be a ko recapture. Include the attacking chains it connects to the wall.
+
+```math
+\begin{aligned}
+B_q &= \mathrm{Reach}((A \cap U) \cup \lbrace q\rbrace, \lbrace q\rbrace) \\[0pt]
+U_q &= U \setminus B_q \\[0pt]
+R_q &= \mathrm{Reach}(U_q,G)
+\end{aligned}
+```
+
+Visit extensions in row-major order, skipping points already removed. At each step remove every remaining candidate outside $R_q$ except $q$ itself. If two extensions would cut each other off, the first survives their comparison. Use the original markers even if the move would capture a chain. Capturing a marker alone cannot exclude other plays. This test leaves all other mutable stones traversable.
+
+If a later extension $r$ cuts off $q$, it also cuts off the points already excluded by $q$. Indeed, $R_r$ cannot meet $B_q$. Any attacking chain attached to $q$ either joins the new wall or still provides a path to $q$ if reached. Hence $R_r \subseteq R_q$.
+
+R2 assumes at least one optimal attack remains. Geometric separation alone does not establish this for every history. The rule applies only to internal search, including value and line roots. First-move lists and trial moves retain all legal placements.
 
 ### Dame regions
 
@@ -156,7 +176,7 @@ For each defending chain $C$, including unmarked chains, find its non-dame liber
 F_C = (E \cap M_{\mathrm{search}} \cap N(C) \cap N(W_A)) \setminus D_C
 ```
 
-If $F_C$ is nonempty, D2 skips all of $D_C$ and keeps every move in $F_C$. Otherwise it keeps the first point of $D_C$ in row-major order from the upper left, if any. Two disjoint dame regions touching the same chain cannot substitute for one another in $F_C$. A liberty shared by several chains can qualify for each of them.
+If $F_C$ is nonempty, D2 skips all of $D_C$ and passes every move in $F_C$ to R2. Otherwise it keeps the first point of $D_C$ in row-major order from the upper left, if any. Two disjoint dame regions touching the same chain cannot substitute for one another in $F_C$. A liberty shared by several chains can qualify for each of them.
 
 Recompute the groups after each move. Separate dame regions on the same chain share one choice. When two chains connect, apply the test to the merged chain.
 

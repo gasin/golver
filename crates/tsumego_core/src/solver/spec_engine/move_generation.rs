@@ -137,7 +137,52 @@ impl BoardContext {
     // were omitted. Only the displayed root evaluates their complement.
     pub(super) fn candidate_region(&self, c: Config, walls: [Bits; 2]) -> Bits {
         let region = self.grid.region_with_walls(c, walls);
-        region & !self.omitted_plays(c, region, walls[Side::Attack as usize])
+        let candidates = region & !self.omitted_plays(c, region, walls[Side::Attack as usize]);
+        if c.turn == Side::Defense {
+            return candidates;
+        }
+        #[cfg(test)]
+        if self.grid.bypass.regions {
+            return candidates;
+        }
+        candidates & !self.detachable_attacks(c, walls, candidates)
+    }
+
+    /// Skip moves cut off from every target by a different attacking wall play.
+    /// Keep the original targets as seeds: merely capturing one is not a cut.
+    fn detachable_attacks(&self, c: Config, walls: [Bits; 2], candidates: Bits) -> Bits {
+        let grid = &self.grid;
+        let empty = grid.on_board & !c.board.occupied();
+        let outside = empty & !grid.region;
+        if outside == 0 {
+            return 0;
+        }
+        let open = grid.on_board & !(outside | walls[0] | walls[1]);
+        let targets = c.goals & open;
+        let plays = candidates & empty;
+        // A liberty next to a surviving marker cannot be separated from it.
+        let mut remote = plays & !grid.adjacent(targets);
+        let mut cuts = plays & grid.adjacent(walls[Side::Attack as usize] | outside);
+        let attackers = open & c.board.stones(Side::Attack);
+        let mut omitted = 0;
+        while cuts != 0 && remote != 0 {
+            let q = cuts.trailing_zeros() as usize;
+            let point = 1 << q;
+            cuts &= cuts - 1;
+            let others = remote & !point;
+            if others == 0 {
+                continue;
+            }
+            // The new wall absorbs every adjacent attacking chain. All other
+            // mutable stones stay traversable, including any captured defenders.
+            let extension = grid.connected(point, attackers);
+            let reached = grid.fill_until(targets, open & !extension, others);
+            let lost = others & !reached;
+            omitted |= lost;
+            remote &= !lost;
+            cuts &= !lost;
+        }
+        omitted
     }
 
     fn omitted_plays(&self, c: Config, region: Bits, attack: Bits) -> Bits {

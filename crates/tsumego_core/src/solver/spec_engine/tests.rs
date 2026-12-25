@@ -792,6 +792,84 @@ fn a_permanent_wall_separates_moves_and_board_terminal_facts() {
 }
 
 #[test]
+fn wall_cut_absorbs_attackers_but_preserves_other_targets_and_trial_moves() {
+    // .....   outside the move area
+    // XXXXX   permanent attacking wall
+    // O....   target at 10, cut at 12
+    // ..XX.   17 and 18 join the wall only after the cut
+    let domain = ((1 << 20) - 1) & !0x1f;
+    let root = Config {
+        board: Board([0x1f << 5 | 3 << 17, 1 << 10]),
+        turn: Side::Attack,
+        goals: 1 << 10,
+        ban: None,
+    };
+    let mut grid = Grid::new(5, 4, domain).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let ctx = BoardContext::new(grid.clone(), 100_000);
+    let mask = |c| ctx.candidate_region(c, grid.current_walls(c.board)) & !c.board.occupied();
+    let all = domain & !root.board.occupied();
+    let detached = (3 << 13) | (1 << 19);
+    assert_eq!(mask(root), all & !detached);
+    assert_eq!(
+        mask(Config {
+            turn: Side::Defense,
+            ..root
+        }),
+        all
+    );
+    // A second target behind the cut keeps the right side in play.
+    let both = Config {
+        board: Board([root.board.0[0], root.board.0[1] | 1 << 19]),
+        goals: root.goals | 1 << 19,
+        ..root
+    };
+    assert_eq!(mask(both), all & !(1 << 19));
+
+    // Exercise actual first-move enumeration even if an early death
+    // shortcut would otherwise settle this small shape.
+    grid.bypass.enclosure = true;
+    let mut search = Search::new(grid.clone(), 100_000, true);
+    search.configure_on_demand();
+    let (_, legal, result) = search
+        .continuation(root, &[], Some(OutputMode::InitialValues))
+        .unwrap();
+    let initial = result.unwrap().unwrap().initial.unwrap();
+    assert_eq!(legal.len(), initial.len());
+    for point in [13, 14, 19] {
+        let movement = Move::Play(point);
+        assert!(initial.iter().any(|(m, _)| *m == movement));
+        let mut replay = Search::new(grid.clone(), 100_000, true);
+        let (after, _, _) = replay.continuation(root, &[movement], None).unwrap();
+        assert_ne!(after.board.stones(Side::Attack) & (1 << point), 0);
+    }
+}
+
+#[test]
+fn wall_cut_keeps_a_witness_when_two_plays_connect_the_same_chain() {
+    // .....   outside the move area
+    // XXXXX   wall
+    // .....   every point connects the lower chain and cuts off all others
+    // XXXXX   mutable chain
+    // ..O..
+    let domain = ((1 << 25) - 1) & !0x1f;
+    let root = Config {
+        board: Board([0x1f << 5 | 0x1f << 15, 1 << 22]),
+        turn: Side::Attack,
+        goals: 1 << 22,
+        ban: None,
+    };
+    let mut grid = Grid::new(5, 5, domain).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let walls = grid.current_walls(root.board);
+    let ctx = BoardContext::new(grid, 1000);
+    let remaining = ctx.candidate_region(root, walls);
+    assert_eq!(remaining & (0x1f << 10), 1 << 10);
+}
+
+#[test]
 fn first_move_values_include_legal_moves_outside_the_search_region() {
     let wall = (0..5).fold(0, |stones, y| stones | (1 << (y * 5 + 2)));
     let root = Config {
@@ -1177,7 +1255,11 @@ fn extending_a_permanent_wall_removes_moves_beyond_the_new_partition() {
     grid.anchor_walls(root.board, root.goals);
     let ctx = BoardContext::new(grid, 100);
     let remote = Move::Play(4);
-    assert!(ctx
+    // R1 still reaches point 4. R2 already excludes it because 12 can
+    // connect the two attacking chains and close the partition.
+    let walls = ctx.grid.current_walls(root.board);
+    assert_ne!(ctx.grid.region_with_walls(root, walls) & (1 << 4), 0);
+    assert!(!ctx
         .generate_children(root, true)
         .any(|child| child.movement == remote));
     let closure = ctx
