@@ -38,7 +38,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | ID | Rule | Status | Open question |
 | --- | --- | --- | --- |
 | D1 | [Skip defensive dame](#defensive-dame) | Assumed | Does a preserving strategy exist after fixing each first move? |
-| D2 | [Keep one attacking dame per defending chain](#attacking-dame) | Assumed | Can a fixed order change revisits or ko values? |
+| D2 | [Keep at most one attacking dame per defending chain](#attacking-dame) | Assumed | Can a wall play or a fixed order change revisits or ko values? |
 | D3 | [Skip defensive fills in small pockets](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
 | R1 | [Skip disconnected regions](#external-walls-and-search-area) | Open | Remote play may affect board equality and pass consumption |
 | K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
@@ -82,7 +82,7 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
 | L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
 | D1 | Skip all defensive dame, including those on unmarked chains |
-| D2 | Group dame by current defending chain, regardless of markers. Merged chains share one choice |
+| D2 | Group dame by current defending chain, regardless of markers. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
 | D3 | Exactly one marker must remain, even if several markers now share a chain |
 | R1 | Flood from all surviving markers. Distinct components can both contain targets |
 
@@ -150,18 +150,19 @@ Assume that for each initial state the defender has a history-dependent strategy
 
 ### Attacking dame
 
-D2 keeps the first dame of each current defending chain in row-major order from the upper left. Include unmarked chains. The attacker omits
+For each defending chain $C$, including unmarked chains, find its non-dame liberties next to the attacking wall within the current search area.
 
 ```math
-\bigcup_{C\, :\, D_C \ne \varnothing}
-\left(D_C \setminus \lbrace\min D_C\rbrace\right).
+F_C = (E \cap M_{\mathrm{search}} \cap N(C) \cap N(W_A)) \setminus D_C
 ```
 
-Recompute the groups after each move. Separate dame regions on the same chain share one choice. When two chains connect, their surviving dame share one choice too.
+If $F_C$ is nonempty, D2 skips all of $D_C$ and keeps every move in $F_C$. Otherwise it keeps the first point of $D_C$ in row-major order from the upper left, if any. Two disjoint dame regions touching the same chain cannot substitute for one another in $F_C$. A liberty shared by several chains can qualify for each of them.
 
-Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every dame touches an external attacker, so D2 retains ko recaptures regardless of ko resource availability.
+Recompute the groups after each move. Separate dame regions on the same chain share one choice. When two chains connect, apply the test to the merged chain.
 
-For $B = S \setminus \lbrace\mathrm{D2}\rbrace$, assume the attacker can guarantee at most $V_B(h_0)$ with that fixed order throughout play. This covers ko comparison values but makes no claim about length.
+Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every point in $D_C$ or $F_C$ connects to the attacking wall and retains an external liberty. These plays are legal regardless of ko resource availability.
+
+For $B = S \setminus \lbrace\mathrm{D2}\rbrace$, assume the attacker can guarantee at most $V_B(h_0)$ under both restrictions. This includes exact ko values. It does not require each wall play to be strictly better than each dame.
 
 D1–D3 apply from the root in value and line modes. Trial moves and enumerated first moves use normal legality. Restrictions resume after each such move.
 

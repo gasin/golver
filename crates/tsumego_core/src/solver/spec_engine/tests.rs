@@ -1039,6 +1039,53 @@ fn attack_dame_keeps_one_per_current_chain_even_without_a_marker() {
 }
 
 #[test]
+fn attack_dame_yields_only_to_a_wall_liberty_of_the_same_chain() {
+    // ........  Outside XQ
+    // XXXXXXXX
+    // ..X..X..  16,17 and 22,23 are dame. Of 19,20 only 19 touches a chain.
+    // OOOOXXOO
+    // ........
+    let root = Config {
+        board: Board([0xff << 8 | 0b00100100 << 16 | 0b11 << 28, 0b11001111 << 24]),
+        turn: Side::Attack,
+        goals: 1 << 30,
+        ban: None,
+    };
+    let domain = ((1 << 40) - 1) & !0xff;
+    let mut grid = Grid::new(8, 5, domain).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let ctx = BoardContext::new(grid, 1000);
+    let row = |region| {
+        ctx.generate_children_in(root, false, region)
+            .filter_map(|child| match child.movement {
+                Move::Play(point @ 16..=23) => Some(point),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(row(domain), [19, 20, 22]);
+    // A wall-adjacent empty point that is not a liberty cannot substitute.
+    assert_eq!(row(domain & !(1 << 19)), [16, 20, 22]);
+    // Removing 20 from the candidates must not turn 19 into dame.
+    assert_eq!(row(domain & !(1 << 20)), [19, 22]);
+    // Opening 28 and 29 also gives the right chain a wall liberty at 29.
+    let open = Board([root.board.0[0] & !(0b11 << 28), root.board.0[1]]);
+    let mut grid = Grid::new(8, 5, domain).unwrap();
+    grid.anchor_walls(open, root.goals);
+    let wall = grid.current_walls(open)[Side::Attack as usize];
+    assert_eq!(
+        defense_order::redundant_attack_dame(&grid, open, wall, domain),
+        0b11000011 << 16
+    );
+    for point in [16, 17, 22, 23] {
+        assert!(ctx
+            .generate_legal_children_in(root, false, domain)
+            .any(|child| child.movement == Move::Play(point)));
+    }
+}
+
+#[test]
 fn attack_dame_reduction_preserves_a_separate_ko_recapture() {
     // X attacks. O takes the ko at 22, leaving a ban at 14.
     // Only points 0 and 1 are outside the move domain.

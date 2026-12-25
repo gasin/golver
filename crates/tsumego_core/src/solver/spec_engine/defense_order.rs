@@ -8,20 +8,32 @@ pub(super) fn defensive_dame(grid: &Grid, board: Board, wall: Bits, region: Bits
     dame
 }
 
-/// Keep the first playable dame per current defending chain, including
-/// unmarked chains. Disconnected dame regions can share the same chain.
+/// Keep one dame per defending chain unless the attacker can fill
+/// another liberty of that chain from the external wall.
 pub(super) fn redundant_attack_dame(grid: &Grid, board: Board, wall: Bits, region: Bits) -> Bits {
-    let mut seen = 0;
-    let mut omitted = 0;
+    let mut chains = 0;
+    let mut first = 0;
+    let mut dame = 0;
     for_each_dame_region(grid, board, wall, region, |chain, area| {
-        if seen & chain == 0 {
-            seen |= chain;
-            omitted |= area & (area - 1);
-        } else {
-            omitted |= area;
+        if chains & chain == 0 {
+            chains |= chain;
+            first |= area & area.wrapping_neg();
         }
+        dame |= area;
     });
-    omitted
+    if first == 0 {
+        return 0;
+    }
+
+    // Exclude every dame region before looking for alternatives. A point
+    // on the wall is legal and cannot be the point of a ko recapture.
+    let other = grid.adjacent(wall) & region & !board.occupied() & !dame;
+    let touched = grid.adjacent(other) & chains;
+    if touched != 0 {
+        let covered = grid.connected(touched, chains);
+        first &= !grid.adjacent(covered);
+    }
+    dame & !first
 }
 
 /// Empty plays in a one- or two-point pocket of a single target chain.
