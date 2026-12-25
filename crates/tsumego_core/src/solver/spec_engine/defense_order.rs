@@ -1,19 +1,10 @@
 //! Dame for both sides, defensive move restrictions and ordering.
 use super::{points, Bits, Board, Child, Grid, Move, Side};
 
-pub(super) fn dame_regions(grid: &Grid, board: Board) -> Bits {
-    let empty = grid.on_board & !board.occupied();
-    let wall = grid.external_stones(board, empty, Side::Attack);
-    target_dame_regions(grid, board, board.stones(Side::Defense), wall)
-}
-
-pub(super) fn target_dame_regions(grid: &Grid, board: Board, goals: Bits, wall: Bits) -> Bits {
+/// Defense cannot fill dame in the reduced search, even on unmarked chains.
+pub(super) fn defensive_dame(grid: &Grid, board: Board, wall: Bits, region: Bits) -> Bits {
     let mut dame = 0;
-    for_each_dame_region(grid, board, wall, grid.region, |chain, area| {
-        if chain & goals != 0 {
-            dame |= area;
-        }
-    });
+    for_each_dame_region(grid, board, wall, region, |_, area| dame |= area);
     dame
 }
 
@@ -169,6 +160,11 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn dame_regions(grid: &Grid, board: Board) -> Bits {
+        let wall = grid.current_walls(board)[Side::Attack as usize];
+        defensive_dame(grid, board, wall, grid.region)
     }
 
     #[test]

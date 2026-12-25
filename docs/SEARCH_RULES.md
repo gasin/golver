@@ -37,7 +37,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 
 | ID | Rule | Status | Open question |
 | --- | --- | --- | --- |
-| D1 | [Skip defensive target dame](#defensive-dame) | Assumed | Does a preserving strategy exist after fixing each first move? |
+| D1 | [Skip defensive dame](#defensive-dame) | Assumed | Does a preserving strategy exist after fixing each first move? |
 | D2 | [Keep one attacking dame per defending chain](#attacking-dame) | Assumed | Can a fixed order change revisits or ko values? |
 | D3 | [Skip defensive fills in small pockets](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
 | R1 | [Skip disconnected regions](#external-walls-and-search-area) | Open | Remote play may affect board equality and pass consumption |
@@ -80,7 +80,8 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | --- | --- |
 | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
 | K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
-| D1 and L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
+| L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
+| D1 | Skip all defensive dame, including those on unmarked chains |
 | D2 | Group dame by current defending chain, regardless of markers. Merged chains share one choice |
 | D3 | Exactly one marker must remain, even if several markers now share a chain |
 | R1 | Flood from all surviving markers. Distinct components can both contain targets |
@@ -120,6 +121,8 @@ R \subseteq N(W_A) \cap N(C),
 
 All points in $R$ are dame. They are **target dame** if $C \cap G \ne \varnothing$. The same test applies at board edges. See [walls](../crates/tsumego_core/src/solver/spec_engine.rs) and [dame](../crates/tsumego_core/src/solver/spec_engine/defense_order.rs).
 
+Write $\mathrm{Comp}(D)$ for all current defending chains. For each such chain $C$, let $D_C$ be the union of its dame regions intersected with the reduced search area. Test the whole component in $E \cap M$ before intersecting it with the search area. Markers do not affect this test.
+
 ### Small pockets
 
 D3 applies only when $\lvert G\rvert = 1$. With multiple surviving markers the defender may fill a pocket or capture its intruder, even after the marked chains merge. Recheck the marker count after each capture.
@@ -135,17 +138,23 @@ A board edge may enclose the pocket. An area boundary cannot. This covers one or
 
 ### Defensive dame
 
-Let $B = S \setminus \lbrace\mathrm{D1}\rbrace$. From the remaining moves $L_B(h)$, D1 removes defensive plays on current target dame, including moves using a ko threat. Attacking choices stay unchanged.
+Let $B = S \setminus \lbrace\mathrm{D1}\rbrace$. From $L_B(h)$, D1 removes defensive plays on the following points, even when the chain has no surviving marker.
 
-Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least $V_B(h_0)$ against every legal attack without ever playing target dame. Under this assumption the restricted value equals $V_B(h_0)$ because the strategy survives and fewer defensive choices cannot improve the optimum. At intermediate histories a target dame can be the sole best move. The assumption concerns initial values only.
+```math
+\bigcup_{C \in \mathrm{Comp}(D)} D_C
+```
+
+This applies with or without a ko threat. Pass remains available.
+
+Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least $V_B(h_0)$ against every legal attack without ever playing dame. Under this assumption the restricted value equals $V_B(h_0)$ because the strategy survives and fewer defensive choices cannot improve the optimum. At intermediate histories a target dame can be the sole best move. The assumption concerns initial values only.
 
 ### Attacking dame
 
-D2 keeps the first dame of each current defending chain in row-major order from the upper left. Include unmarked chains. For a chain $C$, let $D(C)$ be the union of its dame regions, intersected with the reduced search area. The attacker omits
+D2 keeps the first dame of each current defending chain in row-major order from the upper left. Include unmarked chains. The attacker omits
 
 ```math
-\bigcup_{C\, :\, D(C) \ne \varnothing}
-\left(D(C) \setminus \lbrace\min D(C)\rbrace\right).
+\bigcup_{C\, :\, D_C \ne \varnothing}
+\left(D_C \setminus \lbrace\min D_C\rbrace\right).
 ```
 
 Recompute the groups after each move. Separate dame regions on the same chain share one choice. When two chains connect, their surviving dame share one choice too.

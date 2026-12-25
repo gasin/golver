@@ -85,9 +85,9 @@ Check compatible proofs and immediate terminal wins before hints or CNN scoring.
 4. Captures without creating a ko ban.
 5. A winning reply against a sibling, rechecked here. Skip this promotion for an immediately capturable attacking chain, even with the CNN disabled.
 6. Ordinary moves. Score groups of at least four by descending CNN score when enabled. Promote attacking connections and pressure on target liberties. Penalize self-atari and ko, charging ko captures only once. Promote defensive liberty gains. Adjust by reply history.
-7. Attacking fills surrounded by one friendly nonexternal chain, or legal defensive dame.
+7. Attacking fills surrounded by one friendly nonexternal chain.
 8. Isolated defensive plays with one liberty.
-9. Defensive moves from 4–7 that create no ko ban and leave the played chain open to capture on its sole playable liberty.
+9. Defensive moves from 4–6 that create no ko ban and leave the played chain open to capture on its sole playable liberty.
 10. Pass.
 11. Plays forming chains of three or more with one liberty.
 

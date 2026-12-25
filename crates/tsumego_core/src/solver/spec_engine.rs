@@ -646,7 +646,6 @@ enum CandidateOrder {
     SiblingReply,
     Ordinary,
     FillOwnEye,
-    DameRegion,
     IsolatedAtari,
     CapturableDefense,
     Pass,
@@ -1074,7 +1073,6 @@ impl<'a> Search<'a> {
         child: &Child,
         hint: Option<Move>,
         reply: Option<Move>,
-        dame: Bits,
     ) -> CandidateOrder {
         let movement = child.movement;
         if child.priority == 0 {
@@ -1119,9 +1117,6 @@ impl<'a> Search<'a> {
                 && (neighbors & !child.config.board.occupied()).is_power_of_two()
             {
                 return CandidateOrder::IsolatedAtari;
-            }
-            if dame & (1 << point) != 0 {
-                return CandidateOrder::DameRegion;
             }
         }
         CandidateOrder::Ordinary
@@ -1330,11 +1325,6 @@ impl<'a> Search<'a> {
         hint: Option<Move>,
         suggested_reply: Option<Move>,
     ) -> [CandidateOrder; 129] {
-        let dame = if p.config.turn == Side::Defense {
-            defense_order::dame_regions(&self.board.grid, p.config.board)
-        } else {
-            0
-        };
         // The only entry in a new epoch is this mover's position.
         let can_revisit = epoch.has_ancestors();
         let mut priorities = [CandidateOrder::Ordinary; 129];
@@ -1362,7 +1352,7 @@ impl<'a> Search<'a> {
                     || p.config.turn != Side::Attack
                     || !child.can_be_captured_in_reply(&self.board.grid, p.resources)
             });
-            let mut priority = self.candidate_order(p.config, child, hint, reply, dame);
+            let mut priority = self.candidate_order(p.config, child, hint, reply);
             // A capturable defending chain can turn a useful reply on a
             // sibling board into a wasted move here.
             if p.config.turn == Side::Defense
@@ -1372,7 +1362,6 @@ impl<'a> Search<'a> {
                     CandidateOrder::SiblingReply
                         | CandidateOrder::Capture
                         | CandidateOrder::Ordinary
-                        | CandidateOrder::DameRegion
                 )
                 && child.can_be_captured_in_reply(&self.board.grid, p.resources)
             {

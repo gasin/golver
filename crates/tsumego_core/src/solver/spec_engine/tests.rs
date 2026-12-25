@@ -2,7 +2,7 @@ use super::*;
 use super::{board_graph::BoardNode, history::History};
 
 #[test]
-fn defending_dame_is_excluded_only_when_bound_by_a_target_chain() {
+fn defending_dame_is_excluded_for_marked_and_unmarked_chains() {
     let domain = 0x7fff << 5;
     let grid = Grid::new(5, 5, domain).unwrap();
     let wall = (1 << 5) | (1 << 6);
@@ -14,22 +14,61 @@ fn defending_dame_is_excluded_only_when_bound_by_a_target_chain() {
         ban: None,
         goals: 1 << 7,
     };
-    let searched = |position, movement| {
-        ctx.generate_children_in(position, true, domain)
-            .any(|child| child.movement == movement)
-    };
-    for point in [10, 11] {
-        let movement = Move::Play(point);
-        assert!(!searched(config, movement));
-        assert!(searched(
-            Config {
-                goals: 1 << 24,
-                ..config
-            },
-            movement
-        ));
+    for goals in [1 << 7, 1 << 24, (1 << 7) | (1 << 24)] {
+        let position = Config { goals, ..config };
+        for ko in [false, true] {
+            let moves: Vec<_> = ctx
+                .generate_children_in(position, ko, domain)
+                .map(|child| child.movement)
+                .collect();
+            assert!(moves.contains(&Move::Pass));
+            for point in [10, 11] {
+                let movement = Move::Play(point);
+                assert!(!moves.contains(&movement));
+                assert!(ctx
+                    .generate_legal_children_in(position, ko, domain)
+                    .any(|child| child.movement == movement));
+            }
+        }
     }
-    assert!(searched(config, Move::Pass));
+}
+
+#[test]
+fn defending_dame_on_an_unmarked_chain_remains_a_legal_first_or_trial_move() {
+    // Only the lower right stone is marked. Points 10 and 11 touch
+    // the upper attacking wall and the unmarked defending chain.
+    let root = Config {
+        board: Board([
+            0b11 << 5,
+            (0b11 << 7) | (0b11 << 12) | (0b1111 << 15) | (1 << 24),
+        ]),
+        turn: Side::Defense,
+        goals: 1 << 24,
+        ban: None,
+    };
+    let mut grid = Grid::new(5, 5, ((1 << 25) - 1) & !0b11).unwrap();
+    grid.validate(root.board, root.goals).unwrap();
+    grid.anchor_walls(root.board, root.goals);
+    let attack = Config {
+        turn: Side::Attack,
+        ..root
+    };
+    for (initial, replay) in [(root, &[][..]), (attack, &[Move::Pass][..])] {
+        let mut search = Search::new(grid.clone(), 1_000_000, true);
+        search.configure_on_demand();
+        let (_, legal, output) = search
+            .continuation(initial, replay, Some(OutputMode::InitialValues))
+            .unwrap();
+        let values = output.unwrap().unwrap().initial.unwrap();
+        assert_eq!(values.len(), legal.len());
+        for q in [10, 11] {
+            let m = Move::Play(q);
+            assert!(legal.contains(&m));
+            assert!(values.iter().any(|(point, _)| *point == m));
+            let mut trial = Search::new(grid.clone(), 1_000_000, true);
+            trial.continuation(root, &[m], None).unwrap();
+        }
+    }
 }
 
 #[test]
@@ -65,7 +104,7 @@ fn attack_tightens_shared_liberties_before_filling_its_own_eye() {
             .find(|m| m.movement == Move::Play(q))
             .unwrap();
         let child = search.board.generated_child(c, mv, None);
-        search.candidate_order(c, &child, None, None, 0)
+        search.candidate_order(c, &child, None, None)
     };
     assert!(order(2) < order(8));
     assert!(order(32) < order(8));
@@ -96,7 +135,7 @@ fn an_isolated_defensive_atari_stays_ahead_of_pass_and_behind_other_plays() {
             priority: BoardContext::move_priority(config, child.config, child.terminal),
             large_atari: child.large_atari,
         };
-        search.candidate_order(config, &child, None, reply, 0)
+        search.candidate_order(config, &child, None, reply)
     };
 
     let atari = Move::Play(4);
@@ -140,8 +179,8 @@ fn a_three_stone_chain_with_one_liberty_is_ordered_after_pass() {
                 .find(|child| child.movement == Move::Pass)
                 .unwrap();
             assert_eq!(child.large_atari, large_atari);
-            let pass_order = search.candidate_order(config, pass, Some(play), Some(play), 0);
-            let play_order = search.candidate_order(config, child, Some(play), Some(play), 0);
+            let pass_order = search.candidate_order(config, pass, Some(play), Some(play));
+            let play_order = search.candidate_order(config, child, Some(play), Some(play));
             assert_eq!(play_order > pass_order, large_atari);
         }
     }
@@ -171,7 +210,7 @@ fn captures_rank_between_hints_and_ordinary_moves() {
                 .iter()
                 .find(|child| child.movement == movement)
                 .unwrap();
-            search.candidate_order(config, child, Some(hint), reply, 0)
+            search.candidate_order(config, child, Some(hint), reply)
         };
         let capture_rank = rank(capture, Some(capture));
         let hint_rank = rank(hint, None);
@@ -209,7 +248,7 @@ fn defending_ko_captures_compete_with_ordinary_moves_even_when_isolated() {
         .unwrap();
     assert_eq!(capture.config.ban, Some(7));
     assert_eq!(
-        search.candidate_order(config, capture, None, None, 0),
+        search.candidate_order(config, capture, None, None),
         CandidateOrder::Ordinary,
     );
     let paid = Config {
@@ -218,11 +257,11 @@ fn defending_ko_captures_compete_with_ordinary_moves_even_when_isolated() {
     };
     let m = Some(capture.movement);
     assert_eq!(
-        search.candidate_order(paid, capture, None, m, 0),
+        search.candidate_order(paid, capture, None, m),
         CandidateOrder::Ordinary
     );
     assert_eq!(
-        search.candidate_order(paid, capture, m, None, 0),
+        search.candidate_order(paid, capture, m, None),
         CandidateOrder::CachedHint
     );
 
@@ -241,7 +280,7 @@ fn defending_ko_captures_compete_with_ordinary_moves_even_when_isolated() {
     assert_eq!(isolated.config.board, capture.config.board);
     assert_eq!(isolated.config.ban, None);
     assert_eq!(
-        search.candidate_order(open, &isolated, None, None, 0),
+        search.candidate_order(open, &isolated, None, None),
         CandidateOrder::IsolatedAtari,
     );
 }
@@ -1056,16 +1095,12 @@ fn a_region_containing_a_non_liberty_is_not_dame() {
     let mut grid = Grid::new(5, 5, ((1 << 25) - 1) & !(0b11 | 0b11 << 20)).unwrap();
     grid.anchor_walls(root.board, root.goals);
     assert_eq!(
-        defense_order::dame_regions(&grid, root.board) & (0b11 << 10),
-        0
-    );
-    assert_eq!(
-        defense_order::target_dame_regions(
+        defense_order::defensive_dame(
             &grid,
             root.board,
-            root.goals,
-            grid.current_walls(root.board)[0]
-        ),
+            grid.current_walls(root.board)[0],
+            grid.region
+        ) & (0b11 << 10),
         0
     );
     let mut search = Search::new(grid, 100_000, true);
