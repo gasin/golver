@@ -243,11 +243,13 @@ impl BoardBuilder {
         Ok(None)
     }
 
-    fn edge_index(&self, parent: u32, movement: Move) -> usize {
-        self.nodes[parent as usize]
-            .edges()
-            .find(|&i| self.edges[i].movement() == movement)
-            .expect("generated child")
+    fn edge_index(&self, parent: u32, child: &Child) -> usize {
+        let offset = child.edge_offset.expect("deferred move has a parent edge");
+        let edges = self.nodes[parent as usize].edges();
+        let index = edges.start + usize::from(offset);
+        debug_assert!(edges.contains(&index));
+        debug_assert_eq!(self.edges[index].movement(), child.movement);
+        index
     }
 
     // Run the usual one-ply check in move order. Only a terminal or an
@@ -259,7 +261,7 @@ impl BoardBuilder {
         child: &mut Child,
     ) -> Result<Option<Side>> {
         debug_assert_eq!(child.config.turn, Side::Attack);
-        let index = self.edge_index(parent, child.movement);
+        let index = self.edge_index(parent, child);
         if self.edges[index].checked_nonterminal() {
             return Ok(None);
         }
@@ -294,11 +296,15 @@ impl BoardBuilder {
     pub(super) fn materialize(
         &mut self,
         parent: u32,
-        movement: Move,
-        config: Config,
+        child: &Child,
         layouts: &mut u64,
     ) -> Result<u32> {
-        self.attach_edge(parent, self.edge_index(parent, movement), config, layouts)
+        self.attach_edge(
+            parent,
+            self.edge_index(parent, child),
+            child.config,
+            layouts,
+        )
     }
 
     fn attach_edge(

@@ -4,7 +4,7 @@ The SGF supplies an explicit playing area (`XQ`). The defender owns the targets 
 
 ## Entry points
 
-[`Game::solve` and `Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) check the initial board and stop at the [first terminal position](SEARCH_RULES.md#first-terminal-position). Trial play also checks each move and adjudicates revisits. A replay without an output request returns the legal moves at an open position without running df-pn.
+[`Game::solve` and `Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) check the initial board and stop at the [first terminal position](SEARCH_RULES.md#first-terminal-position). Trial play checks just the requested move at each step and adjudicates revisits. It generates the full list of legal moves only at the end of the prefix. A replay without an output request returns the legal moves at an open position without running df-pn.
 
 For an open position with a requested output, [`solve_open_position`](../crates/tsumego_core/src/solver/spec_engine.rs) starts one on-demand graph. Node zero is the position being solved. Earlier visits in the current interval get graph IDs for history checks. Resource totals carry over from the start of play.
 

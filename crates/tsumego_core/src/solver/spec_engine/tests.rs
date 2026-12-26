@@ -126,15 +126,7 @@ fn an_isolated_defensive_atari_stays_ahead_of_pass_and_behind_other_plays() {
             .generate_children(config, true)
             .find(|child| child.movement == movement)
             .expect("the move is legal");
-        let child = Child {
-            movement,
-            node: None,
-            config: child.config,
-            irreversible: child.irreversible,
-            irreversible_if_fresh: child.irreversible_if_fresh,
-            priority: BoardContext::move_priority(config, child.config, child.terminal),
-            large_atari: child.large_atari,
-        };
+        let child = search.board.generated_child(config, child, None);
         search.candidate_order(config, &child, None, reply)
     };
 
@@ -670,6 +662,31 @@ fn capturing_an_outside_stone_is_an_irreversible_change() {
     assert_eq!(capture.config.board.stones(Side::Defense), root.goals);
     assert_eq!(capture.config.goals, root.goals);
     assert!(capture.irreversible);
+}
+
+#[test]
+fn replay_generates_only_the_requested_move_and_never_substitutes_pass() {
+    let board = BoardContext::new(Grid::new(5, 5, (1 << 24) - 1).unwrap(), 1000);
+    let config = Config {
+        board: Board([0, 1 << 12]),
+        goals: 1 << 12,
+        turn: Side::Attack,
+        ban: Some(23),
+    };
+    let play = |q, ko| board.legal_child(config, ko, Move::Play(q));
+    assert!(play(12, true).is_none()); // occupied
+    assert!(play(24, true).is_none()); // outside the playing area
+    assert!(play(23, false).is_none()); // cannot pay for the recapture
+    let before = board.metrics.generated_moves.get();
+    assert_eq!(play(23, true).unwrap().movement, Move::Play(23));
+    assert_eq!(
+        board
+            .legal_child(config, false, Move::Pass)
+            .unwrap()
+            .movement,
+        Move::Pass
+    );
+    assert_eq!(board.metrics.generated_moves.get() - before, 2);
 }
 
 #[test]

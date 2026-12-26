@@ -122,6 +122,7 @@ fn tiny_moves(grid: &Grid, p: Position) -> impl Iterator<Item = (Move, Position)
             (
                 movement,
                 p.child(&Child {
+                    edge_offset: None,
                     movement,
                     config,
                     node: None,

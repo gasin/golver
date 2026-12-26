@@ -74,6 +74,7 @@ mod tests {
 
     fn child(movement: Move) -> Child {
         Child {
+            edge_offset: None,
             movement,
             config: Config {
                 board: Board([0, 1]),

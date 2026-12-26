@@ -501,6 +501,7 @@ mod tests {
         let ranker = MoveRanker::from_bytes(&bytes).unwrap();
         let mut order = MoveOrder::new(&grid, Some(&ranker), 2, 0);
         let mut children = [Move::Play(0), Move::Play(1), Move::Pass].map(|movement| Child {
+            edge_offset: None,
             movement,
             node: None,
             config,

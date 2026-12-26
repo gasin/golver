@@ -19,11 +19,11 @@ impl Search<'_> {
         self.expand_demand(p, false)?;
         let edges = self.graph_edges(id);
         let mut children = Vec::with_capacity(edges.len());
-        children.extend(edges.iter().filter_map(|edge| {
+        children.extend(edges.iter().enumerate().filter_map(|(offset, edge)| {
             if !ko_enabled && edge.requires_ko(c.ban) {
                 return None;
             }
-            Some(self.graph_child(c, edge))
+            Some(self.graph_child(c, edge, offset as u8))
         }));
         Ok(children)
     }
@@ -38,7 +38,12 @@ impl Search<'_> {
     }
 
     #[inline]
-    pub(super) fn graph_child(&self, c: Config, edge: &super::board_graph::BoardEdge) -> Child {
+    pub(super) fn graph_child(
+        &self,
+        c: Config,
+        edge: &super::board_graph::BoardEdge,
+        offset: u8,
+    ) -> Child {
         let movement = edge.movement();
         let (node, config, winner) = if edge.deferred() {
             (None, edge.deferred_config(c), None)
@@ -59,6 +64,7 @@ impl Search<'_> {
         };
         Child {
             movement,
+            edge_offset: Some(offset),
             node,
             config,
             irreversible: edge.irreversible(),
@@ -84,6 +90,7 @@ impl BoardContext {
         });
         Child {
             movement: child.movement,
+            edge_offset: None,
             node,
             config: child.config,
             irreversible: child.irreversible,
@@ -225,6 +232,20 @@ impl BoardContext {
         let walls = self.grid.current_walls(c.board);
         let omitted = self.dame_and_eye_omissions(c, region, walls[Side::Attack as usize]);
         self.plays_with_walls(c, ko_enabled, region & !omitted, walls, false)
+    }
+
+    // Replay and graph-free resumption already know the move. Restrict
+    // generation to its point, retaining all legality and capture checks.
+    pub(super) fn legal_child(&self, c: Config, ko_enabled: bool, movement: Move) -> Option<Child> {
+        let region = match movement {
+            Move::Play(q) => self.grid.region & (1 << q),
+            Move::Pass => 0,
+        };
+        // The generator always appends pass, even for an illegal placement.
+        self.generate_legal_children_in(c, ko_enabled, region)
+            .next()
+            .filter(|child| child.movement == movement)
+            .map(|child| self.generated_child(c, child, None))
     }
 
     pub(super) fn generate_legal_children_in(

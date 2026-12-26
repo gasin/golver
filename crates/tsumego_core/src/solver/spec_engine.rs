@@ -635,6 +635,8 @@ pub(super) struct Config {
 
 struct Child {
     movement: Move,
+    // Index in the parent's unfiltered edge list, stable across ranking and suspension.
+    edge_offset: Option<u8>,
     node: Option<u32>,
     config: Config,
     irreversible: bool,
@@ -1063,12 +1065,8 @@ impl<'a> Search<'a> {
             (next.node, parent.node, self.pending_graph.as_mut())
         {
             // Resolve before looking up a value, checking a revisit or entering a new epoch.
-            next.node = Some(graph.materialize(
-                parent_id,
-                child.movement,
-                next.config,
-                &mut self.board.metrics.board_layouts,
-            )?);
+            next.node =
+                Some(graph.materialize(parent_id, child, &mut self.board.metrics.board_layouts)?);
         }
         Ok(next)
     }
@@ -1553,16 +1551,10 @@ impl<'a> Search<'a> {
                     let Some(movement) = remaining.next() else {
                         return Ok((p, epoch, None));
                     };
-                    let children = self.board.generate_legal_children_in(
-                        p.config,
-                        p.resources.ko,
-                        self.board.grid.region,
-                    );
-                    let child = children
-                        .into_iter()
-                        .find(|child| child.movement == *movement)
+                    let child = self
+                        .board
+                        .legal_child(p.config, p.resources.ko, *movement)
                         .ok_or("illegal continuation move")?;
-                    let child = self.board.generated_child(p.config, child, None);
                     if child.resets_history(&epoch) {
                         epoch = Epoch::default();
                     } else {

@@ -102,36 +102,51 @@ fn check_deferred_attachment(ko: bool) {
         turn: Side::Defense,
         ban: None,
     };
-    let mut ctx = BoardContext::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 10000);
+    let mut search = Search::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 10_000, true);
+    let ctx = &mut search.board;
     let mut position = Position::root(root);
     position.resources.pass = ko;
     position.resources.ko = ko;
-    let mut graph = BoardBuilder::on_demand(&mut ctx, &position, RootGoal::AllMoves).unwrap();
-    graph.expand(&mut ctx, 0).unwrap();
+    let mut graph = BoardBuilder::on_demand(ctx, &position, RootGoal::AllMoves).unwrap();
+    graph.expand(ctx, 0).unwrap();
     assert!(graph.edges.iter().all(|e| !e.deferred()));
     let attack = Config {
         turn: Side::Attack,
+        ban: Some(0),
         ..root
     };
     let id = graph
         .register_position(attack, &mut ctx.metrics.board_layouts)
         .unwrap();
-    graph.expand(&mut ctx, id as usize).unwrap();
-    let moves = &graph.edges[graph.nodes[id as usize].edges()];
-    let movement = moves.iter().find(|e| e.deferred()).unwrap().movement();
-    let config = ctx
-        .generate_children(attack, true)
-        .find(|child| child.movement == movement)
-        .unwrap()
-        .config;
+    graph.expand(ctx, id as usize).unwrap();
+    search.pending_graph = Some(Box::new(graph));
+    let parent = Position {
+        config: attack,
+        node: Some(id),
+        ..position
+    };
+    // Excluding a paid move must not renumber later edges. Ranking can
+    // also move a candidate away from its original position.
+    let mut children = search.children(parent).unwrap();
+    assert_eq!(children.iter().any(|c| c.movement == Move::Play(0)), ko);
+    children.reverse();
+    let pending = children.iter().find(|child| child.node.is_none()).unwrap();
+    let graph = search.pending_graph.as_mut().unwrap();
+    let ctx = &mut search.board;
     let before = graph.layout_count();
     let child = graph
-        .materialize(id, movement, config, &mut ctx.metrics.board_layouts)
+        .materialize(id, pending, &mut ctx.metrics.board_layouts)
         .unwrap();
-    assert_eq!(graph.config(child as usize), config);
+    assert_eq!(graph.config(child as usize), pending.config);
+    let edges = &graph.edges[graph.nodes[id as usize].edges()];
+    let attached = edges
+        .iter()
+        .find(|edge| edge.movement() == pending.movement)
+        .unwrap();
+    assert_eq!(attached.child(), child);
     assert_eq!(
         graph
-            .materialize(id, movement, config, &mut ctx.metrics.board_layouts)
+            .materialize(id, pending, &mut ctx.metrics.board_layouts)
             .unwrap(),
         child
     );
@@ -328,6 +343,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
     );
 
     let children = [Child {
+        edge_offset: None,
         movement: Move::Pass,
         node: Some(1),
         config: defender,
@@ -352,6 +368,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
     );
 
     let returning = [Child {
+        edge_offset: None,
         movement: Move::Play(0),
         node: Some(0),
         config,

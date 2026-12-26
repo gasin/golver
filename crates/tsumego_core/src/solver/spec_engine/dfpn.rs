@@ -56,7 +56,7 @@ impl Numbers {
 struct Branch {
     prior: u16,
     slot: u8,
-    offset: u8,
+    offset: Option<u8>,
     tier: CandidateOrder,
     // Only ordinary moves waiting for ranking need the original reply score.
     score: i16,
@@ -67,16 +67,20 @@ impl Branch {
     fn restore(&self, search: &Search<'_>, p: Position) -> Child {
         let Some(parent) = p.node else {
             // Independent training probes and the graph-free test oracle.
-            let child = search
+            let movement = if usize::from(self.slot) == move_slot(Move::Pass) {
+                Move::Pass
+            } else {
+                Move::Play(usize::from(self.slot))
+            };
+            return search
                 .board
-                .generate_children(p.config, p.resources.ko)
-                .find(|c| move_slot(c.movement) == usize::from(self.slot))
+                .legal_child(p.config, p.resources.ko, movement)
                 .expect("generated move survives suspension");
-            return search.board.generated_child(p.config, child, None);
         };
-        let edge = &search.graph_edges(parent as usize)[usize::from(self.offset)];
+        let offset = self.offset.expect("graph branch has a parent edge");
+        let edge = &search.graph_edges(parent as usize)[usize::from(offset)];
         debug_assert_eq!(move_slot(edge.movement()), usize::from(self.slot));
-        search.graph_child(p.config, edge)
+        search.graph_child(p.config, edge, offset)
     }
 
     fn numbers(&self) -> Numbers {
@@ -238,17 +242,15 @@ impl Search<'_> {
         let slice = &mut frame.open[std::mem::take(&mut frame.unranked)];
         debug_assert!(slice.iter().all(|b| b.pending.is_none()));
         let mut scores = [0; 128];
-        let mut offsets = [0; 128];
         let mut children = Vec::with_capacity(slice.len());
         for b in slice.iter() {
-            offsets[b.slot as usize] = b.offset;
             scores[b.slot as usize] = b.score;
             children.push(b.restore(self, p));
         }
         self.rank_ordinary(p, &mut children, previous, Some(&scores));
         for (b, c) in slice.iter_mut().zip(children) {
             b.slot = move_slot(c.movement) as u8;
-            b.offset = offsets[b.slot as usize];
+            b.offset = c.edge_offset;
         }
     }
 
@@ -568,12 +570,6 @@ impl Search<'_> {
                 }
                 // One step in the original order costs one local branching
                 // factor. This estimate disappears after the first expansion.
-                let mut offsets = [0u8; 129];
-                if let Some(id) = p.node {
-                    for (i, edge) in self.graph_edges(id as usize).iter().enumerate() {
-                        offsets[move_slot(edge.movement())] = i as u8;
-                    }
-                }
                 let scores = previous.and_then(|m| self.reply_history.scores(side, m));
                 let collect = self
                     .move_order
@@ -591,7 +587,7 @@ impl Search<'_> {
                         .map(|(i, child)| Branch {
                             // Maximum prior is 1 + 128 * 129.
                             prior: (1 + i * width) as u16,
-                            offset: offsets[move_slot(child.movement)],
+                            offset: child.edge_offset,
                             slot: move_slot(child.movement) as u8,
                             tier: tier(&child),
                             score: if unranked.contains(&i) {
@@ -725,7 +721,7 @@ mod tests {
         Branch {
             tier: CandidateOrder::Ordinary,
             score: 0,
-            offset: 0,
+            offset: None,
             slot: 0,
             prior: 1,
             pending: Some(Box::new(Frame {
@@ -767,6 +763,7 @@ mod tests {
             .unwrap();
         search.pending_graph = Some(Box::new(graph));
         let mut child = Child {
+            edge_offset: None,
             movement: Move::Play(2),
             node: Some(node),
             config: after,
@@ -885,7 +882,7 @@ mod tests {
             open: (0..3)
                 .map(|i| Branch {
                     slot: i,
-                    offset: i,
+                    offset: Some(i),
                     prior: 1 + u16::from(i) * 3,
                     tier: CandidateOrder::Ordinary,
                     score: 0,
@@ -918,7 +915,7 @@ mod tests {
             open: (0..4)
                 .map(|slot| Branch {
                     slot,
-                    offset: slot,
+                    offset: Some(slot),
                     prior: 1 + 4 * u16::from(slot),
                     tier: CandidateOrder::Ordinary,
                     score: 0,

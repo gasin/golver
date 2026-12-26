@@ -47,9 +47,11 @@ Cache unchecked, ongoing, alive or dead per layout. Share life checks across sep
 
 ### Suspended comparisons
 
-`Frame` holds unresolved moves, proof and disproof numbers, selected child, runner-up disproof number and best rejected move and bound. `Branch` stores parent edge index, point, initial disproof number, priority and ordering score. Allocate a child frame only on first suspension. Drop suspended work when the comparison finishes.
+`Frame` holds unresolved moves, proof and disproof numbers, selected child, runner-up disproof number and best rejected move and bound. `Branch` stores the parent edge offset, point, initial disproof number, priority and ordering score. Allocate a child frame only on first suspension. Drop suspended work when the comparison finishes.
 
 ### Deferred registration
+
+Record each child's offset in the parent's edge list before filtering ko moves or sorting candidates. The list stays in generation order. Inspection, registration and resumption use the same offset, even if another visit has already attached the child.
 
 All on-demand modes defer eligible replies below the root. The root always registers its retained moves. Complete graph construction requires explicit child IDs throughout.
 
