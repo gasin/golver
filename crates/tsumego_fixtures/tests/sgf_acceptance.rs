@@ -59,6 +59,40 @@ fn all_output_modes_match_known_capture_repetition_and_ko_values() {
 }
 
 #[test]
+fn collecting_cnn_examples_preserves_the_value_search() {
+    use tsumego_core::solver::tsumego_spec::{MoveRanker, OutputMode, DEFAULT_CNN_MIN_CANDIDATES};
+
+    let path = sgf_fixture_root().join("../benchmarks/spec-v1/ko-004.sgf");
+    let game = load_setup(&path).unwrap().game().unwrap();
+    let solve = |limit| {
+        let (report, examples) = game
+            .solve_with_order(
+                100_000,
+                OutputMode::Value,
+                Some(MoveRanker::bundled()),
+                DEFAULT_CNN_MIN_CANDIDATES,
+                limit,
+            )
+            .unwrap();
+        let mut bytes = Vec::new();
+        examples.write(&mut bytes).unwrap();
+        (report, bytes)
+    };
+    let (plain, header) = solve(0);
+    let (sampled, data) = solve(512);
+    assert!(data.starts_with(&header) && data.len() > header.len());
+    assert_eq!(
+        sampled.solution.unwrap().value,
+        plain.solution.unwrap().value
+    );
+    assert_eq!(sampled.rule_states, plain.rule_states);
+    assert_eq!(sampled.attack_states, plain.attack_states);
+    assert_eq!(sampled.board_states, plain.board_states);
+    assert_eq!(sampled.generated_moves, plain.generated_moves);
+    assert_eq!(sampled.board_layouts, plain.board_layouts);
+}
+
+#[test]
 fn multiple_targets_need_an_area_but_can_be_imported_as_a_draft() {
     let mut setup =
         load_setup(&sgf_fixture_root().join("cases/target_multiple/problem.sgf")).unwrap();
