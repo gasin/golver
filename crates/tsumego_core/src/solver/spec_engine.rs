@@ -477,16 +477,19 @@ impl Grid {
         // Each pocket is bounded entirely by the target and the board edge.
         // While the target survives, filling the last liberty in either pocket
         // leaves the attackers inside it with no liberties.
-        let inside = liberties | board.stones(Side::Attack);
-        let mut remaining = liberties;
+        let attackers = board.stones(Side::Attack);
+        let wall = self.walls[Side::Attack as usize];
+        // A permanent attacker has outside air, so its component cannot be
+        // sealed. Keep wall-adjacent liberties in the fill, but skip them as
+        // seeds. A fill from elsewhere still sees the wall on its boundary.
+        let inside = liberties | (attackers & !wall.stones);
+        let mut remaining = liberties & !wall.adjacent;
         let mut found = false;
         while let Some(point) = points(remaining).next() {
             let pocket = self.block(point, inside);
             remaining &= !pocket;
             if self.adjacent(pocket) & !(pocket | target) == 0 {
-                if found
-                    || (LOCAL_REPLIES
-                        && self.live_pocket(target, pocket, pocket & board.stones(Side::Attack)))
+                if found || (LOCAL_REPLIES && self.live_pocket(target, pocket, pocket & attackers))
                 {
                     return true;
                 }

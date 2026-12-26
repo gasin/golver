@@ -121,8 +121,9 @@ impl Grid {
                     .map_or(self.region, |(area, _, _)| area & self.region),
             )
         };
-        if dead {
-            return true;
+        // Both bridge tests need a non-wall attacker in the reachable area.
+        if dead || reachable & board.stones(Side::Attack) == 0 {
+            return dead;
         }
 
         // Reserve direct, unplayable bridges before the ordinary pairs.
@@ -204,10 +205,21 @@ impl Grid {
         wall_neighbors: Bits,
     ) -> Bits {
         let detached = board.stones(Side::Defense) & !target;
-        if detached == 0 || self.adjacent(liberties) & detached == 0 {
+        if detached == 0 {
+            return target;
+        }
+        let shared = liberties & self.adjacent(detached);
+        if shared == 0 {
             return target;
         }
         let room = self.on_board & !(target | wall);
+        // Every retained liberty must touch the same detached chain. If
+        // all liberties belong to components containing an unshared one,
+        // each such component either blocks the join or is discarded whole.
+        let unshared = liberties & !shared;
+        if unshared != 0 && shared & !self.fill_until(unshared, room, shared) == 0 {
+            return target;
+        }
         let liberties = self.eye_region_liberties(target, room, liberties, wall_neighbors);
         if liberties == 0 {
             return target;
