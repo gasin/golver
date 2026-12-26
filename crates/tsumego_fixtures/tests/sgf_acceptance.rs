@@ -2,10 +2,8 @@ use tsumego_fixtures::{load_sgf_fixture_cases, sgf_fixture_root};
 use tsumego_sgf::load_setup;
 
 #[test]
-fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
-    use tsumego_core::solver::tsumego_spec::{
-        MoveRanker, OutputMode, Value, DEFAULT_CNN_MIN_CANDIDATES,
-    };
+fn all_output_modes_agree_with_breadth_first_on_capture_repetition_and_ko() {
+    use tsumego_core::solver::tsumego_spec::{MoveRanker, OutputMode, DEFAULT_CNN_MIN_CANDIDATES};
 
     for name in ["cap-001", "chosei-001", "ko-001"] {
         let path = sgf_fixture_root().join(format!("../benchmarks/spec-v1/{name}.sgf"));
@@ -29,26 +27,6 @@ fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
             exact,
             "{name}"
         );
-        let result = game
-            .prove_board_terminal(
-                100_000,
-                Some(MoveRanker::bundled_proof_cost()),
-                DEFAULT_CNN_MIN_CANDIDATES,
-            )
-            .unwrap();
-        if matches!(exact, Value::Ko(_)) {
-            assert!(result.solution.is_none(), "{name}");
-        } else {
-            assert_eq!(result.solution.unwrap().value, exact, "{name}");
-        }
-        let shared = game
-            .solve_with_shared_proof(
-                100_000,
-                Some(MoveRanker::bundled_proof_cost()),
-                DEFAULT_CNN_MIN_CANDIDATES,
-            )
-            .unwrap();
-        assert_eq!(shared.solution.unwrap().value, exact, "{name}");
         let solved = game
             .solve(100_000, OutputMode::ValueLine)
             .unwrap()

@@ -539,7 +539,6 @@ impl Parents {
 #[derive(Default)]
 pub(super) struct RootProofs {
     facts: BlockArray<RootFact>,
-    pub(super) revision: usize,
     proved: Vec<u32>,
     // Share storage across the nodes in this ko phase. A processed proof
     // releases its overflow links for use by later expansions.
@@ -600,7 +599,6 @@ impl RootProofs {
             fact.winner = Some(winner);
             fact.distance = 0;
             self.proved.push(id);
-            self.revision += 1;
         }
     }
 
@@ -616,7 +614,6 @@ impl RootProofs {
             if turn == proof.winner || fact.remaining == 0 {
                 fact.winner = Some(proof.winner);
                 self.proved.push(parent);
-                self.revision += 1;
             }
         }
     }

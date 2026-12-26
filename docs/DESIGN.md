@@ -27,8 +27,8 @@ Board terminal checks use the stones and surviving targets. Legal plays also dep
 | [history.rs](../crates/tsumego_core/src/solver/spec_engine/history.rs) | Resource consumption, revisits and rational ko values |
 | [board_graph.rs](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs), [board_builder.rs](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Board and position indices, expansion, strongly connected components and terminal proofs |
 | [entry_cache.rs](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Bounds and exact values for entries with empty revisit history |
-| [finite_proof.rs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs), [cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | Experimental depth-limited proofs and CNN move ordering |
+| [cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | CNN move ordering |
 
-Check value-only, optimal-line and all-first-move modes separately. Compare exact values, values per move and lines. Use the [work counters](benchmarks/README.md#metrics) to separate history and finite-proof checks, attack simulations and position expansions.
+Check value-only, optimal-line and all-first-move modes separately. Compare exact values, values per move and lines. Use the [work counters](benchmarks/README.md#metrics) to separate history-aware checks, attack simulations and position expansions.
 
 [Verification](VERIFICATION.md) · [Benchmarks](benchmarks/README.md) · [Web clients](../web/README.md)

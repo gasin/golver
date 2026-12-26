@@ -135,7 +135,6 @@ pub struct Game {
 #[derive(Clone, Copy)]
 enum SearchMode {
     BreadthFirst,
-    SharedProof,
     OnDemand,
     CollectBoardOrder,
     CollectMoveTargets,
@@ -429,24 +428,6 @@ impl Game {
         .map(|(report, _)| report)
     }
 
-    /// Interleave finite proofs and exact value search on the same board graph.
-    pub fn solve_with_shared_proof(
-        &self,
-        work: u64,
-        proof_model: Option<&MoveRanker>,
-        minimum: usize,
-    ) -> Result<Report, &'static str> {
-        self.solve_configured(
-            work,
-            OutputMode::Value,
-            proof_model,
-            minimum,
-            0,
-            SearchMode::SharedProof,
-        )
-        .map(|(report, _)| report)
-    }
-
     /// Collect whole-board comparisons from completed branches and independent probes.
     pub fn collect_board_order(
         &self,
@@ -521,31 +502,6 @@ impl Game {
                 .join()
                 .map_err(|_| "spec solver panicked")?
         })
-    }
-
-    /// Experimental value-only search for a strategy reaching a board terminal.
-    pub fn prove_board_terminal(
-        &self,
-        work: u64,
-        model: Option<&MoveRanker>,
-        minimum: usize,
-    ) -> Result<Report, &'static str> {
-        if work == 0 || work > MAX_WORK {
-            return Err("invalid work limit");
-        }
-        let mut search = self.new_search(work);
-        search.configure_order(model, minimum, 0);
-        let solution = match search.prove_board_terminal(self.root) {
-            Ok(Some(value)) => Some(Solution {
-                value,
-                initial: Vec::new(),
-                initial_complete: false,
-                line: None,
-            }),
-            Ok(None) | Err("work limit reached") => None,
-            Err(error) => return Err(error),
-        };
-        Ok(Report::from_search(&search, solution, Vec::new()))
     }
 
     /// Collect candidate comparisons using a fresh proof search per move.
@@ -627,32 +583,21 @@ impl Game {
         mode: SearchMode,
     ) -> Result<engine::Search<'a>, &'static str> {
         let mut search = self.new_search(work);
-        let order_model = match mode {
-            SearchMode::BreadthFirst => model,
-            SearchMode::SharedProof => {
-                search.configure_shared_proof(model, minimum);
-                model.map(|_| MoveRanker::bundled())
-            }
-            SearchMode::OnDemand
-            | SearchMode::CollectBoardOrder
-            | SearchMode::CollectMoveTargets
-            | SearchMode::CollectMoveValues => {
-                search.configure_on_demand();
-                model
-            }
-        };
+        if !matches!(mode, SearchMode::BreadthFirst) {
+            search.configure_on_demand();
+        }
         if self.eye_order {
             search.enable_eye_order(
                 [usize::from(self.origin.x), usize::from(self.origin.y)],
                 usize::from(self.size),
             );
         }
-        let default_similar_order = matches!(mode, SearchMode::OnDemand) && order_model.is_some();
+        let default_similar_order = matches!(mode, SearchMode::OnDemand) && model.is_some();
         if self.similar_order.unwrap_or(default_similar_order) {
             search.enable_similar_order();
         }
         search.threat_order = self.threat_order;
-        search.configure_order(order_model, minimum, sample_limit);
+        search.configure_order(model, minimum, sample_limit);
         if matches!(mode, SearchMode::CollectBoardOrder) {
             search.enable_board_examples();
         }

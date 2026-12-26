@@ -91,7 +91,6 @@ Cache only empty-history entries by position ID or full off-graph position plus 
 - Four hint bytes per position encode missing as 0, point plus one or pass as 255. Sibling hints last for one parent.
 - Allocate zeroed signed 16-bit reply scores lazily for $2 \times 129 \times 128$ entries (turn, previous move, reply), totaling 64.5 KiB. See [score updates](SPEC_SEARCH.md#comparisons-and-ordering).
 - [CNN features](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) encode both colors, area, targets, ban and board membership in six bits. The spatial model combines a 5×5 neighborhood and distance-decayed global features. Cache all scores by position and stage in 1,024 slots. The local model uses 32,768 individual slots.
-- [Finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) store smallest successful and largest failed depth limits by position and side. Resume from a stack of position, remaining depth and pending ranges in a shared child array.
 - Line steps carry move, threat use, resulting board and survivors. Attach invalidation points and terminal reason to the line. Return first moves separately and restore original coordinates.
 
 ## Memory estimates

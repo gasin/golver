@@ -21,7 +21,6 @@ from scripts.gotools_private import private_path, private_root
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "fixtures/benchmarks/spec-v1.json"
 BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
-BUNDLED_PROOF_MODEL = ROOT / "models/bundled-proof-cost.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
 COUNTS = ("generated_moves", "board_layouts")
 DETAIL_FLAGS = {
@@ -180,10 +179,6 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
 
 def measure_suite(args, cases, *, warmup=True):
     command = [str(args.solver.resolve()), "solve", "--stats", "--move-budget", str(args.budget)]
-    if args.finite_proof:
-        command.append("--finite-proof")
-    if args.shared_proof:
-        command.append("--shared-proof")
     if args.breadth_first:
         command.append("--breadth-first")
     modes = ("value", *DETAIL_FLAGS) if args.mode == "all" else (args.mode,)
@@ -271,8 +266,6 @@ def record(args):
         "platform": platform.platform(),
         "budget": args.budget,
         "runs": args.runs,
-        "finite_proof": args.finite_proof,
-        "shared_proof": args.shared_proof,
         "breadth_first": args.breadth_first,
         "model_sha256": model_sha,
         "cnn_min_candidates": args.cnn_min_candidates if model_sha else None,
@@ -377,6 +370,7 @@ def print_speed_comparison(pairs, tiers, names):
 
 
 def compare(base, candidate, details):
+    # Older snapshots can describe retired search modes. Missing flags mean off.
     for strategy in ("finite_proof", "shared_proof"):
         if base.get(strategy, False) != candidate.get(strategy, False):
             raise ValueError(f"different {strategy}; benchmark conditions must match")
@@ -458,10 +452,7 @@ def main():
     run.add_argument("--output", type=Path)
     run.add_argument("--spec-revision", help="spec Git revision for this solver")
     run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "all"), default="all")
-    strategy = run.add_mutually_exclusive_group()
-    strategy.add_argument("--finite-proof", action="store_true", help="run the finite board-proof experiment")
-    strategy.add_argument("--shared-proof", action="store_true", help="interleave finite proofs and exact search")
-    strategy.add_argument("--breadth-first", action="store_true", help="expand the board graph before exact comparisons")
+    run.add_argument("--breadth-first", action="store_true", help="expand the board graph before exact comparisons")
     run.add_argument("--budget", type=int, default=10_000_000)
     run.add_argument("--runs", type=int, default=3)
     ordering = run.add_mutually_exclusive_group()
@@ -480,8 +471,6 @@ def main():
             return compare(read_json(args.baseline), read_json(args.candidate), args.details)
         if args.no_cnn and args.cnn_min_candidates is not None:
             raise ValueError("--cnn-min-candidates requires CNN move ordering")
-        if (args.finite_proof or args.shared_proof) and args.mode != "value":
-            raise ValueError("proof strategies require --mode value")
         if args.breadth_first and args.mode != "value":
             raise ValueError(f"--mode {args.mode} uses on-demand expansion")
         if args.cnn_min_candidates is None:
@@ -491,7 +480,7 @@ def main():
         if args.gotools is not None:
             os.umask(0o077)
         if not args.no_cnn and args.model is None:
-            args.model = BUNDLED_PROOF_MODEL if args.finite_proof or args.shared_proof else BUNDLED_MODEL
+            args.model = BUNDLED_MODEL
         record(args)
         return 0
     except subprocess.CalledProcessError as error:

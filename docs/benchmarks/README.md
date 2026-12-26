@@ -31,7 +31,7 @@ Choose `--mode value`, `value-line` or `initial-values`. Default `all` matches C
 
 | Metric | What it counts |
 | --- | --- |
-| `rule_states` | History-aware checks across root, line and first moves. The experimental proof modes also count uncached finite proof queries. |
+| `rule_states` | History-aware checks across root, line and first moves. |
 | `attack_states` | Simulated attack-only checks during terminal evaluation |
 | `board_states` | Expanded positions distinguished by stones, survivors, turn and ban |
 | `evaluations` | Sum of the three preceding counters |

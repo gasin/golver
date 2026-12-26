@@ -18,8 +18,6 @@ const PRIVATE_SPATIAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-spati
 const RESIDUAL_MODEL_HEADER: &[u8] = b"golver-private-gotools\nspec-residual-order-cnn-v4\n";
 const BUNDLED_MODEL_HEADER: &[u8] = b"golver-spec-order-cnn-v1\n";
 const BUNDLED_MODEL: &[u8] = include_bytes!("../../../../../models/spatial-pair-v3.cnn");
-const BUNDLED_PROOF_COST_MODEL: &[u8] =
-    include_bytes!("../../../../../models/bundled-proof-cost.cnn");
 const EXAMPLE_HEADER: &[u8] = b"golver-private-gotools\nspec-order-pairs-v1\n";
 pub const DEFAULT_CNN_MIN_CANDIDATES: usize = 4;
 
@@ -38,14 +36,6 @@ impl MoveRanker {
     pub fn bundled() -> &'static Self {
         static RANKER: OnceLock<MoveRanker> = OnceLock::new();
         RANKER.get_or_init(|| Self::from_bytes(BUNDLED_MODEL).expect("valid bundled CNN weights"))
-    }
-
-    /// Candidate ordering learned from measured finite board-proof costs.
-    pub fn bundled_proof_cost() -> &'static Self {
-        static RANKER: OnceLock<MoveRanker> = OnceLock::new();
-        RANKER.get_or_init(|| {
-            Self::from_bytes(BUNDLED_PROOF_COST_MODEL).expect("valid bundled proof-cost weights")
-        })
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
@@ -329,23 +319,13 @@ impl<'a> MoveOrder<'a> {
     }
 
     pub(super) fn rank(&mut self, p: Position, children: &mut [Child], region: Bits) -> bool {
-        self.rank_candidates(p, children, region, |child| child.movement)
-    }
-
-    pub(super) fn rank_candidates<T>(
-        &mut self,
-        p: Position,
-        children: &mut [T],
-        region: Bits,
-        movement: impl Fn(&T) -> Move,
-    ) -> bool {
         let Some(model) = self.model else {
             return false;
         };
         // Only ordinary placements (and the trailing pass) reach this call.
         let candidates = children
             .iter()
-            .map(&movement)
+            .map(|child| child.movement)
             .filter(|m| matches!(m, Move::Play(_)));
         if candidates.clone().count() < self.minimum {
             return false;
@@ -381,7 +361,7 @@ impl<'a> MoveOrder<'a> {
             }
             scores
         };
-        children.sort_by_key(|child| match movement(child) {
+        children.sort_by_key(|child| match child.movement {
             Move::Play(point) => scores[point],
             Move::Pass => i32::MAX,
         });

@@ -17,7 +17,6 @@ mod dfpn;
 mod entry_cache;
 mod epoch;
 mod eye_order;
-mod finite_proof;
 mod history;
 mod initial_values;
 mod move_generation;
@@ -738,8 +737,6 @@ pub(super) struct Search<'a> {
     board_graph: BoardGraph,
     pending_graph: Option<Box<BoardBuilder>>,
     solving_demand_root: bool,
-    // Only the explicit shared-proof experiment interleaves a finite probe with FIFO.
-    finite_order: Option<MoveOrder<'a>>,
     move_order: Option<MoveOrder<'a>>,
     board_examples: Option<BoardExamples>,
     move_targets: Option<move_targets::MoveTargets>,
@@ -765,7 +762,6 @@ impl<'a> Search<'a> {
             board_graph: BoardGraph::default(),
             pending_graph: None,
             solving_demand_root: false,
-            finite_order: None,
             move_order: None,
             board_examples: None,
             move_targets: None,
@@ -781,10 +777,6 @@ impl<'a> Search<'a> {
         if model.is_some() || samples != 0 {
             self.move_order = Some(MoveOrder::new(&self.board.grid, model, minimum, samples));
         }
-    }
-
-    pub(super) fn configure_shared_proof(&mut self, model: Option<&'a MoveRanker>, minimum: usize) {
-        self.finite_order = Some(MoveOrder::new(&self.board.grid, model, minimum, 0));
     }
 
     pub(super) fn enable_similar_order(&mut self) {
@@ -831,11 +823,6 @@ impl<'a> Search<'a> {
         examples.board = self.board_examples.take();
         examples.targets = self.move_targets.take();
         examples
-    }
-
-    pub(super) fn prove_board_terminal(&mut self, root: Config) -> Result<Option<Value>> {
-        finite_proof::prove(&mut self.board, root, self.move_order.as_mut())
-            .map(|winner| winner.map(board_result))
     }
 
     pub(super) fn collect_proof_costs(&mut self, root: Config, budget: u64) {
@@ -940,34 +927,15 @@ impl<'a> Search<'a> {
 
     fn prepare_board_proofs(&mut self, root: Config) -> Result<Option<Side>> {
         let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
-        let mut guide = self.finite_order.take();
-        let mut probe = guide.as_ref().map(|_| finite_proof::Probe::new(root.turn));
-        let (mut proof_work, mut breadth_work) = (0, 0);
-        while let Some(next) = graph.fifo_next() {
-            let before = self.board.remaining;
-            // Wider roots leave proportionally more work to breadth-first
-            // coverage. Both schedules use the same actual remaining budget.
-            let root_choices = u64::from(graph.nodes[0].legal_count(true).max(1));
-            if let Some(probe) = probe
-                .as_mut()
-                .filter(|_| proof_work <= breadth_work / root_choices)
-            {
-                if let Some(winner) = probe.advance(&mut self.board, &mut graph, guide.as_mut())? {
-                    return Ok(Some(winner));
-                }
-                // A cached answer uses no evaluation budget but still yields
-                // time to breadth-first expansion under the shared schedule.
-                proof_work += (before - self.board.remaining).max(1);
-            } else {
-                graph.expand(&mut self.board, next)?;
-                breadth_work += before - self.board.remaining;
-            }
+        // Expansion appends new positions in FIFO order.
+        let mut next = 0;
+        while next < graph.nodes.len() {
+            graph.expand(&mut self.board, next)?;
+            next += 1;
             if let Some(winner) = graph.root_winner() {
                 return Ok(Some(winner));
             }
         }
-        drop(probe);
-        drop(guide);
         self.board.life_cache = HashMap::new();
         self.board_graph = graph.finish();
         self.hints.resize(self.board_graph.nodes.len());

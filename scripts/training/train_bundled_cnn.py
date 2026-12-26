@@ -62,14 +62,17 @@ def positions(count, rng):
             yield f"(;SZ[{SIZE}]PL[{rng.choice(('B', 'W'))}]{shape})"
 
 
-def collect(solver, unranked, directory, budget, job, proof_cost=False):
+def collect(solver, directory, budget, job, proof_cost=False):
     index, sgf = job
     path = directory / f"{index}.sgf"
     output = directory / f"{index}.pairs"
     path.write_text(sgf, encoding="ascii")
-    mode = ["--finite-proof"] if proof_cost else []
-    command = [str(solver), "solve", "--sgf", str(path), *mode,
-               "--move-budget", str(budget), "--collect-cnn", str(output), *unranked]
+    if proof_cost:
+        command = [str(solver), "collect-proof-costs", "--sgf", str(path),
+                   "--budget", str(budget), "--output", str(output)]
+    else:
+        command = [str(solver), "solve", "--sgf", str(path),
+                   "--move-budget", str(budget), "--collect-cnn", str(output), "--no-cnn"]
     subprocess.run(command, check=True, capture_output=True)
     blob = output.read_bytes()
     if not blob.startswith(FIT.PAIR_HEADER):
@@ -85,7 +88,7 @@ def main():
     parser.add_argument("--validation", type=int, default=512)
     parser.add_argument("--budget", type=int, default=100_000)
     parser.add_argument("--proof-cost", action="store_true",
-                        help="use measured finite-proof costs instead of cutoff pairs")
+                        help="use measured board proof costs instead of cutoff pairs")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--epochs", type=int, default=16)
     parser.add_argument("--seed", type=int, default=2026)
@@ -94,13 +97,11 @@ def main():
         parser.error("position counts, budget, workers and epochs must be positive")
 
     solver = args.solver.resolve(strict=True)
-    help_text = subprocess.check_output([solver, "solve", "--help"], text=True)
-    unranked = ["--no-cnn"] if "--no-cnn" in help_text else []
     rng = random.Random(args.seed)
     with TemporaryDirectory(prefix="golver-bundled-cnn-") as temporary:
         with ThreadPoolExecutor(max_workers=args.workers) as workers:
             rows = list(workers.map(
-                lambda job: collect(solver, unranked, Path(temporary), args.budget, job, args.proof_cost),
+                lambda job: collect(solver, Path(temporary), args.budget, job, args.proof_cost),
                 enumerate(positions(args.train + args.validation, rng)),
             ))
     train_rows = np.concatenate(rows[:args.train])

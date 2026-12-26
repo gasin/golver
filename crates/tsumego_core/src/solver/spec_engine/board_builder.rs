@@ -1,4 +1,4 @@
-//! Reachable board graph under construction, shared by finite proof and exact search.
+//! Reachable board graph under construction, used by on-demand and breadth-first search.
 use super::{
     board_graph::{
         board_proofs, BoardEdge, BoardGraph, BoardIndex, BoardNodes, BoardProof, Parents,
@@ -22,7 +22,6 @@ pub(super) struct BoardBuilder {
     // All on-demand searches can defer quiet moves. Full graph consumers need
     // all child IDs for reverse edges and strongly connected components.
     defer_placements: bool,
-    next: usize,
     root_proofs: Option<RootProofs>,
     no_ko_proofs: Option<RootProofs>,
     moves: Vec<BoardMove>,
@@ -49,7 +48,6 @@ impl BoardBuilder {
             edges: Vec::new(),
             cut_root_on_win,
             defer_placements: false,
-            next: 0,
             root_proofs: cut_root_on_win.then(RootProofs::default),
             no_ko_proofs: None,
             moves: Vec::new(),
@@ -71,16 +69,6 @@ impl BoardBuilder {
     pub(super) fn enable_phase_proofs(&mut self, include_ko_disabled: bool) {
         self.root_proofs.get_or_insert_with(RootProofs::default);
         self.no_ko_proofs = include_ko_disabled.then(RootProofs::default);
-    }
-
-    pub(super) fn fifo_next(&mut self) -> Option<usize> {
-        while let Some(node) = self.nodes.get(self.next) {
-            if !node.expanded() {
-                return Some(self.next);
-            }
-            self.next += 1;
-        }
-        None
     }
 
     pub(super) fn layout_count(&self) -> usize {
@@ -369,12 +357,6 @@ impl BoardBuilder {
 
     pub(super) fn root_winner(&self) -> Option<Side> {
         self.proof(0).map(|proof| proof.winner)
-    }
-
-    pub(super) fn proof_revision(&self) -> usize {
-        self.root_proofs
-            .as_ref()
-            .map_or(0, |proofs| proofs.revision)
     }
 
     pub(super) fn proof(&self, id: usize) -> Option<BoardProof> {

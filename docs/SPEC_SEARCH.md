@@ -16,8 +16,6 @@ All three on-demand modes share [deferred registration](SEARCH_DATA.md#deferred-
 
 In all three modes, df-pn drives expansion. The graph propagates terminal proofs as positions are explored. On a fresh root, `Value` and `ValueLine` can stop as soon as a proof reaches the root. A proof of the root value cannot settle every first move or bypass checks against a played prefix.
 
-The experimental CLI options `--finite-proof` and `--shared-proof` explicitly enable [depth-limited proof search](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs). The former runs it alone. The latter interleaves it with breadth-first expansion before history-aware comparisons.
-
 ### All first moves and memory limits
 
 [Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) covers all legal first moves in two batches.
