@@ -86,7 +86,7 @@ enum Cmd {
         /// Prefer legal moves that were best on a similar board in this search.
         #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
         similar_order: bool,
-        /// Disable similar-board hints in the CNN initial-move search.
+        /// Disable similar-board hints in on-demand CNN searches.
         #[arg(
             long,
             help_heading = "Experimental move ordering",

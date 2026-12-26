@@ -507,7 +507,7 @@ impl Search<'_> {
                 }
                 f
             } else {
-                if let Some(m) = self.expand_initial_reply(p)? {
+                if let Some(m) = self.expand_demand(p, true)? {
                     *reply = Some(m);
                     self.hints.record(p, m);
                     return Ok(Some(board_result(side)));

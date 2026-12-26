@@ -7,12 +7,19 @@ use super::{
     board_terminal::Checked,
     BoardContext, BoardMove, Child, Config, Move, Result, Side,
 };
+/// The displayed root must retain all siblings even after finding a free win.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RootGoal {
+    BestValue,
+    AllMoves,
+}
+
 pub(super) struct BoardBuilder {
     index: BoardIndex,
     pub(super) nodes: BoardNodes,
     pub(super) edges: Vec<BoardEdge>,
-    value_only: bool,
-    // Limited to the dynamic all-moves search. Full graph consumers need
+    cut_root_on_win: bool,
+    // All on-demand searches can defer quiet moves. Full graph consumers need
     // all child IDs for reverse edges and strongly connected components.
     defer_placements: bool,
     next: usize,
@@ -25,7 +32,7 @@ pub(super) struct BoardBuilder {
 mod tests;
 
 impl BoardBuilder {
-    pub(super) fn new(ctx: &mut BoardContext, root: Config, value_only: bool) -> Result<Self> {
+    pub(super) fn new(ctx: &mut BoardContext, root: Config, cut_root_on_win: bool) -> Result<Self> {
         let mut index = BoardIndex::new(&ctx.grid, root);
         let mut nodes = BoardNodes::default();
         index.node(root, &mut nodes)?;
@@ -40,27 +47,42 @@ impl BoardBuilder {
             index,
             nodes,
             edges: Vec::new(),
-            value_only,
+            cut_root_on_win,
             defer_placements: false,
             next: 0,
-            root_proofs: value_only.then(RootProofs::default),
+            root_proofs: cut_root_on_win.then(RootProofs::default),
             no_ko_proofs: None,
             moves: Vec::new(),
         })
     }
 
-    pub(super) fn for_initial_values(
+    pub(super) fn on_demand(
         ctx: &mut BoardContext,
         root: &super::Position,
+        goal: RootGoal,
     ) -> Result<Self> {
-        let mut graph = Self::new(ctx, root.config, false)?;
-        graph.enable_phase_proofs(!root.resources.ko);
+        let best_only = goal == RootGoal::BestValue;
+        let mut graph = Self::new(ctx, root.config, best_only)?;
+        graph.enable_phase_proofs(best_only || !root.resources.ko);
         graph.defer_placements = true;
         Ok(graph)
     }
 
-    pub(super) fn can_shortcut(&self, id: usize) -> bool {
-        self.defer_placements && id != 0 && !self.nodes[id].expanded()
+    // Probe frames retain a local edge offset, stable even when expansion
+    // reallocates the edge array or df-pn attaches a child in the meantime.
+    pub(super) fn probe_child(
+        &mut self,
+        parent: usize,
+        slot: u8,
+        layouts: &mut u64,
+    ) -> Result<usize> {
+        let index = self.nodes[parent].first_edge() + usize::from(slot);
+        let edge = &self.edges[index];
+        if !edge.deferred() {
+            return Ok(edge.child() as usize);
+        }
+        let config = edge.deferred_config(self.config(parent));
+        Ok(self.attach_edge(parent as u32, index, config, layouts)? as usize)
     }
 
     pub(super) fn enable_phase_proofs(&mut self, include_ko_disabled: bool) {
@@ -178,16 +200,15 @@ impl BoardBuilder {
         let check_death = id != 0 && config.turn == Side::Attack;
         if terminal.is_none() {
             // A free winning terminal suffices in either ko phase.
-            let cut_on_win = self.value_only || id != 0;
+            let cut_on_win = self.cut_root_on_win || id != 0;
             for child in ctx.graph_children(config, true, check_death) {
                 if cut_on_win
                     && child.terminal == Some(config.turn)
                     && !matches!(child.movement, Move::Play(q) if config.ban == Some(q as u8))
                 {
-                    if shortcut {
+                    if shortcut && self.defer_placements && id != 0 {
                         // A proof of rank one belongs to the parent position.
                         // Its board is not terminal and must still check revisits.
-                        debug_assert!(self.defer_placements && id != 0);
                         self.moves.clear();
                         for proofs in self
                             .root_proofs

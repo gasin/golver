@@ -257,7 +257,7 @@ impl Game {
         self
     }
 
-    /// Disable similar-board ordering, including the default in initial-value searches.
+    /// Disable similar-board ordering, enabled by default in on-demand CNN searches.
     pub fn without_similar_order(mut self) -> Self {
         self.similar_order = Some(false);
         self
@@ -346,19 +346,12 @@ impl Game {
         }
         let moves = self.engine_moves(prefix)?;
         let run = || {
-            let mut search = self.new_search(work);
-            search.configure_on_demand();
-            search.configure_order(Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES, 0);
-            search.configure_shared_proof(
-                Some(MoveRanker::bundled_proof_cost()),
-                DEFAULT_CNN_MIN_CANDIDATES,
-            );
-            if self
-                .similar_order
-                .unwrap_or(output == Some(OutputMode::InitialValues))
-            {
-                search.enable_similar_order();
-            }
+            // Legal replay alone needs no ranking tables or proof probe.
+            let mut search = if output.is_some() {
+                self.default_search(work)?
+            } else {
+                self.new_search(work)
+            };
             let mut revisits = Vec::new();
             let (position, legal, result) =
                 search.continuation_with_revisits(self.root, &moves, output, &mut revisits)?;
@@ -610,16 +603,24 @@ impl Game {
         sample_limit: usize,
         mode: SearchMode,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        let mut search =
-            self.configured_search(work, output_mode, model, minimum, sample_limit, mode)?;
+        let mut search = self.configured_search(work, model, minimum, sample_limit, mode)?;
         let output = search.solve(self.root, output_mode);
         Ok((self.report(&search, output)?, search.take_order_examples()))
+    }
+
+    fn default_search(&self, work: u64) -> Result<engine::Search<'_>, &'static str> {
+        self.configured_search(
+            work,
+            Some(MoveRanker::bundled()),
+            DEFAULT_CNN_MIN_CANDIDATES,
+            0,
+            SearchMode::OnDemand,
+        )
     }
 
     fn configured_search<'a>(
         &'a self,
         work: u64,
-        output_mode: OutputMode,
         model: Option<&'a MoveRanker>,
         minimum: usize,
         sample_limit: usize,
@@ -649,9 +650,7 @@ impl Game {
                 usize::from(self.size),
             );
         }
-        let default_similar_order = matches!(mode, SearchMode::OnDemand)
-            && output_mode == OutputMode::InitialValues
-            && order_model.is_some();
+        let default_similar_order = matches!(mode, SearchMode::OnDemand) && order_model.is_some();
         if self.similar_order.unwrap_or(default_similar_order) {
             search.enable_similar_order();
         }

@@ -824,6 +824,18 @@ impl BoardEdge {
         self.child == Self::DEFERRED
     }
 
+    /// Deferred placements never capture, project the board or create a ban.
+    pub(super) fn deferred_config(&self, mut parent: Config) -> Config {
+        debug_assert!(self.deferred());
+        let Move::Play(q) = self.movement() else {
+            unreachable!()
+        };
+        parent.board.0[parent.turn as usize] |= 1 << q;
+        parent.turn = parent.turn.other();
+        parent.ban = None;
+        parent
+    }
+
     pub(super) fn attach(&mut self, id: u32) {
         debug_assert!(self.deferred() && id != Self::DEFERRED);
         self.child = id;

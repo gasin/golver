@@ -51,9 +51,11 @@ Cache unchecked, ongoing, alive or dead per layout. Share life checks across sep
 
 ### Deferred registration
 
-Only intermediate replies in shared first-move mode qualify. Evaluate all displayed moves normally.
+All on-demand modes defer eligible replies below the root. The root always registers its retained moves. Complete graph construction requires explicit child IDs throughout.
 
-- Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks.
+The finite proof search stores each candidate as a one-byte offset in its parent’s edge list. Sorting does not register children. On descent, reuse the current edge if df-pn already attached it. Otherwise attach it once through the same graph builder.
+
+- Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks. If line reconstruction reaches this position, expand it again to recover the winning move.
 - Register passes, captures, known terminals and R4 layout changes immediately. Link existing positions. Other new placements on either side can wait.
 - For attacks, generation rules out immediate death. Check life on traversal. For defenses, keep the usual one-ply check in move order. Attach a terminal immediately. Otherwise remember the negative check on the edge and transfer it to the layout on traversal.
 - Keep the edge with child ID `u32::MAX`. Reconstruct by adding one stone, switching turn and clearing the ban. Count pending replies when proving all moves.

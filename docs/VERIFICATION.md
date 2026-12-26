@@ -16,6 +16,10 @@ python3 scripts/gotools_private.py --check-index
 
 [Compare the 21-position benchmark](benchmarks/README.md#reproduce-the-comparison) before measuring speed. A different optimal line can be valid when several moves tie. A changed value for any legal first move needs investigation.
 
+### Deferred registration
+
+Run `probe_orders_without_registering` to check that the finite probe and df-pn can enter a deferred reply in either order. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban. Compare `Value` and `ValueLine` with the optimum from `InitialValues` and replay each prefix with the original history. Tied lines may differ.
+
 ### Checking all first moves
 
 Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all four ko components. On exhaustion, check that reported moves are unique and match completed results.

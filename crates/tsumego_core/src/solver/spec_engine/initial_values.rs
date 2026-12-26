@@ -1,8 +1,8 @@
 //! Evaluate every legal first move, including replies omitted by interior search.
 
 use super::{
-    board_result, dfpn::Question, optional_work, BoardBuilder, Config, Epoch, Inspection, Move,
-    Output, Position, Result, Search, Side, Value,
+    board_result, dfpn::Question, optional_work, Config, Epoch, Inspection, Move, Output, Position,
+    Result, Search, Side, Value,
 };
 
 // Keep the same order as unrestricted legal generation, even when some
@@ -30,7 +30,7 @@ impl Search<'_> {
         if let Inspection::Finish(_) = self.inspect(p, &epoch)? {
             return Ok(None);
         }
-        self.prepare_initial(&mut p, &mut epoch)?;
+        self.prepare_demand(&mut p, &mut epoch, super::RootGoal::AllMoves)?;
         let mut active = epoch.clone();
         active.push(p, self.proof(p));
         let mut moves = self.children(p)?;
@@ -98,7 +98,7 @@ impl Search<'_> {
         mut p: Position,
         mut epoch: Epoch,
     ) -> Result<Output> {
-        self.prepare_initial(&mut p, &mut epoch)?;
+        self.prepare_demand(&mut p, &mut epoch, super::RootGoal::AllMoves)?;
         let initial = self
             .initial_values(p, epoch.clone())
             .and_then(|mut initial| {
@@ -128,20 +128,6 @@ impl Search<'_> {
             initial: Some(initial),
             line: None,
         })
-    }
-
-    fn prepare_initial(&mut self, p: &mut Position, epoch: &mut Epoch) -> Result<()> {
-        // Only node 0 retains all siblings after a free winning terminal.
-        // Its ancestors are still eligible for first-revisit adjudication.
-        if self.use_board_proofs {
-            let mut graph = BoardBuilder::for_initial_values(&mut self.board, p)?;
-            epoch.register_prefix(|c| {
-                graph.register_position(c, &mut self.board.metrics.board_layouts)
-            })?;
-            p.node = Some(0);
-            self.pending_graph = Some(Box::new(graph));
-        }
-        Ok(())
     }
 
     fn record_initial_value(&mut self, movement: Move, value: Value) {

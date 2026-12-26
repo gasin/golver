@@ -721,7 +721,7 @@ fn registered_and_graph_free_dfpn_agree_after_a_replayed_move() {
                 let mut exact = Search::new(grid.clone(), 100_000, true);
                 let expected = exact.dfpn_value(after, &mut epoch.clone()).unwrap();
                 let mut bounded = Search::new(grid.clone(), 100_000, true);
-                let actual = bounded.solve_continuation(config, after, epoch, OutputMode::Value);
+                let actual = bounded.solve_continuation(after, epoch, OutputMode::Value);
                 assert_eq!(actual.unwrap().value, expected, "{config:?}, {movement:?}");
             }
         }

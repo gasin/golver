@@ -15,9 +15,8 @@ fn free_win_is_a_one_move_proof_not_a_board_terminal() {
         ..attack
     };
     let mut ctx = BoardContext::new(Grid::new(3, 3, 511).unwrap(), 1000);
-    let mut graph = BoardBuilder::new(&mut ctx, root, false).unwrap();
-    graph.enable_phase_proofs(true);
-    graph.defer_placements = true;
+    let mut graph =
+        BoardBuilder::on_demand(&mut ctx, &Position::root(root), RootGoal::BestValue).unwrap();
     let id = graph
         .register_position(attack, &mut ctx.metrics.board_layouts)
         .unwrap() as usize;
@@ -32,6 +31,15 @@ fn free_win_is_a_one_move_proof_not_a_board_terminal() {
         let proof = graph.phase_proof(id, ko).unwrap();
         assert_eq!((proof.winner, proof.distance), (Side::Attack, 1));
     }
+    assert!(!graph.nodes[id].expanded());
+    graph.expand(&mut ctx, id).unwrap();
+    let edges = &graph.edges[graph.nodes[id].edges()];
+    assert_eq!(edges.len(), 1);
+    assert_eq!(edges[0].movement(), Move::Play(7));
+    assert_eq!(
+        graph.known_terminal(edges[0].child() as usize),
+        Some(Some(Side::Attack))
+    );
     let paid = Config {
         ban: Some(7),
         ..attack
@@ -585,7 +593,8 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     };
     let mut search = Search::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 10000, true);
     let ctx = &mut search.board;
-    let mut graph = BoardBuilder::for_initial_values(ctx, &Position::root(root)).unwrap();
+    let mut graph =
+        BoardBuilder::on_demand(ctx, &Position::root(root), RootGoal::AllMoves).unwrap();
     let parent = graph
         .register_position(defense, &mut ctx.metrics.board_layouts)
         .unwrap();

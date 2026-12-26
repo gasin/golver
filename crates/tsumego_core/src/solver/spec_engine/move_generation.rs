@@ -16,7 +16,7 @@ impl Search<'_> {
                 .map(|child| self.board.generated_child(c, child, None))
                 .collect());
         };
-        self.ensure_demand_edges(id)?;
+        self.expand_demand(p, false)?;
         let edges = self.graph_edges(id);
         let mut children = Vec::with_capacity(edges.len());
         children.extend(edges.iter().filter_map(|edge| {
@@ -41,17 +41,7 @@ impl Search<'_> {
     pub(super) fn graph_child(&self, c: Config, edge: &super::board_graph::BoardEdge) -> Child {
         let movement = edge.movement();
         let (node, config, winner) = if edge.deferred() {
-            // A deferred move only adds one stone and clears the ban.
-            let Move::Play(q) = movement else {
-                unreachable!()
-            };
-            let mut config = Config {
-                turn: c.turn.other(),
-                ban: None,
-                ..c
-            };
-            config.board.0[c.turn as usize] |= 1 << q;
-            (None, config, None)
+            (None, edge.deferred_config(c), None)
         } else if let Some(graph) = &self.pending_graph {
             let child = edge.child() as usize;
             (

@@ -1,9 +1,7 @@
 //! Count consecutive unique decisions in the solution or after a wrong move.
 //! After a mistake, a reply counts only if every other reply gives back
 //! at least the original value to the player who made the mistake.
-use super::{
-    engine, Game, MoveRanker, OutputMode, SearchMode, Value, DEFAULT_CNN_MIN_CANDIDATES, MAX_WORK,
-};
+use super::{engine, Game, OutputMode, Value, MAX_WORK};
 use crate::Point;
 
 pub struct ForcedStep {
@@ -141,17 +139,8 @@ impl Game {
         if !(1..=MAX_WORK).contains(&work) || !(1..=MAX_WORK).contains(&verification) {
             return Err("invalid work limit");
         }
-        let search = |limit, mode| {
-            self.configured_search(
-                limit,
-                mode,
-                Some(MoveRanker::bundled()),
-                DEFAULT_CNN_MIN_CANDIDATES,
-                0,
-                SearchMode::OnDemand,
-            )
-        };
-        let Some((q, value)) = search(work, OutputMode::InitialValues)?
+        let Some((q, value)) = self
+            .default_search(work)?
             .unique_placement(self.root)
             .map_err(|e| {
                 if e == "work limit reached" {
@@ -191,7 +180,7 @@ impl Game {
             if left == 0 {
                 return Err("work limit reached");
             }
-            let mut probe = search(left, OutputMode::Value)?;
+            let mut probe = self.default_search(left)?;
             let (_, _, result) =
                 probe.continuation(self.root, &[m, answer], Some(OutputMode::Value))?;
             let alt = result.expect("value requested")?.value;
@@ -229,14 +218,7 @@ impl Game {
         let run = || {
             let mut left = work;
             let mut read = |prefix: &[engine::Move]| {
-                let mut search = self.configured_search(
-                    left,
-                    OutputMode::InitialValues,
-                    Some(MoveRanker::bundled()),
-                    DEFAULT_CNN_MIN_CANDIDATES,
-                    0,
-                    SearchMode::OnDemand,
-                )?;
+                let mut search = self.default_search(left)?;
                 let (_, legal, output) =
                     search.continuation(self.root, prefix, Some(OutputMode::InitialValues))?;
                 left = left

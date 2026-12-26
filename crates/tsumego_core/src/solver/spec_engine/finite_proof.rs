@@ -103,7 +103,8 @@ enum Step {
 
 pub(super) struct Probe {
     states: HashMap<usize, State>,
-    moves: Vec<u32>,
+    // At most 128 placements and one pass per node. Child IDs may not exist yet.
+    moves: Vec<u8>,
     candidates: Vec<usize>,
     stack: Vec<Frame>,
     root_side: Side,
@@ -185,14 +186,16 @@ impl Probe {
             self.candidates.extend(graph.nodes[id].edges());
             let movement = |&i: &usize| graph.edges[i].movement();
             self.candidates.sort_by_key(|&i| {
-                let child = graph.edges[i].child() as usize;
+                let edge = &graph.edges[i];
+                let (child, terminal) = if edge.deferred() {
+                    (edge.deferred_config(config), None)
+                } else {
+                    let child = edge.child() as usize;
+                    (graph.config(child), graph.nodes[child].terminal())
+                };
                 (
                     movement(&i) == Move::Pass,
-                    BoardContext::move_priority(
-                        config,
-                        graph.config(child),
-                        graph.nodes[child].terminal(),
-                    ),
+                    BoardContext::move_priority(config, child, terminal),
                 )
             });
             if let Some(ranker) = order {
@@ -204,8 +207,9 @@ impl Probe {
                 );
             }
             let start = self.moves.len();
+            let first = graph.nodes[id].first_edge();
             self.moves
-                .extend(self.candidates.iter().map(|&i| graph.edges[i].child()));
+                .extend(self.candidates.iter().map(|&i| (i - first) as u8));
             let moves = start..self.moves.len();
             self.states.insert(
                 id,
@@ -242,7 +246,14 @@ impl Probe {
                     .pending
                     .next()
                     .expect("pass or a winning move is present");
-                self.request = (self.moves[first] as usize, frame.depth - 1);
+                self.request = (
+                    graph.probe_child(
+                        frame.id,
+                        self.moves[first],
+                        &mut ctx.metrics.board_layouts,
+                    )?,
+                    frame.depth - 1,
+                );
                 self.stack.push(frame);
                 return Ok(None);
             }
@@ -250,7 +261,14 @@ impl Probe {
         while let Some(frame) = self.stack.last_mut() {
             if answer != frame.cutoff {
                 if let Some(next) = frame.pending.next() {
-                    self.request = (self.moves[next] as usize, frame.depth - 1);
+                    self.request = (
+                        graph.probe_child(
+                            frame.id,
+                            self.moves[next],
+                            &mut ctx.metrics.board_layouts,
+                        )?,
+                        frame.depth - 1,
+                    );
                     return Ok(None);
                 }
             }
@@ -302,6 +320,66 @@ pub(super) fn prove(
 mod tests {
     use super::*;
     use crate::solver::spec_engine::{board_graph::BoardNode, Board, Grid};
+
+    #[test]
+    fn probe_orders_without_registering_and_follows_a_late_attachment() {
+        use crate::solver::spec_engine::RootGoal;
+        for turn in [Side::Attack, Side::Defense] {
+            let root = Config {
+                board: Board([0, 1 << 12]),
+                goals: 1 << 12,
+                turn,
+                ban: None,
+            };
+            let mut ctx = BoardContext::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 10_000);
+            let mut graph =
+                BoardBuilder::on_demand(&mut ctx, &Position::root(root), RootGoal::BestValue)
+                    .unwrap();
+            let parent = Config {
+                turn: turn.other(),
+                ..root
+            };
+            let id = graph
+                .register_position(parent, &mut ctx.metrics.board_layouts)
+                .unwrap();
+            let mut probe = Probe::new(turn);
+            probe.request = (id as usize, 1);
+            let Step::Read(frame) = probe.inspect(&mut ctx, &mut graph, None).unwrap() else {
+                panic!("the position is open")
+            };
+            let first = graph.nodes[frame.id].first_edge();
+            let slots: Vec<_> = probe.moves[frame.pending]
+                .iter()
+                .copied()
+                .filter(|&slot| graph.edges[first + slot as usize].deferred())
+                .collect();
+            assert!(slots.len() >= 2);
+            let before = graph.layout_count();
+            let expected = |graph: &BoardBuilder, slot: u8| {
+                let m = graph.edges[first + slot as usize].movement();
+                ctx.generate_children(parent, true)
+                    .find(|c| c.movement == m)
+                    .unwrap()
+                    .config
+            };
+            let a = expected(&graph, slots[0]);
+            let b = expected(&graph, slots[1]);
+            let movement = graph.edges[first + slots[0] as usize].movement();
+            let attached = graph
+                .materialize(id, movement, a, &mut ctx.metrics.board_layouts)
+                .unwrap();
+            let mut visit = |slot| {
+                graph
+                    .probe_child(frame.id, slot, &mut ctx.metrics.board_layouts)
+                    .unwrap()
+            };
+            assert_eq!(visit(slots[0]), attached as usize);
+            let child = visit(slots[1]);
+            assert_eq!(visit(slots[1]), child);
+            assert_eq!(graph.config(child), b);
+            assert_eq!(graph.layout_count(), before + 2);
+        }
+    }
 
     #[test]
     fn resumes_at_the_parent_of_a_proven_pending_frame() {

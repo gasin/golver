@@ -27,7 +27,7 @@ mod practice;
 mod reply_history;
 mod similar_order;
 mod spatial_order;
-use board_builder::BoardBuilder;
+use board_builder::{BoardBuilder, RootGoal};
 use board_context::BoardContext;
 use board_graph::{BoardGraph, BoardProof};
 use board_order::BoardExamples;
@@ -900,18 +900,24 @@ impl<'a> Search<'a> {
         })
     }
 
-    fn ensure_demand_edges(&mut self, id: usize) -> Result<()> {
-        let Some(graph) = self.pending_graph.as_mut() else {
-            return Ok(());
+    // Exact comparisons can return a one-move witness without storing its
+    // edges. Reconstruction expands it normally when the line reaches it.
+    fn expand_demand(&mut self, p: Position, shortcut: bool) -> Result<Option<Move>> {
+        let (Some(id), Some(graph)) = (p.node, self.pending_graph.as_mut()) else {
+            return Ok(None);
         };
-        if !graph.nodes[id].expanded() {
-            graph.expand(&mut self.board, id)?;
+        let id = id as usize;
+        if graph.nodes[id].expanded() {
+            return Ok(None);
+        }
+        let win = graph.expand_or_win(&mut self.board, id, shortcut)?;
+        if self.solving_demand_root {
             self.guidance.advance(&mut self.board, graph)?;
-            if self.solving_demand_root && self.guidance.winner(graph).is_some() {
+            if self.guidance.winner(graph).is_some() {
                 return Err(DEMAND_ROOT_PROVEN);
             }
         }
-        Ok(())
+        Ok(win)
     }
 
     fn prefer_threat_points(&self, config: Config, children: &mut [Child]) -> usize {
@@ -989,18 +995,6 @@ impl<'a> Search<'a> {
                 .then_some(proof);
         }
         self.proof(p).filter(|&proof| epoch.accepts(proof))
-    }
-
-    // Only the shared initial-values search can discard a one-ply witness.
-    // Line reconstruction and graph completion need concrete edges.
-    fn expand_initial_reply(&mut self, p: Position) -> Result<Option<Move>> {
-        let (Some(id), Some(graph)) = (p.node, &mut self.pending_graph) else {
-            return Ok(None);
-        };
-        if !graph.can_shortcut(id as usize) {
-            return Ok(None);
-        }
-        graph.expand_or_win(&mut self.board, id as usize, true)
     }
 
     fn immediate_board_win(&mut self, p: Position, children: &mut [Child]) -> Result<Option<Move>> {
@@ -1515,9 +1509,7 @@ impl<'a> Search<'a> {
             .collect();
         let result = mode.map(|mode| match mode {
             OutputMode::InitialValues => self.initial_in_history(p, epoch),
-            OutputMode::Value | OutputMode::ValueLine => {
-                self.solve_continuation(root, p, epoch, mode)
-            }
+            OutputMode::Value | OutputMode::ValueLine => self.solve_continuation(p, epoch, mode),
         });
         Ok((p.config, legal, result))
     }
@@ -1596,24 +1588,53 @@ impl<'a> Search<'a> {
         }
     }
 
+    // Always anchor node zero at the position being solved. Earlier positions
+    // need graph IDs for revisit and proof checks, but are not displayed roots.
+    fn prepare_demand(
+        &mut self,
+        p: &mut Position,
+        epoch: &mut Epoch,
+        goal: RootGoal,
+    ) -> Result<()> {
+        if self.use_board_proofs {
+            let mut graph = BoardBuilder::on_demand(&mut self.board, p, goal)?;
+            epoch.register_prefix(|c| {
+                graph.register_position(c, &mut self.board.metrics.board_layouts)
+            })?;
+            p.node = Some(0);
+            self.pending_graph = Some(Box::new(graph));
+        }
+        Ok(())
+    }
+
     fn solve_continuation(
         &mut self,
-        root: Config,
         mut p: Position,
         mut epoch: Epoch,
         mode: OutputMode,
     ) -> Result<Output> {
-        // The replayed positions and the continuation share IDs for revisit
-        // detection and for checking whether a board proof crosses the prefix.
-        let mut graph = BoardBuilder::new(&mut self.board, root, false)?;
-        graph.enable_phase_proofs(false);
-        epoch.register_prefix(|c| {
-            graph.register_position(c, &mut self.board.metrics.board_layouts)
-        })?;
-        p.node = Some(graph.register_position(p.config, &mut self.board.metrics.board_layouts)?);
-        self.pending_graph = Some(Box::new(graph));
-
-        let value = self.dfpn_value(p, &mut epoch)?;
+        self.prepare_demand(&mut p, &mut epoch, RootGoal::BestValue)?;
+        // Only a fresh root can accept a proof without checking the prefix.
+        // Keep its empty epoch intact for reconstruction on an early return.
+        let value = if self.on_demand && self.use_board_proofs && p.history.ply == 0 {
+            self.solving_demand_root = true;
+            self.guidance.start(p.config.turn);
+            let value = self.dfpn_value(p, &mut Epoch::default());
+            self.solving_demand_root = false;
+            let value = match value {
+                Err(DEMAND_ROOT_PROVEN) => {
+                    let graph = self.pending_graph.as_ref().expect("on-demand graph");
+                    Ok(board_result(
+                        self.guidance.winner(graph).expect("on-demand root proof"),
+                    ))
+                }
+                other => other,
+            };
+            self.guidance.stop();
+            value?
+        } else {
+            self.dfpn_value(p, &mut epoch)?
+        };
         self.report_value_in_history(p, value, mode, epoch)
     }
 
@@ -1632,25 +1653,7 @@ impl<'a> Search<'a> {
         }
 
         if self.on_demand {
-            let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
-            graph.enable_phase_proofs(true);
-            self.pending_graph = Some(Box::new(graph));
-            p.node = Some(0);
-            self.solving_demand_root = true;
-            self.guidance.start(root.turn);
-            let value = self.dfpn_value(p, &mut Epoch::default());
-            self.solving_demand_root = false;
-            let value = match value {
-                Err(DEMAND_ROOT_PROVEN) => {
-                    let graph = self.pending_graph.as_ref().expect("on-demand graph");
-                    Ok(board_result(
-                        self.guidance.winner(graph).expect("on-demand root proof"),
-                    ))
-                }
-                other => other,
-            };
-            self.guidance.stop();
-            return self.report_value(p, value?, mode);
+            return self.solve_continuation(p, Epoch::default(), mode);
         }
 
         if let Some(winner) = self.prepare_board_proofs(root)? {
