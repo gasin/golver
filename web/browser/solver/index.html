@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <base href="../">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-en="golver — Proof-based tsumego solver">golver — 詰碁の死活解析</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./preview.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-bar service-bar">
+      <div class="brand"><h1><a href="./" title="トップへ" data-en-title="Home">golver</a></h1></div>
+      <div class="site-nav">
+        <button id="toggle-solve-settings" data-icon="settings" aria-haspopup="dialog" aria-controls="solve-settings"><span data-en="Memory limit">メモリ上限</span></button>
+        <button id="show-help" aria-haspopup="dialog" aria-controls="help-dialog" data-icon="help"><span data-en="Help">ヘルプ</span></button>
+        <button type="button" id="language" data-icon="language"><span>English</span></button>
+      </div>
+    </div>
+  </header>
+
+  <dialog id="solve-settings" class="settings-dialog" aria-labelledby="memory-settings-heading">
+    <form method="dialog" class="memory-settings">
+      <label id="memory-settings-heading" for="memory-limit"><span data-en="Memory limit">メモリ上限</span></label>
+      <select id="memory-limit">
+        <option value="128">128 MiB</option>
+        <option value="256" selected>256 MiB</option>
+        <option value="512">512 MiB</option>
+        <option value="1024">1 GiB</option>
+        <option value="2048">2 GiB</option>
+      </select>
+      <button type="submit" data-icon="cancel"><span data-en="Close">閉じる</span></button>
+    </form>
+  </dialog>
+  <!-- mobile-panel -->
+  <main id="workspace" data-mode="view">
+    <div class="mobile-toolbar">
+      <a id="mobile-home" href="./" aria-label="トップへ" data-en-label="Home" title="トップへ" data-en-title="Home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></svg>
+      </a>
+      <div id="mobile-picker"><span id="mobile-title" aria-hidden="true"></span></div>
+      <div id="mobile-create"></div>
+      <button id="more" aria-haspopup="dialog" aria-controls="more-menu" aria-label="その他" data-en-label="More">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h.01M12 12h.01M20 12h.01"/></svg>
+      </button>
+    </div>
+    <dialog id="more-menu" aria-label="その他" data-en-label="More">
+      <p id="menu-title" hidden></p>
+      <button class="dismiss" data-icon="cancel"><span data-en="Close">閉じる</span></button>
+    </dialog>
+    <div class="workspace-heading">
+      <div id="library" class="library">
+        <label for="example"><span data-en="Select problem">問題を選ぶ</span></label>
+        <select id="example" aria-label="問題を選ぶ" data-en-label="Select problem"></select>
+        <span id="edit-title" hidden></span>
+      </div>
+      <button id="new-problem" aria-haspopup="dialog" aria-controls="new-dialog" disabled data-icon="plus"><span data-en="New problem">新規作成</span></button>
+    </div>
+    <div class="problem-modes">
+      <button id="edit-mode" disabled><span data-en="Edit">編集</span></button>
+      <button id="analysis-mode" disabled><span data-en="Analyze">解析</span></button>
+      <button id="share" aria-haspopup="dialog" disabled data-icon="share"><span data-en="Share">共有</span></button>
+    </div>
+
+    <p id="notice" class="notice" role="status"></p>
+    <dialog id="new-dialog" class="settings-dialog transfer" aria-labelledby="new-heading">
+      <form method="dialog">
+        <h2 id="new-heading" data-en="New problem">新規作成</h2>
+        <button data-icon="cancel"><span data-en="Close">閉じる</span></button>
+      </form>
+      <button id="blank-problem" aria-haspopup="dialog" data-icon="create"><span data-en="Blank board">空の盤面から</span></button>
+      <button id="open-sgf" aria-haspopup="dialog" aria-controls="sgf-dialog" data-icon="file"><span data-en="Import SGF">SGFから読み込む</span></button>
+    </dialog>
+    <dialog id="sgf-dialog" class="settings-dialog transfer" aria-labelledby="sgf-heading">
+      <form method="dialog">
+        <h2 id="sgf-heading" data-en="Import SGF">SGFから読み込む</h2>
+        <button data-icon="cancel"><span data-en="Close">閉じる</span></button>
+      </form>
+      <input type="file" accept=".sgf,application/x-go-sgf" id="sgf-file" aria-label="SGF">
+      <textarea id="sgf-input" rows="4" placeholder="SGF を貼り付けるか、ファイルをドロップ" data-en-placeholder="Paste SGF or drop a file" aria-label="SGF" spellcheck="false"></textarea>
+      <p id="sgf-error" class="notice" role="alert"></p>
+      <button id="import-sgf" class="primary" aria-haspopup="dialog" data-en="Next">次へ</button>
+    </dialog>
+    <dialog id="name-dialog" class="settings-dialog transfer" aria-labelledby="name-heading">
+      <form id="name-form">
+        <h2 id="name-heading"><label for="problem-title" data-en="Problem name">問題名</label></h2>
+        <input type="text" id="problem-title" maxlength="80" autocomplete="off" autofocus>
+        <div class="actions">
+          <button type="button" id="cancel-name" data-en="Cancel">キャンセル</button>
+          <button type="submit" id="confirm-name" class="primary" data-en="Create">作成</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="discard-dialog" class="settings-dialog transfer" aria-labelledby="discard-heading">
+      <h2 id="discard-heading" data-en="Discard unsaved changes?">未保存の変更を破棄しますか？</h2>
+      <form method="dialog" class="actions">
+        <button autofocus value="keep" data-en="Keep editing">編集を続ける</button>
+        <button value="discard" data-en="Discard">破棄する</button>
+      </form>
+    </dialog>
+    <!-- share-dialog -->
+    <div class="layout">
+      <section class="panel board-panel" aria-labelledby="board-heading">
+        <div id="board-top">
+          <header class="board-header">
+            <h2 id="board-heading" class="sr-only" data-en="Board">盤面</h2>
+            <div class="board-meta">
+              <p id="turn" class="board-turn"></p>
+              <div id="board-options" class="board-options" hidden>
+                <label><span data-en="Size">盤サイズ</span> <select id="board-size"></select></label>
+                <label><span class="sr-only" data-en="First move">初手</span> <select id="to-play"><option value="B" data-en="Black first">黒先</option><option value="W" data-en="White first">白先</option></select></label>
+              </div>
+            </div>
+          </header>
+          <div id="edit-actions" class="actions" hidden>
+            <button type="button" id="cancel-edit" data-icon="cancel"><span data-en="Cancel">キャンセル</span></button>
+            <button type="button" id="save" class="primary" disabled data-icon="save"><span data-en="Save">保存</span></button>
+          </div>
+        </div>
+        <div id="board-tools" hidden>
+          <fieldset class="tools" aria-label="盤面の編集操作" data-en-label="Board tools">
+            <div class="tool-grid">
+              <label title="黒石" data-en-title="Black"><input type="radio" name="tool" value="B"><span data-en="Black">黒石</span></label>
+              <label title="白石" data-en-title="White"><input type="radio" name="tool" value="W"><span data-en="White">白石</span></label>
+              <label data-icon="erase"><input type="radio" name="tool" value="erase"><span data-en="Erase">消す</span></label>
+              <label data-icon="target"><input type="radio" name="tool" value="target"><span data-en="Target">対象石</span></label>
+              <label data-icon="area"><input type="radio" name="tool" value="moves" checked><span data-en="Area">範囲指定</span></label>
+              <label data-icon="point"><input type="radio" name="tool" value="point"><span data-en="Point">個別指定</span></label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="board-scroll" tabindex="0" aria-label="碁盤" data-en-label="Go board" aria-describedby="board-description" role="region">
+          <!-- board-frame -->
+        </div>
+        <!-- play-controls -->
+        <p id="board-description" class="sr-only"></p>
+        <!-- reader -->
+      </section>
+    </div>
+  </main>
+
+  <!-- HELP -->
+  <p data-en="Use Area to select a chain or a connected region of empty points. Use Point to select one intersection. Select again to remove it.">着手範囲は「範囲指定」で石の連やつながった空点ごとに、「個別指定」で1点ずつ選択します。再度選択すると解除できます。</p>
+  <!-- /HELP -->
+</body>
+</html>

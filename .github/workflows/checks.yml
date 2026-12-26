@@ -19,7 +19,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
       - run: rustup toolchain install
-      - run: node --test web/practice/reply.test.mjs
+      - run: node --test web/browser/*.test.mjs web/practice/*.test.mjs
       - run: cargo fmt --all -- --check
       - run: cargo test --workspace --release --locked
       - name: Check private-data exclusions and benchmark tools

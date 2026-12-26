@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readDiagram, readLink, problemUrl } from './browser/problem.js';
+import { solverError } from './browser/solver-messages.js';
 import { editorSetup } from './browser/setup.js';
 import { calculateInitialValues, initialValueText } from './browser/initial-values.js';
 
@@ -15,6 +17,22 @@ const existing = await readdir(examples);
 const displayValue = v => Array.isArray(v) ? `Ko(${v.join(',')})` : v;
 const index = [];
 const published = new Set();
+
+// Exercise the same Wasm entry point used when switching from Edit to Analyze.
+// A changed diagnostic must not silently fall back to a generic error.
+for (const [diagram, ja, en] of [
+  ['(;SZ[3]AB[aa]XQ[bb])', /対象石/, /target stone/],
+  ['(;SZ[3]AB[aa]TR[aa])', /着手範囲/, /playing area/],
+  ['(;SZ[3]AB[aa]AW[ba][ab]TR[aa]XQ[bb])', /呼吸点/, /liberties/],
+  ['(;SZ[19]AB[aa]TR[aa]XQ[ss])', /128交点/, /128 intersections/],
+]) {
+  const setup = JSON.stringify(readDiagram(diagram));
+  assert.throws(() => wasm.preview_continuation(setup, '[]'), error => {
+    assert.match(solverError(error, 'ja'), ja);
+    assert.match(solverError(error, 'en'), en);
+    return true;
+  }, diagram);
+}
 
 function verifyTrace(canonical, trace, label) {
   assert.ok(trace, label);
@@ -76,6 +94,7 @@ for (const fixture of fixtures) {
     const [point, value] = JSON.parse(progress);
     notifiedMoves.push([point, initialValueText(value)]);
   }));
+  assert.deepEqual(readDiagram(initialValues.sgf), editorSetup(canonical), id);
   const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
   assert.equal(notifiedMoves.length, Object.keys(expectedMoves).length, `${id} initial value notifications`);
   assert.deepEqual(Object.fromEntries(notifiedMoves), expectedMoves, `${id} initial value notifications`);
@@ -84,6 +103,13 @@ for (const fixture of fixtures) {
     const prefix = [null, null, 'ba', 'ca'];
     const replayed = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), 'initial-values'));
     await verifySplit(setup, prefix, replayed);
+    const url = await problemUrl('https://example.org/solver/', { sgf: initialValues.sgf, moves: prefix });
+    const link = await readLink(new URL(url).hash);
+    const restored = JSON.parse(wasm.preview_continuation(
+      JSON.stringify(link.setup), JSON.stringify(link.moves), 'initial-values'));
+    for (const key of ['board', 'turn', 'legal_moves', 'revisits', 'initial', 'result', 'ko']) {
+      assert.deepEqual(restored[key], replayed[key], key);
+    }
   }
   const url = `./examples/${id}.sgf`;
   const path = resolve(output, url);

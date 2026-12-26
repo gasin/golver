@@ -10,12 +10,17 @@ export const t = (ja, en) => language === 'ja' ? ja : en;
 // Bind only static labels and links. The board and user-entered problem names stay intact.
 const labels = [];
 for (const element of document.querySelectorAll('[data-en], [data-en-label], [data-en-title], [data-en-placeholder], [data-en-href]')) {
-  for (const [attr, property] of [['en', 'textContent'], ['enLabel', 'ariaLabel'],
+  for (const [attr, property] of [['en', 'textContent'], ['enLabel', 'aria-label'],
     ['enTitle', 'title'], ['enPlaceholder', 'placeholder'], ['enHref', 'href']]) {
     const en = element.dataset[attr];
     if (en === undefined) continue;
-    const ja = element[property];
-    labels.push(() => { element[property] = t(ja, en); });
+    if (property === 'textContent') {
+      const ja = element.textContent;
+      labels.push(() => { element.textContent = t(ja, en); });
+    } else {
+      const ja = element.getAttribute(property);
+      labels.push(() => element.setAttribute(property, t(ja, en)));
+    }
   }
 }
 
@@ -34,7 +39,8 @@ function apply() {
     link.href = url;
   }
   if (toggle) {
-    toggle.textContent = t('English', '日本語');
+    const label = toggle.querySelector('span') ?? toggle;
+    label.textContent = t('English', '日本語');
     toggle.lang = t('en', 'ja');
   }
 }
@@ -48,36 +54,3 @@ toggle?.addEventListener('click', () => {
   document.dispatchEvent(new Event('golver-language'));
 });
 apply();
-
-const titles = {
-  seki: 'Seki', ko: 'Direct ko', 'two-stage': 'Two-stage ko',
-  approach: 'One-step approach ko', 'approach-two-stage': 'Two-stage approach ko',
-  mannen: 'Ten-thousand-year ko', 'mannen-2': 'Ten-thousand-year ko 2',
-  'mannen-3': 'Ten-thousand-year ko with an outside liberty',
-  bent: 'Bent four in the corner', chosei: 'Eternal life (chosei)',
-  'mannen-beta': 'Complex ko',
-};
-
-export function exampleTitle(fixture) {
-  if (!fixture) return '';
-  const title = titles[fixture.spec_example] ?? fixture.title
-    .replace(/^サンプル/, 'Sample ').replace(/^3×3の詰碁/, '3×3 tsumego ');
-  return t(fixture.title, title);
-}
-
-const errors = {
-  'メモリ上限に達しました。': 'Memory limit reached.',
-  'ソルバを読み込めませんでした。もう一度お試しください。': 'Could not load the solver. Please try again.',
-  '盤サイズが無効です': 'Invalid board size.',
-  '対象の石を指定してください': 'Select a target stone.',
-  '着手範囲を指定してください': 'Select the playing area.',
-  'その交点には着手できません。': 'You cannot play there.',
-  'すでに終端に達しています。': 'The position is already settled.',
-  '着手点が盤の外にあります': 'The move is outside the board.',
-  '実行モードが無効です': 'Invalid solver mode.',
-};
-
-export function solverError(message) {
-  const detail = message.replace(/^Error: /, '');
-  return t(message, errors[detail] ?? detail.replace('交点の指定が無効です', 'Invalid point'));
-}
