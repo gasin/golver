@@ -1000,7 +1000,8 @@ impl<'a> Search<'a> {
         graph.expand_or_win(&mut self.board, id as usize, true)
     }
 
-    fn immediate_board_win(&mut self, mover: Side, children: &[Child]) -> Result<Option<Move>> {
+    fn immediate_board_win(&mut self, p: Position, children: &mut [Child]) -> Result<Option<Move>> {
+        let mover = p.config.turn;
         if let Some(child) = children.iter().find(|child| child.priority == 0) {
             return Ok(Some(child.movement));
         }
@@ -1010,12 +1011,15 @@ impl<'a> Search<'a> {
         // The completed graph already has every terminal. The unfinished
         // graph can inspect an edge's board without entering its history.
         for child in children {
-            // Existing nodes still get the full early terminal check.
-            // A deferred placement has already been ruled out as a one-ply win.
-            let Some(id) = child.node.map(|node| node as usize) else {
-                continue;
+            let result = match (child.node, p.node, mover) {
+                (Some(id), _, _) => graph.inspect_child_terminal(&mut self.board, id as usize)?,
+                (None, Some(parent), Side::Defense) => {
+                    graph.inspect_deferred_defense(&mut self.board, parent, child)?
+                }
+                // Generation already ruled out an immediate win for deferred attacks.
+                _ => continue,
             };
-            let Some(winner) = graph.inspect_child_terminal(&mut self.board, id)? else {
+            let Some(winner) = result else {
                 continue;
             };
             if self.solving_demand_root && graph.root_winner().is_some() {

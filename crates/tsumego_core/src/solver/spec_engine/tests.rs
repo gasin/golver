@@ -492,11 +492,8 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
         assert!(!search.pending_graph.as_ref().unwrap().nodes[node].expanded());
 
         // Resolve board terminals separately to count only recursive reads.
-        let children = search.children(next).unwrap();
-        assert_eq!(
-            search.immediate_board_win(next.config.turn, &children),
-            Ok(None)
-        );
+        let mut children = search.children(next).unwrap();
+        assert_eq!(search.immediate_board_win(next, &mut children), Ok(None));
         let expanded = search.board.metrics.board_states;
         let evaluated = search.board.metrics.rule_states;
         assert_eq!(search.compare_position(next, &mut epoch, &q), Ok(bound));
@@ -1472,23 +1469,23 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
         node: Some(0),
         ..Position::root(root)
     };
-    let children = search.children(position).unwrap();
+    let mut children = search.children(position).unwrap();
     let capture = children
         .iter()
         .find(|child| child.movement == Move::Play(8))
         .unwrap();
     assert_ne!(capture.priority, 0);
+    let id = capture.node.unwrap() as usize;
     assert_eq!(
-        search.immediate_board_win(Side::Defense, &children),
+        search.immediate_board_win(position, &mut children),
         Ok(Some(Move::Play(8)))
     );
     let graph = search.pending_graph.as_ref().unwrap();
-    let id = capture.node.unwrap() as usize;
     assert_eq!(graph.known_terminal(id), Some(Some(Side::Defense)));
     assert_eq!(graph.phase_proof(id, false).unwrap().distance, 0);
     let charged = search.board.metrics.rule_states;
     assert_eq!(
-        search.immediate_board_win(Side::Defense, &children),
+        search.immediate_board_win(position, &mut children),
         Ok(Some(Move::Play(8)))
     );
     assert_eq!(search.board.metrics.rule_states, charged);

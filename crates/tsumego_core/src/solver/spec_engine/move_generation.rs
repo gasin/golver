@@ -41,17 +41,16 @@ impl Search<'_> {
     pub(super) fn graph_child(&self, c: Config, edge: &super::board_graph::BoardEdge) -> Child {
         let movement = edge.movement();
         let (node, config, winner) = if edge.deferred() {
-            // A deferred attack only adds one stone and clears the ban.
-            debug_assert_eq!(c.turn, Side::Attack);
+            // A deferred move only adds one stone and clears the ban.
             let Move::Play(q) = movement else {
                 unreachable!()
             };
             let mut config = Config {
-                turn: Side::Defense,
+                turn: c.turn.other(),
                 ban: None,
                 ..c
             };
-            config.board.0[Side::Attack as usize] |= 1 << q;
+            config.board.0[c.turn as usize] |= 1 << q;
             (None, config, None)
         } else if let Some(graph) = &self.pending_graph {
             let child = edge.child() as usize;

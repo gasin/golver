@@ -4,7 +4,7 @@ use super::{
         board_proofs, BoardEdge, BoardGraph, BoardIndex, BoardNodes, BoardProof, Parents,
         RootProofs,
     },
-    BoardContext, BoardMove, Config, Move, Result, Side,
+    BoardContext, BoardMove, Child, Config, Move, Result, Side,
 };
 pub(super) struct BoardBuilder {
     index: BoardIndex,
@@ -224,13 +224,12 @@ impl BoardBuilder {
                 };
             let child_id = if self.defer_placements
                 && local.board == child.config.board
-                && check_death
+                && id != 0
                 && point.is_some()
                 && child.terminal.is_none()
-                && config.board.stones(Side::Defense) == child.config.board.stones(Side::Defense)
+                && config.board.stones(config.turn.other())
+                    == child.config.board.stones(config.turn.other())
             {
-                // The attacker did not capture and cannot win on this move.
-                // Keep known transpositions visible. Test for life on first use.
                 self.index
                     .existing_ordinary(child.config)
                     .unwrap_or(BoardEdge::DEFERRED)
@@ -270,6 +269,46 @@ impl BoardBuilder {
         Ok(None)
     }
 
+    fn edge_index(&self, parent: u32, movement: Move) -> usize {
+        self.nodes[parent as usize]
+            .edges()
+            .find(|&i| self.edges[i].movement() == movement)
+            .expect("generated child")
+    }
+
+    // Run the usual one-ply check in move order. Only a terminal or an
+    // existing transposition needs an ID before recursive traversal.
+    pub(super) fn inspect_deferred_defense(
+        &mut self,
+        ctx: &mut BoardContext,
+        parent: u32,
+        child: &mut Child,
+    ) -> Result<Option<Side>> {
+        debug_assert_eq!(child.config.turn, Side::Attack);
+        let index = self.edge_index(parent, child.movement);
+        if self.edges[index].checked_nonterminal() {
+            return Ok(None);
+        }
+        let terminal = if self.index.existing_ordinary(child.config).is_some() {
+            None
+        } else {
+            ctx.charge_rule()?;
+            let Some(winner) = ctx.terminal(child.config, ctx.grid.terminal_area.is_some())? else {
+                self.edges[index].mark_nonterminal();
+                return Ok(None);
+            };
+            Some(winner)
+        };
+        let id = self.attach_edge(parent, index, child.config, &mut ctx.metrics.board_layouts)?;
+        child.node = Some(id);
+        if let Some(winner) = terminal {
+            let slot = &mut self.index.terminals[self.nodes[id as usize].board_id as usize];
+            debug_assert!(slot.is_none_or(|saved| saved == Some(winner)));
+            *slot = Some(Some(winner));
+        }
+        self.inspect_child_terminal(ctx, id as usize)
+    }
+
     pub(super) fn materialize(
         &mut self,
         parent: u32,
@@ -277,21 +316,33 @@ impl BoardBuilder {
         config: Config,
         layouts: &mut u64,
     ) -> Result<u32> {
+        self.attach_edge(parent, self.edge_index(parent, movement), config, layouts)
+    }
+
+    fn attach_edge(
+        &mut self,
+        parent: u32,
+        index: usize,
+        config: Config,
+        layouts: &mut u64,
+    ) -> Result<u32> {
         debug_assert!(self.defer_placements);
         let node = &self.nodes[parent as usize];
-        let index = node
-            .edges()
-            .find(|&i| self.edges[i].movement() == movement)
-            .expect("generated child");
         let edge = &self.edges[index];
         // A recursive visit can have resolved this edge under a different history.
         if !edge.deferred() {
             return Ok(edge.child());
         }
         let paid = edge.requires_ko(node.ban());
+        let checked_nonterminal = edge.checked_nonterminal();
         let child = self.register_position(config, layouts)?;
-        debug_assert_eq!(config.turn, Side::Defense);
-        self.nodes[child as usize].mark_death_checked();
+        if config.turn == Side::Defense {
+            self.nodes[child as usize].mark_death_checked();
+        } else if checked_nonterminal {
+            let slot = &mut self.index.terminals[self.nodes[child as usize].board_id as usize];
+            debug_assert!(slot.is_none_or(|saved| saved.is_none()));
+            slot.get_or_insert(None);
+        }
         self.edges[index].attach(child);
         if let Some(proofs) = &mut self.root_proofs {
             proofs.attach(parent, child, &self.nodes)?;

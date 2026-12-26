@@ -570,3 +570,73 @@ fn wall_boundary_distinguishes_a_reachable_notch() {
         grid.project_sealed_area(make(right))
     );
 }
+
+#[test]
+fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
+    let root = Config {
+        board: Board([0, 1 << 12]),
+        goals: 1 << 12,
+        turn: Side::Attack,
+        ban: None,
+    };
+    let defense = Config {
+        turn: Side::Defense,
+        ..root
+    };
+    let mut search = Search::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 10000, true);
+    let ctx = &mut search.board;
+    let mut graph = BoardBuilder::for_initial_values(ctx, &Position::root(root)).unwrap();
+    let parent = graph
+        .register_position(defense, &mut ctx.metrics.board_layouts)
+        .unwrap();
+    let after = |q: usize| Config {
+        board: Board([0, (1 << 12) | (1u128 << q)]),
+        ..root
+    };
+    let existing = graph
+        .register_position(after(0), &mut ctx.metrics.board_layouts)
+        .unwrap();
+    graph.expand(ctx, parent as usize).unwrap();
+    let moves = &graph.edges[graph.nodes[parent as usize].edges()];
+    let edge = |m| moves.iter().find(|e| e.movement() == m).unwrap();
+    assert_eq!(edge(Move::Play(0)).child(), existing);
+    assert_eq!(edge(Move::Pass).child(), 0);
+    let play = Move::Play(11);
+    assert!(edge(play).deferred());
+    assert!(graph.index.existing_ordinary(after(11)).is_none());
+    assert!(graph.proof(parent as usize).is_none());
+    search.pending_graph = Some(Box::new(graph));
+    let p = Position {
+        node: Some(parent),
+        ..Position::root(defense)
+    };
+    let mut children = search.children(p).unwrap();
+    let child = children.iter_mut().find(|m| m.movement == play).unwrap();
+    assert_eq!(child.config, after(11));
+    assert_eq!(child.node, None);
+
+    // Running out of budget must not mark the placement as checked.
+    let graph = search.pending_graph.as_mut().unwrap();
+    search.board.remaining = 0;
+    assert_eq!(
+        graph.inspect_deferred_defense(&mut search.board, parent, child),
+        Err("work limit reached")
+    );
+    search.board.remaining = 100;
+    assert_eq!(search.immediate_board_win(p, &mut children), Ok(None));
+    let graph = search.pending_graph.as_ref().unwrap();
+    assert!(graph.index.existing_ordinary(after(11)).is_none());
+    assert!(graph.proof(parent as usize).is_none());
+    search.board.remaining = 0;
+    assert_eq!(search.immediate_board_win(p, &mut children), Ok(None));
+    let child = children.iter().find(|m| m.movement == play).unwrap();
+    let next = search.child_position(p, child).unwrap();
+    let id = next.node.unwrap() as usize;
+    let graph = search.pending_graph.as_mut().unwrap();
+    assert_eq!(graph.config(id), after(11));
+    assert_eq!(graph.known_terminal(id), Some(None));
+    assert_eq!(
+        graph.inspect_child_terminal(&mut search.board, id),
+        Ok(None)
+    );
+}

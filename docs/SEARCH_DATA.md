@@ -39,7 +39,7 @@ A position adds turn and ko ban to a layout ID. Without a ban, index two `u32` s
 | Record | Bytes | Encoding |
 | --- | ---: | --- |
 | `BoardNode` | 12 | Four-byte layout ID. Metadata uses 40 bits for edge offset, 8 for count, 1 for threat move presence, 2 for terminal status, 8 for ban, 1 for turn and 1 for completed enclosure check |
-| `BoardEdge` | 6 | Four-byte child ID and two bytes for point (0–127 or pass 128) and flags for irreversible, conditionally irreversible and large self-atari moves |
+| `BoardEdge` | 6 | Four-byte child ID and two bytes for point (0–127 or pass 128) and flags for irreversible, conditionally irreversible, large self-atari and checked nonterminal moves |
 
 An all-ones offset denotes an unexpanded node. A move at the banned point needs a threat. Subtract its presence from the count when threats are disabled. Keep outgoing edges contiguous. Allocate positions, growing proofs, terminal statuses and ban-free ID pairs in blocks of 4,096 to avoid copying large arrays.
 
@@ -54,11 +54,12 @@ Cache unchecked, ongoing, alive or dead per layout. Share life checks across sep
 Only intermediate replies in shared first-move mode qualify. Evaluate all displayed moves normally.
 
 - Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks.
-- Defer new noncapturing attacking placements after checking death only if R4 leaves the layout unchanged. Life can wait. Register defense, captures and passes immediately.
+- Register passes, captures, known terminals and R4 layout changes immediately. Link existing positions. Other new placements on either side can wait.
+- For attacks, generation rules out immediate death. Check life on traversal. For defenses, keep the usual one-ply check in move order. Attach a terminal immediately. Otherwise remember the negative check on the edge and transfer it to the layout on traversal.
 - Keep the edge with child ID `u32::MAX`. Reconstruct by adding one stone, switching turn and clearing the ban. Count pending replies when proving all moves.
 - On traversal assign an ID and link parent and child once before reuse or revisit checks. Exclude threat moves from proofs without threats.
 
-`board_layouts` counts registered layouts only. Timing of proof propagation can change expansion counts and order.
+`board_layouts` counts registered layouts only. Two pending edges to the same layout can repeat the terminal check. Until attachment, a proof found through another parent cannot propagate along that edge. This can change search order and the amount of work before a cutoff.
 
 ## History and resources
 

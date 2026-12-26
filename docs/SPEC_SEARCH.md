@@ -91,7 +91,7 @@ Check compatible proofs and immediate terminal wins before hints or CNN scoring.
 10. Pass.
 11. Plays forming chains of three or more with one liberty.
 
-Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refuting reply at B can promote playing B first within unvisited moves of the same class 1–6. Leave suspended branches and displayed move order unchanged. Noncapturing, nonterminal attacking replies may use [deferred registration](SEARCH_DATA.md#deferred-registration).
+Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refuting reply at B can promote playing B first within unvisited moves of the same class 1–6. Leave suspended branches and displayed move order unchanged. Noncapturing replies by either side may use [deferred registration](SEARCH_DATA.md#deferred-registration).
 
 [Reply scores](../crates/tsumego_core/src/solver/spec_engine/reply_history.rs) key on side, previous point including pass and reply point. Skip missing predecessors and pass replies. Reward a favorable comparison after new expansion. Penalize outright loss only. Subtract $s/8$ rounded toward zero from score $s$, then add or subtract 128. Stably sort ordinary rank $i$ by increasing $256i - s$ using generation-time scores across suspensions. Share hints across histories, always recomputing values.
 

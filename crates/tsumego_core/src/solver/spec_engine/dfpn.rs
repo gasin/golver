@@ -515,7 +515,7 @@ impl Search<'_> {
                 let mut children = self.children(p)?;
                 let mut losses = [false; 129];
                 if let Some(m) = self
-                    .immediate_board_win(side, &children)?
+                    .immediate_board_win(p, &mut children)?
                     .or_else(|| self.prove_children(p, epoch, &children, &mut losses))
                 {
                     *reply = Some(m);

@@ -808,6 +808,18 @@ impl BoardEdge {
     // Node allocation checks the one-based encoding, so this cannot be a real ID.
     pub(super) const DEFERRED: u32 = u32::MAX;
 
+    // This edge can remember a negative terminal check without a layout ID.
+    const NONTERMINAL: u16 = 1 << 11;
+
+    pub(super) fn mark_nonterminal(&mut self) {
+        debug_assert!(self.deferred());
+        self.move_and_flags |= Self::NONTERMINAL;
+    }
+
+    pub(super) fn checked_nonterminal(&self) -> bool {
+        self.move_and_flags & Self::NONTERMINAL != 0
+    }
+
     pub(super) fn deferred(&self) -> bool {
         self.child == Self::DEFERRED
     }
