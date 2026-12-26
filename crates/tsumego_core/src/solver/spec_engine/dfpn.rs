@@ -78,7 +78,7 @@ impl Branch {
                 .expect("generated move survives suspension");
         };
         let offset = self.offset.expect("graph branch has a parent edge");
-        let edge = &search.graph_edges(parent as usize)[usize::from(offset)];
+        let edge = &search.graph.edges(parent as usize)[usize::from(offset)];
         debug_assert_eq!(move_slot(edge.movement()), usize::from(self.slot));
         search.graph_child(p.config, edge, offset)
     }
@@ -407,20 +407,12 @@ impl Search<'_> {
                 }
                 if entry && pending.is_none() && self.board.grid.x2_bent_four_dead(p.config) {
                     Some(Value::Dead)
-                } else if self.has_complete_graph(p)
-                    && !p.resources.pass
-                    && !p.resources.ko
-                    && self
-                        .proof(p)
-                        .is_none_or(|proof| proof.winner == Side::Defense)
-                {
-                    // Outside the complete Dead attractor the defender can
-                    // force either board life or a resource-free repetition.
+                } else if self.graph.lives_without_resources(p) {
                     Some(Value::Alive)
                 } else if let Some(proof) = self.accepted_proof(p, epoch) {
                     Some(board_result(proof.winner))
                 } else {
-                    let prefix = epoch.push(p, self.proof(p));
+                    let prefix = epoch.push(p, self.graph.fixed_proof(p));
                     let r = self.df_search(p, epoch, q, limit, pending, reply, previous);
                     epoch.pop(p, prefix);
                     r?
@@ -740,7 +732,7 @@ mod tests {
 
     #[test]
     fn a_cached_reply_loss_requires_a_history_reset_and_the_same_phase() {
-        use super::super::{Board, BoardBuilder, Config, Grid, ProofMode, RootGoal};
+        use super::super::{Board, BoardBuilder, Config, Grid, ProofMode, RootGoal, SearchGraph};
         let config = Config {
             board: Board([1, 2]),
             turn: Side::Defense,
@@ -761,7 +753,7 @@ mod tests {
         let node = graph
             .register_position(after, &mut search.board.metrics.board_layouts)
             .unwrap();
-        search.pending_graph = Some(Box::new(graph));
+        search.graph = SearchGraph::Building(Box::new(graph));
         let mut child = Child {
             edge_offset: None,
             movement: Move::Play(2),

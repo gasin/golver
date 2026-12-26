@@ -19,7 +19,7 @@ impl Search<'_> {
             return Ok(None);
         }
         self.prepare_demand(&mut p, &mut epoch, super::RootGoal::AllMoves)?;
-        epoch.push(p, self.proof(p));
+        epoch.push(p, self.graph.fixed_proof(p));
         let moves = self.opening_moves(p)?;
         let side = root.turn;
         let win = board_result(side);
@@ -87,7 +87,7 @@ impl Search<'_> {
     }
 
     pub(super) fn initial_in_history(&mut self, p: Position, mut epoch: Epoch) -> Result<Output> {
-        let prefix = epoch.push(p, self.proof(p));
+        let prefix = epoch.push(p, self.graph.fixed_proof(p));
         let result = self.evaluate_initial_moves(p, &mut epoch);
         // Partial results can still prove the root against the original prefix.
         epoch.pop(p, prefix);
@@ -167,7 +167,7 @@ impl Search<'_> {
             // Register the successor without extending the restricted root's
             // edges. A later return to that position uses the search rules.
             let node =
-                if let Some(graph) = &mut self.pending_graph {
+                if let Some(graph) = self.graph.builder_mut() {
                     Some(graph.register_position(
                         movement.config,
                         &mut self.board.metrics.board_layouts,

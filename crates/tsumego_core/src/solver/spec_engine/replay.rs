@@ -32,7 +32,7 @@ impl Search<'_> {
                     epoch = Epoch::default();
                 }
                 Inspection::Choose => {
-                    epoch.push(p, self.proof(p));
+                    epoch.push(p, self.graph.fixed_proof(p));
                     let mut children = self.children(p)?;
                     let hint = self.hints.get(p);
                     children

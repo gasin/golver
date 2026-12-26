@@ -23,6 +23,7 @@ mod move_hints;
 mod move_targets;
 mod replay;
 mod reply_history;
+mod search_graph;
 mod similar_order;
 mod spatial_order;
 mod training;
@@ -38,6 +39,7 @@ pub(super) use history::Ending;
 use history::{Inspection, Position, Resources};
 pub use history::{Rat, Value};
 use move_hints::MoveHints;
+use search_graph::SearchGraph;
 
 pub(super) type Bits = u128;
 pub(super) type Result<T> = std::result::Result<T, Stop>;
@@ -770,8 +772,7 @@ pub(super) struct Search<'a> {
         u8,
         &'a super::tsumego_spec::InitialValueObserver,
     )>,
-    board_graph: BoardGraph,
-    pending_graph: Option<Box<BoardBuilder>>,
+    graph: SearchGraph,
     solving_demand_root: bool,
     move_order: Option<MoveOrder<'a>>,
     board_examples: Option<BoardExamples>,
@@ -795,8 +796,7 @@ impl<'a> Search<'a> {
             initial_progress: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             initial_value_observer: None,
-            board_graph: BoardGraph::default(),
-            pending_graph: None,
+            graph: SearchGraph::Detached,
             solving_demand_root: false,
             move_order: None,
             board_examples: None,
@@ -834,20 +834,10 @@ impl<'a> Search<'a> {
     fn inspect(&mut self, p: Position, epoch: &Epoch) -> Result<Inspection> {
         self.board.charge_rule()?;
         let winner = match p.node {
-            Some(id) => match &mut self.pending_graph {
-                // Expansion already recorded this board as nonterminal. Only
-                // terminal discoveries can change the pending root proof.
-                Some(graph) if graph.expanded_nonterminal(id as usize) => None,
-                Some(graph) => {
-                    let winner = graph.terminal(&mut self.board, id as usize)?;
-                    if let Some(winner) = winner {
-                        graph.prove_terminal(id as usize, winner)?;
-                        graph.check_root_proof(self.solving_demand_root)?;
-                    }
-                    winner
-                }
-                None => self.board_graph.nodes[id as usize].terminal(),
-            },
+            Some(id) => {
+                self.graph
+                    .terminal(&mut self.board, id as usize, self.solving_demand_root)?
+            }
             None => self.board.terminal(p.config, true)?,
         };
         if let Some(winner) = winner {
@@ -862,7 +852,7 @@ impl<'a> Search<'a> {
     // Exact comparisons can return a one-move witness without storing its
     // edges. Reconstruction expands it normally when the line reaches it.
     fn expand_demand(&mut self, p: Position, shortcut: bool) -> Result<Option<Move>> {
-        let (Some(id), Some(graph)) = (p.node, self.pending_graph.as_mut()) else {
+        let (Some(id), Some(graph)) = (p.node, self.graph.builder_mut()) else {
             return Ok(None);
         };
         let id = id as usize;
@@ -906,30 +896,21 @@ impl<'a> Search<'a> {
             }
         }
         self.board.life_cache = HashMap::new();
-        self.board_graph = graph.finish();
-        self.hints.resize(self.board_graph.nodes.len());
+        self.hints.resize(graph.nodes.len());
+        self.graph = SearchGraph::Complete(Box::new(graph.finish()));
         Ok(None)
     }
 
-    fn proof(&self, p: Position) -> Option<BoardProof> {
-        if self.pending_graph.is_some() {
-            return None;
-        }
-        self.board_graph.proof(p.node? as usize, p.resources.ko)
-    }
-
-    fn has_complete_graph(&self, p: Position) -> bool {
-        p.node.is_some() && self.pending_graph.is_none()
-    }
-
     fn accepted_proof(&self, p: Position, epoch: &Epoch) -> Option<BoardProof> {
-        if let Some(graph) = &self.pending_graph {
+        if let Some(graph) = self.graph.builder() {
             let proof = graph.phase_proof(p.node? as usize, p.resources.ko)?;
             return epoch
                 .accepts_pending(graph, p.resources.ko, proof)
                 .then_some(proof);
         }
-        self.proof(p).filter(|&proof| epoch.accepts(proof))
+        self.graph
+            .fixed_proof(p)
+            .filter(|&proof| epoch.accepts(proof))
     }
 
     fn immediate_board_win(&mut self, p: Position, children: &mut [Child]) -> Result<Option<Move>> {
@@ -937,7 +918,7 @@ impl<'a> Search<'a> {
         if let Some(child) = children.iter().find(|child| child.priority == 0) {
             return Ok(Some(child.movement));
         }
-        let Some(graph) = self.pending_graph.as_mut() else {
+        let Some(graph) = self.graph.builder_mut() else {
             return Ok(None);
         };
         // The completed graph already has every terminal. The unfinished
@@ -973,7 +954,7 @@ impl<'a> Search<'a> {
     ) -> Option<Move> {
         let mover = p.config.turn;
         let phase = p.resources.index();
-        let graph = self.pending_graph.as_deref();
+        let graph = self.graph.builder();
         let mut least_ancestor_ranks = [None; 2];
         for child in children {
             let Some(node) = child.node else { continue };
@@ -987,10 +968,7 @@ impl<'a> Search<'a> {
                     continue;
                 }
             }
-            let proof = match graph {
-                Some(graph) => graph.phase_proof(node as usize, p.resources.ko),
-                None => self.board_graph.proof(node as usize, p.resources.ko),
-            };
+            let proof = self.graph.proof(node, p.resources.ko);
             let Some(proof) = proof else { continue };
             if !resets_history && proof.distance != 0 {
                 // Adjudicate a revisit before using a nonterminal proof.
@@ -1017,7 +995,7 @@ impl<'a> Search<'a> {
     fn child_position(&mut self, parent: Position, child: &Child) -> Result<Position> {
         let mut next = parent.child(child);
         if let (None, Some(parent_id), Some(graph)) =
-            (next.node, parent.node, self.pending_graph.as_mut())
+            (next.node, parent.node, self.graph.builder_mut())
         {
             // Resolve before looking up a value, checking a revisit or entering a new epoch.
             next.node =
@@ -1203,7 +1181,7 @@ impl<'a> Search<'a> {
                 graph.register_position(c, &mut self.board.metrics.board_layouts)
             })?;
             p.node = Some(0);
-            self.pending_graph = Some(Box::new(graph));
+            self.graph = SearchGraph::Building(Box::new(graph));
         }
         Ok(())
     }

@@ -444,7 +444,7 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
         };
         grid.validate(board, goals).unwrap();
         let mut search = Search::new(grid.clone(), 1000, ProofMode::BreadthFirst);
-        search.pending_graph = Some(Box::new(
+        search.graph = SearchGraph::Building(Box::new(
             BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap(),
         ));
         let parent = Position {
@@ -480,7 +480,7 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
             Ok(bound),
         );
         assert_eq!(search.board.metrics.board_states, expanded);
-        assert!(!search.pending_graph.as_ref().unwrap().nodes[node].expanded());
+        assert!(!search.graph.builder().unwrap().nodes[node].expanded());
 
         // Resolve board terminals separately to count only recursive reads.
         let mut children = search.children(next).unwrap();
@@ -753,7 +753,7 @@ fn an_upper_bound_of_dead_is_an_exact_cached_value() {
         ban: None,
         goals: 0,
     };
-    search.pending_graph = Some(Box::new(
+    search.graph = SearchGraph::Building(Box::new(
         BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap(),
     ));
     let p = Position {
@@ -1478,7 +1478,7 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
     position.resources.ko = false;
     position.node = Some(0);
     let graph = BoardBuilder::on_demand(&mut search.board, &position, RootGoal::AllMoves).unwrap();
-    search.pending_graph = Some(Box::new(graph));
+    search.graph = SearchGraph::Building(Box::new(graph));
     let mut children = search.children(position).unwrap();
     let capture = children
         .iter()
@@ -1490,7 +1490,7 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
         search.immediate_board_win(position, &mut children),
         Ok(Some(Move::Play(8)))
     );
-    let graph = search.pending_graph.as_ref().unwrap();
+    let graph = search.graph.builder().unwrap();
     assert_eq!(graph.known_terminal(id), Some(Some(Side::Defense)));
     assert_eq!(graph.phase_proof(id, false).unwrap().distance, 0);
     let charged = search.board.metrics.rule_states;
@@ -1543,13 +1543,11 @@ fn board_proof_checks_the_rank_and_ko_phase_of_prior_configurations() {
         distance: 1,
         ..proof
     };
-    search.board_graph.layouts.push(prior.layout());
-    search
-        .board_graph
-        .nodes
-        .push(BoardNode::new(prior, 0))
-        .unwrap();
-    search.board_graph.proofs = [vec![None], vec![Some(prior_proof)]];
+    let mut graph = BoardGraph::default();
+    graph.layouts.push(prior.layout());
+    graph.nodes.push(BoardNode::new(prior, 0)).unwrap();
+    graph.proofs = [vec![None], vec![Some(prior_proof)]];
+    search.graph = SearchGraph::Complete(Box::new(graph));
     let mut epoch = Epoch::default();
     let prior_on = Position {
         config: prior,
@@ -1557,7 +1555,7 @@ fn board_proof_checks_the_rank_and_ko_phase_of_prior_configurations() {
         ..p
     };
     assert!(epoch.accepts(proof));
-    let previous = epoch.push(prior_on, search.proof(prior_on));
+    let previous = epoch.push(prior_on, search.graph.fixed_proof(prior_on));
     assert!(!epoch.accepts(proof));
     assert!(epoch.accepts(BoardProof {
         winner: Side::Defense,
@@ -1576,7 +1574,7 @@ fn board_proof_checks_the_rank_and_ko_phase_of_prior_configurations() {
         ..prior_on
     };
     let mut after_retirement = Epoch::default();
-    after_retirement.push(prior_off, search.proof(prior_off));
+    after_retirement.push(prior_off, search.graph.fixed_proof(prior_off));
     assert!(after_retirement.accepts(proof));
 }
 
@@ -1603,7 +1601,7 @@ fn a_winning_move_cut_preserves_the_root_choices() {
     assert_eq!(actual.initial, expected.initial);
     assert!(actual.line.is_none());
 
-    let graph = search.pending_graph.as_ref().unwrap();
+    let graph = search.graph.builder().unwrap();
     let pass = graph.edges[graph.nodes[0].edges()]
         .iter()
         .find(|edge| edge.movement() == Move::Pass)

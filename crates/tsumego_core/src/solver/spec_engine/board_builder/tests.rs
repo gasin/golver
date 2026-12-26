@@ -1,6 +1,8 @@
 use super::super::board_graph::BoardNode;
 use super::*;
-use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position, ProofMode, Search, Step};
+use crate::solver::spec_engine::{
+    Board, Child, Epoch, Grid, Position, ProofMode, Search, SearchGraph, Step,
+};
 
 #[test]
 fn on_demand_proofs_only_apply_in_the_starting_ko_phase() {
@@ -123,7 +125,7 @@ fn check_deferred_attachment(ko: bool) {
         .register_position(attack, &mut ctx.metrics.board_layouts)
         .unwrap();
     graph.expand(ctx, id as usize).unwrap();
-    search.pending_graph = Some(Box::new(graph));
+    search.graph = SearchGraph::Building(Box::new(graph));
     let parent = Position {
         config: attack,
         node: Some(id),
@@ -135,7 +137,7 @@ fn check_deferred_attachment(ko: bool) {
     assert_eq!(children.iter().any(|c| c.movement == Move::Play(0)), ko);
     children.reverse();
     let pending = children.iter().find(|child| child.node.is_none()).unwrap();
-    let graph = search.pending_graph.as_mut().unwrap();
+    let graph = search.graph.builder_mut().unwrap();
     let ctx = &mut search.board;
     let before = graph.layout_count();
     let child = graph
@@ -194,7 +196,7 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
                 let mut s = Search::new(grid.clone(), 100000, ProofMode::BreadthFirst);
                 let mut graph = BoardBuilder::new(&mut s.board, root, RootGoal::AllMoves).unwrap();
                 graph.defer_placements = defer;
-                s.pending_graph = Some(Box::new(graph));
+                s.graph = SearchGraph::Building(Box::new(graph));
                 let p = Position {
                     node: Some(0),
                     ..Position::root(root)
@@ -332,7 +334,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         .expanded(1, &graph.nodes, &graph.edges, true)
         .unwrap();
     graph.prove_terminal(2, Side::Attack).unwrap();
-    search.pending_graph = Some(Box::new(graph));
+    search.graph = SearchGraph::Building(Box::new(graph));
 
     assert!(search.accepted_proof(current, &epoch).is_none());
     assert_eq!(
@@ -411,7 +413,7 @@ fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
     assert_eq!(search.board.metrics.board_layouts, 1);
     assert_eq!(search.board.metrics.board_states, 2);
 
-    search.pending_graph = Some(Box::new(graph));
+    search.graph = SearchGraph::Building(Box::new(graph));
     let root = Position {
         node: Some(0),
         ..Position::root(config)
@@ -669,7 +671,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     assert!(edge(play).deferred());
     assert!(graph.index.existing_ordinary(after(11)).is_none());
     assert!(graph.phase_proof(parent as usize, true).is_none());
-    search.pending_graph = Some(Box::new(graph));
+    search.graph = SearchGraph::Building(Box::new(graph));
     let p = Position {
         node: Some(parent),
         ..Position::root(defense)
@@ -680,7 +682,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     assert_eq!(child.node, None);
 
     // Running out of budget must not mark the placement as checked.
-    let graph = search.pending_graph.as_mut().unwrap();
+    let graph = search.graph.builder_mut().unwrap();
     search.board.remaining = 0;
     assert_eq!(
         graph.inspect_deferred_defense(&mut search.board, parent, child),
@@ -688,7 +690,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     );
     search.board.remaining = 100;
     assert_eq!(search.immediate_board_win(p, &mut children), Ok(None));
-    let graph = search.pending_graph.as_ref().unwrap();
+    let graph = search.graph.builder().unwrap();
     assert!(graph.index.existing_ordinary(after(11)).is_none());
     assert!(graph.phase_proof(parent as usize, true).is_none());
     search.board.remaining = 0;
@@ -696,7 +698,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     let child = children.iter().find(|m| m.movement == play).unwrap();
     let next = search.child_position(p, child).unwrap();
     let id = next.node.unwrap() as usize;
-    let graph = search.pending_graph.as_mut().unwrap();
+    let graph = search.graph.builder_mut().unwrap();
     assert_eq!(graph.config(id), after(11));
     assert_eq!(graph.known_terminal(id), Some(None));
     assert_eq!(

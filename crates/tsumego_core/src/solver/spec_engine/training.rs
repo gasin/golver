@@ -87,10 +87,7 @@ impl Search<'_> {
     }
 
     fn reference_history(&self, epoch: &Epoch) -> HashMap<Config, Visit> {
-        epoch.snapshot(|id| match &self.pending_graph {
-            Some(graph) => graph.config(id as usize),
-            None => self.board_graph.nodes[id as usize].config(&self.board_graph.layouts),
-        })
+        epoch.snapshot(|id| self.graph.child_data(id as usize).0)
     }
 
     pub(super) fn collect_move_targets(
