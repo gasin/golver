@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bestMoves, chooseReply, historyKey } from '../browser/practice-reply.js';
 
+import { analysisLine, replayLine } from './analysis.js';
+import { evaluatedMoves } from '../browser/practice-evaluation.js';
+import { moveEvaluation } from '../browser/move-evaluation.js';
 import { checkBook, loadBooks, serializeBooks } from './books.mjs';
 import { planReplies, practiceOrder, shortestLine } from './plan.mjs';
 import { blackChains } from './targets.mjs';
@@ -152,4 +155,86 @@ test('rank life and death by length, then ko by passes and length, with stable t
     'death', 'life', 'zero', 'zero longer', 'one', 'one tied', 'one longer', 'two',
   ]);
   assert.equal(input[0].id, 'two');
+});
+
+test('analysis separates each reply without changing practice history or grading', () => {
+  const history = [
+    {moves: [], current: 'start'},
+    {moves: ['aa', null], beforeReply: 'after aa', current: 'after pass', autoReply: 'ba', wrong: true},
+    {moves: ['aa', null, 'cc'], current: 'settled'},
+  ];
+  const original = structuredClone(history);
+  const line = analysisLine(history, false);
+  assert.deepEqual(line, [
+    {moves: [], current: 'start'},
+    {moves: ['aa'], current: 'after aa'},
+    {moves: ['aa', null], current: 'after pass'},
+    {moves: ['aa', null, 'cc'], current: 'settled'},
+  ]);
+  line.pop();
+  line.push({moves:['aa', null, 'dd'], current:'trial'});
+  line.length = 1;
+  assert.deepEqual(history, original);
+  assert.deepEqual(analysisLine(history.slice(0,2), true).at(-1), {moves:['aa'], current:'after aa'});
+});
+
+test('analysis uses the same move colors as the solver for either side', () => {
+  const ko = {result:'Ko', ko:['0','1','0','0'], initial:[]};
+  assert.equal(moveEvaluation(ko, 'Ko(0,1,0,0)', true), 'best');
+  assert.equal(moveEvaluation(ko, 'Ko(0,0,0,0)', true), 'ko');
+  assert.equal(moveEvaluation({result:'Alive',initial:[]}, 'Alive', false), 'loss');
+  assert.equal(moveEvaluation({result:'Dead',initial:[]}, 'Dead', true), 'loss');
+  assert.equal(moveEvaluation({result:'Dead',initial:[]}, 'Dead', false), 'best');
+});
+
+test('practice links restore changed replies, passes and grades without replacing moves', () => {
+  const read = moves => ({best:['aa'],legal:['aa','bb',null],moves});
+  const respond = moves => ({reply:'aa',current:read([...moves,'aa'])});
+  const moves = ['bb',null,'aa','aa'];
+  const {line, editingReply} = replayLine(moves,false,read,respond);
+  assert.equal(editingReply,false);
+  assert.equal(line.length,3);
+  assert.deepEqual(line.at(-1).moves,moves);
+  assert.equal(line.at(-1).wrong,true);
+  assert.equal(line[1].autoReply,'aa');
+  assert.deepEqual(line[1].beforeReply.moves,['bb']);
+  assert.deepEqual(line[1].current.moves,['bb',null]);
+  const choosing = replayLine(['aa'],false,read,respond);
+  assert.equal(choosing.editingReply,true);
+  assert.deepEqual(choosing.line.at(-1).beforeReply.moves,['aa']);
+  const end = replayLine(['aa'],false,path=>path.length ? {best:[],legal:[]} : read(path),respond);
+  assert.equal(end.editingReply,false);
+  assert.deepEqual(end.line.at(-1).moves,['aa']);
+  assert.throws(()=>replayLine(['aa','cc'],false,read,respond));
+});
+
+test('analysis links restore one position per move without playing automatic replies', () => {
+  const read = moves => ({best:['aa'],legal:['aa',null],moves});
+  const {line} = replayLine([null,'aa',null],true,read,()=>assert.fail('automatic reply'));
+  assert.deepEqual(line.map(s=>s.moves),[[],[null],[null,'aa'],[null,'aa',null]]);
+});
+
+test('only analysis accepts partial scores and orders them for the player to move', () => {
+  const state = {
+    turn: 'W', result: 'Unknown', initial: null, legal_moves: ['aa', 'ab', 'ac', null],
+    initial_progress: [['aa', {result:'Alive'}], ['pass', {result:'Ko', ko:['0','1','0','0']}],
+      ['ab', {result:'Dead'}]],
+  };
+  const partial = evaluatedMoves(state, 'B', true);
+  assert.equal(partial.incomplete, true);
+  assert.deepEqual(partial.initial, [['ab','Dead'], ['pass','Ko(0,1,0,0)'], ['aa','Alive']]);
+  assert.deepEqual([...partial.marks], [['ab','best'], ['pass','ko'], ['aa','loss']]);
+  assert.equal(partial.best, undefined);
+  assert.throws(() => evaluatedMoves(state, 'B', false), /Incomplete move evaluation/);
+});
+
+test('a search with no scored moves differs from a settled position', () => {
+  const state = {turn:'B', result:'Alive', legal_moves:[null], initial:null};
+  const partial = evaluatedMoves(state, 'B', true);
+  assert.equal(partial.incomplete, true);
+  assert.deepEqual(partial.initial, []);
+  assert.throws(() => evaluatedMoves(state, 'B', false), /Incomplete move evaluation/);
+  const settled = {...state, legal_moves:[], initial:[]};
+  assert.equal(evaluatedMoves(settled, 'B', true).incomplete, false);
+  assert.deepEqual(evaluatedMoves(settled, 'B', false).best, []);
 });

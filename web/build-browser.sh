@@ -20,7 +20,7 @@ cargo build --locked --release -p tsumego_wasm --target wasm32-unknown-unknown \
 mkdir -p "$output/wasm" "$output/examples"
 wasm-bindgen --target web --no-typescript --out-dir "$output/wasm" \
     "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/tsumego_wasm.wasm"
-cp web/browser/{index.html,help.html,references.html,preview.js,i18n.js,initial-values.js,setup.js,style.css,worker.js} "$output/"
+cp web/browser/{help.html,references.html,preview.js,i18n.js,solver-messages.js,icons.js,mobile.js,analysis-ui.js,resources.js,move-evaluation.js,initial-values.js,problem.js,transfer.js,setup.js,style.css,worker.js} "$output/"
 cp LICENSE "$output/wasm/LICENSE"
 cargo about generate --locked --fail --manifest-path crates/tsumego_wasm/Cargo.toml \
     --target wasm32-unknown-unknown --config web/about.toml \

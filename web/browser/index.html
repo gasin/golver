@@ -3,117 +3,67 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title data-en="golver — Proof-based tsumego solver">golver — 詰碁の死活解析</title>
+  <title>golver</title>
+  <script>
+    // Problem links created before the solver moved to its own page.
+    function openLegacyProblem() {
+      const params = new URLSearchParams(location.search);
+      if (params.has('example') || params.has('edit') || location.hash.startsWith('#v1=')) {
+        location.replace('./solver/' + location.search + location.hash);
+      }
+    }
+    openLegacyProblem();
+    window.addEventListener('hashchange', openLegacyProblem);
+  </script>
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./preview.js"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
-<body>
-  <header class="site-header">
-    <div class="site-bar service-bar">
-      <div class="brand"><h1>golver</h1></div>
-      <nav class="service-switch" aria-label="サービス" data-en-label="Services">
-        <span aria-current="page" data-en="Solver">詰碁ソルバ</span>
-        <a href="./practice/" data-en="Problems">詰碁集</a>
-      </nav>
-      <button type="button" id="language">English</button>
-    </div>
-  </header>
-
-  <main id="workspace" data-mode="view">
-    <div class="workspace-heading">
-      <div id="library" class="library">
-        <label for="example"><span data-en="Problem">問題を選ぶ</span></label>
-        <select id="example"></select>
-      </div>
-      <button type="button" id="toggle-mode" disabled data-en="Edit board">盤面を編集</button>
-    </div>
-
-    <p id="notice" class="notice" role="status"></p>
-    <div class="layout">
-      <section class="panel board-panel" aria-labelledby="board-heading">
-        <header class="board-header">
-          <div class="board-title">
-            <h2 id="board-heading" data-en="Board">盤面</h2>
-            <input id="problem-title" type="text" maxlength="80" aria-label="問題名" data-en-label="Problem name" placeholder="問題名" data-en-placeholder="Problem name" hidden>
-          </div>
-          <div class="board-meta">
-            <p id="turn" class="board-turn"></p>
-            <div id="board-options" class="board-options" hidden>
-              <label><span data-en="Size">盤サイズ</span> <select id="board-size"></select></label>
-              <label><span data-en="First move">初手</span> <select id="to-play"><option value="B" data-en="Black">黒</option><option value="W" data-en="White">白</option></select></label>
-            </div>
-          </div>
-        </header>
-        <div id="board-tools" hidden>
-          <fieldset class="tools" aria-label="盤面の編集操作" data-en-label="Board tools">
-            <div class="tool-grid">
-              <label><input type="radio" name="tool" value="B"><span data-en="Black">黒石</span></label>
-              <label><input type="radio" name="tool" value="W"><span data-en="White">白石</span></label>
-              <label><input type="radio" name="tool" value="erase"><span data-en="Erase">石を消す</span></label>
-              <label><input type="radio" name="tool" value="target"><span data-en="Target">生存対象</span></label>
-              <label><input type="radio" name="tool" value="moves" checked><span data-en="Area">着手点</span></label>
-            </div>
-          </fieldset>
-          <p id="edit-note" class="muted" aria-live="polite"></p>
+<body class="home">
+  <!-- SITE HEADER -->
+  <main>
+    <nav aria-label="サービス" data-en-label="Services">
+      <a href="./solver/">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <rect x="4" y="4" width="92" height="92" rx="10" fill="#e7bf85"/>
+          <path d="M14 14H86V86H14Z M32 14V86M50 14V86M68 14V86M14 32H86M14 50H86M14 68H86" fill="none" stroke="#855b32"/>
+          <g fill="#212a28">
+            <circle cx="50" cy="14" r="8.5"/><circle cx="50" cy="32" r="8.5"/>
+            <circle cx="32" cy="50" r="8.5"/><circle cx="50" cy="50" r="8.5"/>
+            <circle cx="14" cy="68" r="8.5"/>
+          </g>
+          <g fill="white">
+            <circle cx="32" cy="14" r="8.5"/><circle cx="32" cy="32" r="8.5"/>
+            <circle cx="14" cy="50" r="8.5"/>
+          </g>
+          <path d="M32 27L37 32L32 37L27 32Z" fill="#146793"/>
+          <circle cx="14" cy="32" r="4" fill="#1463c5"/>
+        </svg>
+        <div>
+          <h2 data-en="Tsumego solver">詰碁ソルバ</h2>
+          <p data-en="Edit and analyze a position">問題図を編集・解析</p>
         </div>
-        <div class="board-scroll" tabindex="0" aria-label="碁盤" data-en-label="Go board" aria-describedby="board-description" role="region">
-          <div id="board-frame" class="board-frame" hidden>
-            <div id="board-columns" class="board-columns" aria-hidden="true"></div>
-            <div id="board-rows" class="board-rows" aria-hidden="true"></div>
-            <div id="board" class="board"></div>
-          </div>
-          <button type="button" id="play-pass" hidden data-en="Pass">パス</button>
+      </a>
+      <a href="./practice/">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <rect x="24" y="4" width="72" height="72" rx="9" fill="#346b58"/>
+          <rect x="14" y="14" width="72" height="72" rx="9" fill="#a4c6ac" stroke="white" stroke-width="3"/>
+          <rect x="4" y="24" width="72" height="72" rx="9" fill="#e7bf85" stroke="white" stroke-width="3"/>
+          <path d="M13 33H67V87H13Z M31 33V87M49 33V87M13 51H67M13 69H67" fill="none" stroke="#855b32"/>
+          <g fill="#212a28">
+            <circle cx="13" cy="51" r="8.5"/><circle cx="31" cy="51" r="8.5"/>
+            <circle cx="49" cy="33" r="8.5"/>
+          </g>
+          <g fill="white">
+            <circle cx="31" cy="69" r="8.5"/><circle cx="49" cy="51" r="8.5"/>
+            <circle cx="67" cy="33" r="8.5"/>
+          </g>
+        </svg>
+        <div>
+          <h2 data-en="Problem collections">詰碁集</h2>
+          <p data-en="Choose a problem to practice">問題を選んで練習</p>
         </div>
-        <div id="continuation-controls" class="actions" hidden>
-          <button type="button" id="undo-play" disabled data-en="Undo">一手戻す</button>
-          <button type="button" id="reset-plays" disabled data-en="Reset position">問題局面に戻す</button>
-        </div>
-        <p id="board-description" class="sr-only"></p>
-        <section id="reader" aria-label="死活判定" data-en-label="Life and death">
-          <div class="result-line">
-            <div class="result-status">
-              <output id="result" aria-live="polite" hidden></output>
-              <span id="ko-summary" title="各組はパス、コウ材の順" data-en-title="Each pair lists passes, then ko threats" hidden></span>
-            </div>
-            <button type="button" id="toggle-solve-settings" class="settings-button" aria-label="メモリ設定" data-en-label="Memory settings" aria-haspopup="dialog" aria-controls="solve-settings"><span aria-hidden="true">⚙︎</span></button>
-          </div>
-          <dialog id="solve-settings" class="settings-dialog" aria-labelledby="memory-settings-heading">
-            <form method="dialog" class="memory-settings">
-              <label id="memory-settings-heading" for="memory-limit"><span data-en="Memory limit">メモリ上限</span></label>
-              <select id="memory-limit">
-                <option value="128">128 MiB</option>
-                <option value="256" selected>256 MiB</option>
-                <option value="512">512 MiB</option>
-                <option value="1024">1 GiB</option>
-                <option value="2048">2 GiB</option>
-              </select>
-              <button type="submit" data-en="Close">閉じる</button>
-            </form>
-          </dialog>
-          <p id="solve-note" class="muted" hidden></p>
-          <table id="initial-values" aria-label="初手ごとの最善値" data-en-label="Outcome under optimal play by first move" hidden>
-            <thead><tr><th scope="col" data-en="First move">初手</th><th scope="col" data-en="Outcome">最善値</th></tr></thead>
-            <tbody></tbody>
-          </table>
-          <p id="search-count" class="muted" hidden></p>
-        </section>
-        <div id="edit-actions" class="actions" hidden>
-          <button type="button" id="save" class="primary" disabled data-en="Save">登録</button>
-          <button type="button" id="new-problem" data-en="New problem">新規作成</button>
-        </div>
-      </section>
-    </div>
-  </main>
-
-  <footer class="site-footer">
-    <nav aria-label="golverについて" data-en-label="About golver">
-      <a href="./help.html" data-en="About the solver">ソルバについて</a>
-      <a href="https://gasin.github.io/tsumego-spec/ja/introduction.html"
-         data-en-href="https://gasin.github.io/tsumego-spec/introduction.html" data-en="Specification">詰碁仕様</a>
-      <a href="https://github.com/gasin/golver">GitHub</a>
-      <a href="./references.html" data-en="References">参考資料</a>
-      <a href="./license.html" data-en="License">ライセンス</a>
+      </a>
     </nav>
-  </footer>
+  </main>
 </body>
 </html>

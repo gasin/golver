@@ -10,81 +10,101 @@
 <body>
 <header class="site-header">
   <div class="site-bar service-bar">
-    <div class="brand"><h1>golver</h1></div>
-    <nav class="service-switch" aria-label="サービス" data-en-label="Services">
-      <a href="./../../" data-en="Solver">詰碁ソルバ</a>
-      <a href="./../" aria-current="location" data-en="Problems">詰碁集</a>
-    </nav>
-    <button type="button" id="language">English</button>
+    <div class="brand"><h1><a href="./../../">golver</a></h1></div>
+    <div class="site-nav">
+      <button id="show-help" aria-haspopup="dialog" aria-controls="help-dialog" data-icon="help"><span data-en="Help">ヘルプ</span></button>
+      <button type="button" id="language" data-icon="language"><span>English</span></button>
+    </div>
   </div>
 </header>
-<main>
+<main class="practice-page">
+<div class="mobile-toolbar">
+  <a id="mobile-home" href="./../../" aria-label="トップへ" data-en-label="Home" title="トップへ" data-en-title="Home">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></svg>
+  </a>
+  <nav class="mobile-pager">
+    <div id="mobile-prev"></div>
+    <div id="mobile-picker"><span id="mobile-title" aria-hidden="true"></span></div>
+    <div id="mobile-next"></div>
+  </nav>
+  <button id="more" aria-haspopup="dialog" aria-controls="more-menu" aria-label="その他" data-en-label="More">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h.01M12 12h.01M20 12h.01"/></svg>
+  </button>
+</div>
+<dialog id="more-menu" aria-label="その他" data-en-label="More">
+  <p id="menu-title" hidden></p>
+  <button class="dismiss" data-icon="cancel"><span data-en="Close">閉じる</span></button>
+</dialog>
 <div class="collection-heading">
   <h2 data-en="TITLE_EN">TITLE_JA</h2>
-  <button id="show-rules" class="spec-link" aria-haspopup="dialog" aria-controls="rule-dialog" data-en="Basic rules">基本ルール</button>
 </div>
+<div class="problem-modes" id="practice-modes" hidden>
+  <button id="active-practice" aria-current="page" disabled><span data-en="Practice">練習</span></button>
+  <button id="open-analysis" disabled><span data-en="Analyze">解析</span></button>
+  <button id="share" aria-haspopup="dialog" disabled data-icon="share"><span data-en="Share">共有</span></button>
+</div>
+<p id="practice-notice" class="notice" role="status"></p>
 <nav class="pager">
-  <button id="prev" data-en="‹ Prev">‹ 前へ</button>
+  <button id="prev" data-icon="previous"><span data-en="Previous problem">前の問題</span></button>
   <select id="pick" aria-label="TITLE_JA" data-en-label="TITLE_EN"></select>
-  <button id="next" data-en="Next ›">次へ ›</button>
+  <button id="next" data-icon="next"><span data-en="Next problem">次の問題</span></button>
 </nav>
 <section>
   <div id="play" role="group" aria-label="着手" data-en-label="Play">
-    <div id="board" aria-label="左上隅の盤面" data-en-label="Top left corner"></div>
-    <div id="play-bar">
-      <h1 id="turn"></h1>
-      <span id="pass-note" role="status" aria-atomic="true"></span>
-      <button id="pass" data-en="Pass">パス</button>
+    <div id="board-top">
+      <div id="play-bar">
+        <p id="turn" class="board-turn"></p>
+        <span id="practice-count"><span id="move-count"></span><span id="pass-note" role="status" aria-atomic="true"></span></span>
+      </div>
+      <!-- reader -->
     </div>
-    <div id="resources" aria-live="polite">
-      <span id="move-count"></span>
-      <span class="lamp" role="img" id="pass-lamp" data-en="Pass">パス資源</span>
-      <span class="lamp" role="img" id="ko-lamp" data-en="Ko threats">コウ資源</span>
+    <div class="board-scroll">
+      <!-- board-frame -->
     </div>
   </div>
-  <div id="controls" role="group" aria-label="手順の操作" data-en-label="Moves">
-    <button id="undo">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 10l6 6M3 10h11a7 7 0 0 1 7 7v2"/></svg>
-      <span data-en="Undo">一手戻す</span>
-    </button>
-    <button id="reset">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.6 10a8.5 8.5 0 1 1 1.2 6"/></svg>
-      <span data-en="Restart">最初から</span>
-    </button>
-    <button id="cancel" hidden data-en="Cancel">キャンセル</button>
-    <button id="hint">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-      <span data-en="Best moves">最善手を見る</span>
-    </button>
-    <button id="reply" hidden data-en="Edit reply">応手を変える</button>
-    <button id="auto" hidden data-en="Restore reply">自動応手に戻す</button>
+  <!-- play-controls -->
+    <div id="controls" role="group" aria-label="練習の操作" data-en-label="Practice controls">
+      <button id="cancel" hidden data-icon="cancel"><span data-en="Cancel">キャンセル</span></button>
+      <button id="answer" data-icon="answer"><span data-en="Answer">答え</span></button>
+      <button id="reply" hidden data-icon="reply"><span data-en="Edit reply">応手変更</span></button>
+      <button id="auto" hidden data-icon="auto"><span data-en="Auto reply">自動応手</span></button>
+    </div>
+  <!-- /play-controls -->
+  <div class="practice-actions">
+    <div id="msg" role="status"></div>
+    <div id="ko-hint" role="status" hidden><strong data-en="Hint">ヒント</strong><span data-en="A better ko is possible.">より良いコウがあります。</span></div>
+    <details id="ko-details" hidden>
+      <summary data-en="Details">詳細</summary>
+      <table aria-label="コウの評価値" data-en-label="Ko values">
+        <thead><tr><th scope="col">μ</th><th scope="col">β</th></tr></thead>
+        <tbody><tr><td></td><td></td></tr></tbody>
+      </table>
+      <a href="https://gasin.github.io/tsumego-spec/ja/spec/valuation.html#評価値の順序" data-en="How ko is evaluated ↗" data-en-href="https://gasin.github.io/tsumego-spec/spec/valuation.html" target="_blank" rel="noopener">コウの評価方法 ↗</a>
+    </details>
+    <button id="again" class="primary" hidden data-icon="next"><span data-en="Next problem">次の問題</span></button>
   </div>
-  <div id="msg" role="status"></div>
-  <div id="ko-hint" role="status" hidden><strong data-en="Hint">ヒント</strong><span data-en="A better ko is possible.">より良いコウがあります。</span></div>
-  <details id="ko-details" hidden>
-    <summary data-en="Details">詳細</summary>
-    <table aria-label="コウの評価値" data-en-label="Ko values">
-      <thead><tr><th scope="col">μ</th><th scope="col">β</th></tr></thead>
-      <tbody><tr><td id="ko-mu"></td><td id="ko-beta"></td></tr></tbody>
-    </table>
-    <a href="https://gasin.github.io/tsumego-spec/ja/spec/valuation.html#評価値の順序" data-en="How ko is evaluated ↗" data-en-href="https://gasin.github.io/tsumego-spec/spec/valuation.html" target="_blank" rel="noopener">コウの評価方法 ↗</a>
-  </details>
-  <dialog id="rule-dialog" aria-labelledby="rule-title">
-    <header>
-      <h2 id="rule-title" data-en="Basic rules">基本ルール</h2>
-      <form method="dialog"><button autofocus data-en="Close">閉じる</button></form>
-    </header>
-    <!-- RULES -->
-  </dialog>
-  <div id="result" role="status"></div>
-  <button id="again" class="primary" hidden data-en="Next problem ›">次の問題 ›</button>
 </section>
 </main>
+<!-- mobile-panel -->
+<!-- share-dialog -->
+<!-- HELP -->
+<p data-en="Choose Analyze to play both sides from the current position. Choose Practice to resume where you left off.">「解析」では現在の局面から黒白の両方を打てます。「練習」に戻ると、解析前の局面から再開します。</p>
+<!-- /HELP -->
 <script type="module">
 import { t } from '../../i18n.js';
+import { boardCoordinate } from '../../setup.js';
+import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKoTable, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../analysis-ui.js';
+import { showResources } from '../../resources.js';
+import { analysisLine } from '../analysis.js';
+import '../../icons.js';
+import { bindMobileLayout } from '../../mobile.js';
 const puzzles = /* SETUPS */;
-const span = /* WIDTH */ + 1;
-const rows = /* HEIGHT */ + 1;
-/* PLAY */</script>
+const custom = puzzles.length === 0;
+const site = /* SITE */;
+let span = /* WIDTH */ + 1;
+let rows = /* HEIGHT */ + 1;
+let size = 9, defender = 'B', customTitle = '';
+/* PLAY */
+</script>
 </body>
 </html>

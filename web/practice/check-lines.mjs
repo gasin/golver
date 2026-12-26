@@ -27,6 +27,28 @@ for (const {id: collection} of catalog()) {
   const page = read(new URL('practice/'+collection+'/index.html', site));
   const puzzles = JSON.parse(page.match(/^const puzzles = (.*);$/m)[1]);
   assert.deepEqual(new Set(puzzles.map(p => p.id)), new Set(Object.keys(plans)));
+  // The table contains optimal replies only. Switching to analysis must
+  // evaluate every legal move without making an automatic reply.
+  const first = puzzles[0];
+  const root = await send({sgf: first.sgf, plan: first.plan, moves: []}, first.id);
+  assert.equal(root.current.initial, undefined);
+  const move = root.current.best[0];
+  const result = await send({moves: [move], analysis: 1}, first.id);
+  assert.equal(result.analysis, 1);
+  assert.equal(result.reply, undefined);
+  assert.deepEqual(result.current.value, root.current.value);
+  assert.equal(result.current.initial.length, result.current.legal.length);
+  assert.equal(result.current.marks.size, result.current.legal.length);
+  // Analysis links validate the line without requiring scores for prior
+  // positions. The final position has no legal moves and a complete table.
+  const moves = plans[first.id].shortest;
+  await self.onmessage({data: {sgf: first.sgf, plan: first.plan, moves, restore: 'analysis'}});
+  assert.equal(response.restored.line.length, moves.length + 1);
+  assert(response.restored.line.every(state => state.current.initial === undefined));
+  const end = await send({moves, analysis: 2}, first.id);
+  assert.deepEqual(end.current.legal, []);
+  assert.deepEqual(end.current.initial, []);
+  assert.equal(end.current.incomplete, false);
   for (const {id, sgf, plan} of puzzles) {
     const line = plans[id].shortest;
     let {current} = await send({sgf, plan, moves: []}, id);

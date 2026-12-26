@@ -18,7 +18,9 @@ bash web/build-browser.sh target/release/tsumego_cli
 python3 -m http.server 8000 --bind 127.0.0.1 --directory web/dist-static
 ```
 
-[Open Sample 1 locally](http://127.0.0.1:8000/?lang=en&example=generated-001). The build uses a 10-million-evaluation verification budget. Passing the native CLI enables comparisons against Wasm for the value, an optimal line and the values of all legal first moves. Run `node web/bench-static-fixtures.mjs 5` after building to measure performance.
+The home page links to the [solver](http://127.0.0.1:8000/solver/) and the [problem collection](http://127.0.0.1:8000/practice/). Existing example and shared problem links at the site root redirect to the solver.
+
+[Open Sample 1 locally](http://127.0.0.1:8000/solver/?lang=en&example=generated-001). The build uses a 10-million-evaluation verification budget. Passing the native CLI enables comparisons against Wasm for the value, an optimal line and the values of all legal first moves. Run `node web/bench-static-fixtures.mjs 5` after building to measure performance.
 
 The build generates `third-party-licenses.html` from the Wasm crate's dependencies with [cargo-about](https://embarkstudios.github.io/cargo-about/). Review [about.toml](about.toml) if a new dependency requires another license.
 
@@ -30,13 +32,18 @@ use all initial black chains. [Prepare replies offline](../docs/GENERATION.md#pr
 when the solver rules or collections change. The static build checks the
 stored openings and replays each saved history. The practice worker solves
 positions outside the table with the same Wasm binary as the solver.
+In **Analyze**, the solver evaluates each legal move on demand. Both players move manually. Each move can be undone separately.
+Returning to **Practice** restores the saved line, including any changed replies.
 Changing problems terminates the previous worker. The worker uses a 256 MiB
-Wasm memory limit. Run `node --test web/practice/reply.test.mjs` to test reply selection.
+Wasm memory limit. Run `node --test web/browser/*.test.mjs web/practice/*.test.mjs` to test solver messages, problem transfer and reply selection.
 
 ### Browser behavior
 
 - The language defaults to Japanese for Japanese browsers and English otherwise. The language switch saves a preference locally. The URL parameter `?lang=en` or `?lang=ja` takes precedence. Internal links carry the selected language, and links to the Tsumego Specification open the matching edition.
-- The picker includes examples in specification order, two 3×3 problems and five [generated problems](../docs/GENERATION.md). New positions start on a 9×9 board. Users can edit and save them in the browser.
+- The picker includes examples in specification order, two 3×3 problems and five [generated problems](../docs/GENERATION.md). New positions start on a 9×9 board.
+- Choose a name when creating a problem or importing an SGF. **Save** stores the problem in this browser. Subsequent saves update the same problem without changing its name.
+- SGF import reads the first setup node of the first game, up to 1 MiB. It supports square boards from 1 to 19 lines, setup stones (`AB`, `AW`), one occupied target (`TR`) and the playing area (`XQ`). Missing `SZ` and `PL` default to 19 and Black. An absent area and an explicitly empty `XQ[]` are distinct. Comments, later moves and variations are discarded. SGF export optionally appends the current line, including passes.
+- Shared URLs preserve the page and active tab. The fragment stores the starting diagram, title and moves up to the displayed position. Both practice and analysis replay the moves to restore captures, passes and ko history. Existing edit links still open the initial position in the editor. Opening a link or importing a diagram creates a draft without changing saved problems.
 - Built-in examples have precomputed results. Opening a saved problem or leaving edit mode starts analysis. Trial moves preserve the history from the original position. A new move cancels the previous calculation.
 - A settled root has no moves to compare. Otherwise colors on the board and pass button show the value of each first move. The browser displays `Unknown` as **Unresolved** in English. Ko results show μ and β, each in pass and ko-threat order. If the solver establishes the overall value before running out of resources, it can display that value even when some moves remain unresolved.
 - The memory setting limits Wasm linear memory per worker to 128 MiB, 256 MiB (default), 512 MiB, 1 GiB or 2 GiB. It does not cap the whole tab. At 85% of this limit the solver stops taking new work. [Split retries](../docs/SPEC_SEARCH.md#all-first-moves-and-memory-limits) share the original 120-second deadline. Each analysis request uses a fresh worker. A separate worker handles trial moves.

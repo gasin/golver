@@ -28,7 +28,7 @@ writeFileSync(join(output, "license.html"), `<!doctype html>
     <div class="site-bar">
       <div class="brand"><strong>golver</strong></div>
       <nav class="site-nav" aria-label="案内" data-en-label="Navigation">
-        <a class="spec-link" href="./" data-en="Back to solver">ソルバに戻る</a>
+        <a class="spec-link" href="./solver/" data-en="Back to solver">ソルバに戻る</a>
         <button type="button" id="language">English</button>
       </nav>
     </div>

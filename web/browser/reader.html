@@ -1,0 +1,23 @@
+<section id="reader" aria-label="死活判定" data-en-label="Life and death">
+  <div class="result-line">
+    <div id="result-status" class="result-status" hidden>
+      <output id="result" aria-live="polite" hidden></output>
+      <button id="toggle-details" aria-controls="mobile-panel" class="mobile-only" aria-haspopup="dialog" aria-label="解析の詳細" data-en-label="Analysis details"></button>
+    </div>
+    <div id="analysis-resources" aria-live="polite">
+      <span class="lamp" role="img" id="pass-lamp" data-en="Pass">パス</span>
+      <span class="lamp" role="img" id="ko-lamp" data-en="Ko threats">コウ材</span>
+    </div>
+  </div>
+  <p id="solve-note" class="muted" hidden></p>
+  <div id="analysis-details">
+    <table id="settled-ko" aria-label="コウの評価値" data-en-label="Ko values" hidden>
+      <thead><tr><th scope="col">μ</th><th scope="col">β</th></tr></thead>
+      <tbody><tr><td></td><td></td></tr></tbody>
+    </table>
+    <table id="initial-values" aria-label="初手ごとの最善値" data-en-label="Outcome under optimal play by first move" hidden>
+      <thead><tr><th scope="col" data-en="First move">初手</th><th scope="col" data-en="Outcome">最善値</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
