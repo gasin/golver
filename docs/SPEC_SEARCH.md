@@ -25,7 +25,7 @@ In all three modes, df-pn drives expansion. The graph propagates terminal proofs
 
 Both batches reuse boards and proofs. Within the first batch, the solver can also try the point that refuted a previous first move. It rechecks legality and value. Stream results in completion order. The Rust API and CLI return placements in row-major order followed by pass. The browser sorts by value for the player to move.
 
-The browser and CLI share the bundled model and first-move order. The CLI supports `--model`. Build a separate proof table excluding threat moves if threats are already disabled at the displayed root. After trial play, translate earlier positions in the interval to graph IDs and carry resource totals and previously occupied points forward. Even on interruption, reject proofs conflicting with history.
+The browser and CLI share the bundled model and first-move order. The CLI supports `--model`. After trial play, translate earlier positions in the interval to graph IDs and carry resource totals and previously occupied points forward. Even on interruption, reject proofs conflicting with history.
 
 On browser memory exhaustion, keep established moves and evaluate remaining moves in fresh Workers. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. When splitting by reply, a winning reply settles that branch immediately. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
 

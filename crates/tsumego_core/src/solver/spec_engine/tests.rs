@@ -1462,13 +1462,12 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
     };
     grid.validate(root.board, root.goals).unwrap();
     let mut search = Search::new(grid, 100, true);
-    let mut graph = BoardBuilder::new(&mut search.board, root, false).unwrap();
-    graph.enable_phase_proofs(true);
+    let mut position = Position::root(root);
+    position.resources.pass = false;
+    position.resources.ko = false;
+    position.node = Some(0);
+    let graph = BoardBuilder::on_demand(&mut search.board, &position, RootGoal::AllMoves).unwrap();
     search.pending_graph = Some(Box::new(graph));
-    let position = Position {
-        node: Some(0),
-        ..Position::root(root)
-    };
     let mut children = search.children(position).unwrap();
     let capture = children
         .iter()

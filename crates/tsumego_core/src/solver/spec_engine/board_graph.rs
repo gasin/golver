@@ -534,8 +534,8 @@ impl Parents {
     }
 }
 
-/// Track proofs for the epoch's initial, ko-enabled configuration while the
-/// graph is being expanded. Only fully generated move sets can prove a parent.
+/// Propagate proofs for the root's ko phase while expanding the graph.
+/// Only fully generated move sets can prove a parent.
 #[derive(Default)]
 pub(super) struct RootProofs {
     facts: BlockArray<RootFact>,
