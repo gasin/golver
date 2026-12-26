@@ -351,7 +351,7 @@ fn corner_capture<const CONNECT: bool>(
         };
     }
 
-    let prefix = epoch.push(p, None);
+    let prefix = epoch.push(p);
     let mut moves =
         search
             .board
@@ -470,7 +470,7 @@ fn x2_bent_four_does_not_override_a_pass_revisit() {
     let before_moves = search.board.metrics.generated_moves.get();
     assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Dead));
     assert_eq!(search.board.metrics.generated_moves.get(), before_moves);
-    epoch.push(before, None);
+    epoch.push(before);
     assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Alive));
 }
 

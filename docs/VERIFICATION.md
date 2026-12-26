@@ -18,13 +18,13 @@ python3 scripts/gotools_private.py --check-index
 
 ### Deferred registration
 
-Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that every deferred reply counts towards the proof and attaches once. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban. Compare `Value` and `ValueLine` with the optimum from `InitialValues` and replay each prefix with the original history. Tied lines may differ.
+Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that every deferred reply counts towards the proof and attaches once. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban. Use `all_output_modes_match_known_capture_repetition_and_ko_values` to check the three modes against fixed outcomes and replay the line under its original history. Tied lines may differ.
 
 ### Replayed roots
 
 Run `replayed_ko_keeps_bans_resources_and_revisits_for_all_replies` to compare all three modes after trial moves. The test includes an empty prefix, two passes, four passes and ko recaptures. It compares each legal move with a separate continuation and replays the returned line to its terminal value.
 
-Run `on_demand_proofs_only_apply_in_the_starting_ko_phase` to check proof visibility for both root goals. Run `detail_budget_can_expire_after_the_value_is_known` to distinguish incomplete output from an unknown value.
+Compare dynamic expansion with direct df-pn using `registered_and_graph_free_dfpn_agree_after_a_replayed_move`. Run `a_late_proof_cannot_cross_an_active_ancestor` and `child_proofs_respect_revisits_resets_and_the_active_ko_phase` to check proof reuse. Run `detail_budget_can_expire_after_the_value_is_known` to distinguish incomplete output from an unknown value.
 
 ### Checking all first moves
 

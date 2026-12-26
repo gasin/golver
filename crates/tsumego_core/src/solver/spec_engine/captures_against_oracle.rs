@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 fn literal(grid: &Grid, board: Board, goal: usize, memo: &mut HashMap<Board, bool>) -> bool {
     if board.stones(Side::Defense) & (1 << goal) == 0 {

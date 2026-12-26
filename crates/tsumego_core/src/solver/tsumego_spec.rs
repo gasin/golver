@@ -134,7 +134,6 @@ pub struct Game {
 
 #[derive(Clone, Copy)]
 enum SearchMode {
-    BreadthFirst,
     OnDemand,
     CollectBoardOrder,
     CollectMoveTargets,
@@ -404,29 +403,14 @@ impl Game {
         minimum: usize,
         sample_limit: usize,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        let mode = match output {
-            OutputMode::Value if sample_limit != 0 => SearchMode::BreadthFirst,
-            _ => SearchMode::OnDemand,
-        };
-        self.solve_configured(work, output, model, minimum, sample_limit, mode)
-    }
-
-    /// Use the full graph before comparing history-dependent values.
-    pub fn solve_breadth_first(
-        &self,
-        work: u64,
-        model: Option<&MoveRanker>,
-        minimum: usize,
-    ) -> Result<Report, &'static str> {
         self.solve_configured(
             work,
-            OutputMode::Value,
+            output,
             model,
             minimum,
-            0,
-            SearchMode::BreadthFirst,
+            sample_limit,
+            SearchMode::OnDemand,
         )
-        .map(|(report, _)| report)
     }
 
     /// Collect whole-board comparisons from completed branches and independent probes.
@@ -508,7 +492,7 @@ impl Game {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
-        let mut search = self.new_search(work, ProofMode::BreadthFirst);
+        let mut search = self.new_search(work, ProofMode::Disabled);
         search.configure_order(None, DEFAULT_CNN_MIN_CANDIDATES, 512);
         search
             .collect_proof_costs(self.root, work)
@@ -569,11 +553,7 @@ impl Game {
         sample_limit: usize,
         mode: SearchMode,
     ) -> engine::Result<engine::Search<'a>> {
-        let proofs = match mode {
-            SearchMode::BreadthFirst => ProofMode::BreadthFirst,
-            _ => ProofMode::OnDemand,
-        };
-        let mut search = self.new_search(work, proofs);
+        let mut search = self.new_search(work, ProofMode::OnDemand);
         if self.eye_order {
             search.enable_eye_order(
                 [usize::from(self.origin.x), usize::from(self.origin.y)],

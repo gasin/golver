@@ -10,7 +10,7 @@ pub(super) struct MoveHints {
 }
 
 impl MoveHints {
-    pub(super) fn resize(&mut self, nodes: usize) {
+    fn resize(&mut self, nodes: usize) {
         self.graph.resize(nodes, [None; 4]);
     }
 

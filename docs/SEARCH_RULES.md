@@ -251,6 +251,6 @@ D1–D3 apply from the root in value and line modes. Trial moves and enumerated 
 ## Other stopping conditions
 
 - Check capture, trapped atari, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](TERMINAL.md). Repetition can decide a value or disable a resource.
-- One immediate best terminal move suffices unless other outputs are required. After terminal and revisit checks, use a compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a proven child. With both resources disabled on a complete graph, failure to force capture in finite play implies life.
+- One immediate best terminal move suffices unless other outputs are required. After terminal and revisit checks, use a compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a proven child.
 - On defense, one move meeting the threshold proves the comparison. On attack, one move refuting it suffices. After a paid recapture, an immediate paid reply restoring the previous position can settle the comparison before candidate generation. If the displayed root is still open after board checks, evaluate each legal move separately.
 - [Proof-number thresholds](SPEC_SEARCH.md#proof-number-search) suspend work on the same history and comparison. Only coincident bounds establish an exact value. Empty-history entries reuse compatible bounds and compose the resource prefix for ko.

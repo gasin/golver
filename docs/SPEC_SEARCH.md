@@ -16,8 +16,6 @@ For an open position with a requested output, [`solve_open_position`](../crates/
 
 All three modes share df-pn comparisons, [deferred registration](SEARCH_DATA.md#deferred-registration), internal move ordering and [proof propagation](SEARCH_DATA.md#proofs-and-entries). Only `Value` and `ValueLine` at ply zero can end the value search immediately when a proof reaches the root. Trial play requires checking the prefix. `InitialValues` must still evaluate the other moves.
 
-The CLI also supports `--breadth-first` for value-only comparisons. This reference path expands positions in FIFO order until it proves the root or completes the graph. In the latter case df-pn uses the completed graph.
-
 ### All first moves and memory limits
 
 [Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) covers all legal first moves in two batches.
@@ -113,11 +111,11 @@ Ranks strictly decrease along proof paths. Reject a proof if an earlier position
 - The current position has already passed the board and repetition checks.
 - A child being considered for expansion still needs a repetition check before applying the rank test. A board terminal takes precedence over repetition. An irreversible move starts a fresh interval.
 
-On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
+A missing proof gives no bound, even after both resources run out. Continue the comparison under the current history.
 
 Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Filter disabled threat moves on read. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 
-Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones. In a completed breadth-first graph, leaving a strongly connected component also resets interval history. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
+Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
 
 ## Output and budget
 

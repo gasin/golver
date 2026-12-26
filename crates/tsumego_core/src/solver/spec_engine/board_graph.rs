@@ -1,6 +1,5 @@
 //! Interned board layouts, graph edges, and finite board-terminal proofs.
 use std::{
-    collections::VecDeque,
     hash::{BuildHasher, RandomState},
     num::NonZeroU32,
     ops::{Index, IndexMut},
@@ -261,10 +260,6 @@ impl<T> BlockArray<T> {
             .get(id % Self::BLOCK_LEN)
     }
 
-    fn iter(&self) -> impl Iterator<Item = &T> {
-        self.blocks.iter().flatten()
-    }
-
     #[cfg(test)]
     fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
         self.blocks.iter_mut().flatten()
@@ -442,95 +437,6 @@ impl BoardIndex {
         nodes.push(BoardNode::new(config, board))?;
         *slot = NonZeroU32::new(id);
         Ok(id - 1)
-    }
-}
-
-pub(super) struct Parents {
-    offsets: Vec<usize>,
-    links: Vec<u32>,
-}
-
-impl Parents {
-    pub(super) fn new(nodes: &BoardNodes, edges: &[BoardEdge]) -> Self {
-        let mut offsets = vec![0; nodes.len() + 1];
-        for edge in edges {
-            offsets[edge.child() as usize] += 1;
-        }
-        let mut end = 0;
-        for offset in &mut offsets {
-            end += *offset;
-            *offset = end;
-        }
-        let mut links = vec![0; edges.len()];
-        for (id, node) in nodes.iter().enumerate() {
-            for edge in &edges[node.edges()] {
-                let offset = &mut offsets[edge.child() as usize];
-                *offset -= 1;
-                let paid = edge.requires_ko(node.ban());
-                // A completed graph has at most MAX_WORK nodes. The low bit
-                // records whether the parent move required a ko resource.
-                links[*offset] = (id as u32) << 1 | u32::from(paid);
-            }
-        }
-        Self { offsets, links }
-    }
-
-    fn of(&self, node: usize) -> impl Iterator<Item = (usize, bool)> + '_ {
-        self.links[self.offsets[node]..self.offsets[node + 1]]
-            .iter()
-            .map(|link| ((link >> 1) as usize, link & 1 != 0))
-    }
-
-    pub(super) fn mark_component_exits(&self, nodes: &BoardNodes, edges: &mut [BoardEdge]) {
-        let edge_end = |id: usize| nodes[id].edges().end;
-        // Graph nodes were discovered from the root. Compute DFS finish order
-        // iteratively, since the board graph can be much deeper than the solver stack.
-        let mut order = Vec::with_capacity(nodes.len());
-        let mut visited = vec![false; nodes.len()];
-        let mut stack = vec![(0, nodes[0].first_edge())];
-        visited[0] = true;
-        while let Some((id, cursor)) = stack.last_mut() {
-            if *cursor == edge_end(*id as usize) {
-                order.push(*id);
-                stack.pop();
-            } else {
-                let child = edges[*cursor].child();
-                *cursor += 1;
-                if !visited[child as usize] {
-                    visited[child as usize] = true;
-                    stack.push((child, nodes[child as usize].first_edge()));
-                }
-            }
-        }
-        debug_assert_eq!(order.len(), nodes.len());
-        drop(stack);
-        drop(visited);
-
-        // Traversing the reverse edges in reverse finish order labels each
-        // strongly connected component. Keep ko-enabled edges in both passes:
-        // disabling ko can only remove paths and cannot invalidate a cut.
-        let mut component = vec![u32::MAX; nodes.len()];
-        let mut pending = Vec::new();
-        for root in order.into_iter().rev() {
-            if component[root as usize] != u32::MAX {
-                continue;
-            }
-            component[root as usize] = root;
-            pending.push(root);
-            while let Some(node) = pending.pop() {
-                for (parent, _) in self.of(node as usize) {
-                    if component[parent] == u32::MAX {
-                        component[parent] = root;
-                        pending.push(parent as u32);
-                    }
-                }
-            }
-        }
-        for (id, node) in nodes.iter().enumerate() {
-            for edge in &mut edges[node.edges()] {
-                edge.mark_irreversible_if(component[id] != component[edge.child() as usize]);
-            }
-        }
     }
 }
 
@@ -752,47 +658,6 @@ impl RootProofs {
     }
 }
 
-/// Find configurations from which a player can force a board terminal in
-/// finitely many moves. The two graphs differ in whether ko recaptures are legal.
-pub(super) fn board_proofs(
-    nodes: &BoardNodes,
-    parents: &Parents,
-    ko: bool,
-) -> Vec<Option<BoardProof>> {
-    let mut result = vec![None; nodes.len()];
-    let mut remaining: Vec<_> = nodes.iter().map(|node| node.legal_count(ko)).collect();
-    let mut queue = VecDeque::new();
-    for (i, node) in nodes.iter().enumerate() {
-        if let Some(winner) = node.terminal() {
-            result[i] = Some(BoardProof {
-                winner,
-                distance: 0,
-            });
-            queue.push_back(i);
-        }
-    }
-    while let Some(i) = queue.pop_front() {
-        let proof = result[i].expect("queued nodes have a proof");
-        for (parent, paid_ko) in parents.of(i) {
-            if result[parent].is_some() || (paid_ko && !ko) {
-                continue;
-            }
-            remaining[parent] -= 1;
-            // The winning player needs one response. For the other player,
-            // every response must attain the same outcome. FIFO visits proofs
-            // in nondecreasing distance, so each required successor is closer.
-            if proof.winner == nodes[parent].turn() || remaining[parent] == 0 {
-                result[parent] = Some(BoardProof {
-                    distance: proof.distance + 1,
-                    ..proof
-                });
-                queue.push_back(parent);
-            }
-        }
-    }
-    result
-}
-
 // A graph stores many more edges than nodes. Use two-byte alignment so a
 // four-byte child and the two-byte move and flags occupy six bytes together.
 #[repr(C, packed(2))]
@@ -874,10 +739,6 @@ impl BoardEdge {
         self.move_and_flags & Self::IRREVERSIBLE != 0
     }
 
-    pub(super) fn mark_irreversible_if(&mut self, irreversible: bool) {
-        self.move_and_flags |= u16::from(irreversible) * Self::IRREVERSIBLE;
-    }
-
     pub(super) fn irreversible_if_fresh(&self) -> bool {
         self.move_and_flags & Self::IRREVERSIBLE_IF_FRESH != 0
     }
@@ -892,21 +753,6 @@ impl BoardEdge {
 
     pub(super) fn mark_large_atari_if(&mut self, large_atari: bool) {
         self.move_and_flags |= u16::from(large_atari) * Self::LARGE_ATARI;
-    }
-}
-
-#[derive(Default)]
-pub(super) struct BoardGraph {
-    pub(super) layouts: BoardLayouts,
-    pub(super) nodes: BoardNodes,
-    pub(super) edges: Vec<BoardEdge>,
-    // One proof table per ko phase, indexed by the same node IDs.
-    pub(super) proofs: [Vec<Option<BoardProof>>; 2],
-}
-
-impl BoardGraph {
-    pub(super) fn proof(&self, id: usize, ko: bool) -> Option<BoardProof> {
-        self.proofs[usize::from(ko)][id]
     }
 }
 
@@ -1018,9 +864,7 @@ mod tests {
         assert_eq!(node.terminal(), Some(Side::Defense));
 
         let point = (Bits::BITS - 1) as u8;
-        let mut play = BoardEdge::new(u32::MAX, Some(point), false);
-        play.mark_irreversible_if(true);
-        play.mark_irreversible_if(false);
+        let mut play = BoardEdge::new(u32::MAX, Some(point), true);
         play.mark_large_atari_if(true);
         assert_eq!(play.child(), u32::MAX);
         assert_eq!(play.movement(), Move::Play(usize::from(point)));
@@ -1130,36 +974,5 @@ mod tests {
         assert_eq!(proofs.links.len(), 4);
         proofs.register_terminal(8, Side::Attack, &nodes).unwrap();
         assert!((5..8).all(|parent| proofs.proof(parent).unwrap().distance == 1));
-    }
-
-    #[test]
-    fn only_edges_without_a_return_path_cut_the_component_history() {
-        let config = Config {
-            board: Board([1, 2]),
-            turn: Side::Attack,
-            ban: Some(0),
-            goals: 2,
-        };
-        let mut nodes: BoardNodes = (0..4).map(|_| BoardNode::new(config, 0)).collect();
-        for (node, (start, count)) in nodes.iter_mut().zip([(0, 2), (2, 2), (4, 1), (5, 1)]) {
-            node.start_edges(start);
-            node.set_counts([count; 2]);
-        }
-        // 0 and 1 can return to each other via a ko-enabled edge, and 2 and
-        // 3 can return to each other. A move between those pairs is one-way.
-        let mut edges = [
-            (1, None),
-            (2, None),
-            (0, Some(0)),
-            (3, None),
-            (3, None),
-            (2, None),
-        ]
-        .map(|(child, point)| BoardEdge::new(child, point, false));
-        Parents::new(&nodes, &edges).mark_component_exits(&nodes, &mut edges);
-        assert_eq!(
-            edges.map(|edge| edge.irreversible()),
-            [false, true, false, true, false, false]
-        );
     }
 }

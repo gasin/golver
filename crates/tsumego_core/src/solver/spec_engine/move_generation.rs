@@ -23,41 +23,16 @@ impl Search<'_> {
                 .map(|child| self.board.generated_child(c, child, None))
                 .collect();
         };
-        let edges = self.graph.edges(id);
+        let graph = self.graph();
+        let edges = graph.edges(id);
         let mut children = Vec::with_capacity(edges.len());
         children.extend(edges.iter().enumerate().filter_map(|(offset, edge)| {
             if !ko_enabled && edge.requires_ko(c.ban) {
                 return None;
             }
-            Some(self.graph_child(c, edge, offset as u8))
+            Some(graph.child(c, edge, offset as u8))
         }));
         children
-    }
-
-    #[inline]
-    pub(super) fn graph_child(
-        &self,
-        c: Config,
-        edge: &super::board_graph::BoardEdge,
-        offset: u8,
-    ) -> Child {
-        let movement = edge.movement();
-        let (node, config, winner) = if edge.deferred() {
-            (None, edge.deferred_config(c), None)
-        } else {
-            let (config, winner) = self.graph.child_data(edge.child() as usize);
-            (Some(edge.child()), config, winner)
-        };
-        Child {
-            movement,
-            edge_offset: Some(offset),
-            node,
-            config,
-            irreversible: edge.irreversible(),
-            irreversible_if_fresh: edge.irreversible_if_fresh(),
-            priority: BoardContext::move_priority(c, config, winner),
-            large_atari: edge.large_atari(),
-        }
     }
 }
 

@@ -1,8 +1,8 @@
 //! Collect ranking examples with independent searches and budgets.
 use super::{
-    board_order, board_result, dfpn, history::Visit, move_targets, optional_work, BoardExamples,
-    Child, Config, Ending, Epoch, Inspection, Move, MoveOrder, OrderExamples, Position, ProofMode,
-    Result, Search, Side, Stop, Value,
+    board_order, board_result, dfpn, history::Visit, move_targets, optional_work, BoardBuilder,
+    BoardExamples, Child, Config, Ending, Epoch, Inspection, Move, MoveOrder, OrderExamples,
+    Position, ProofMode, Result, RootGoal, Search, Side, Stop, Value,
 };
 use smallvec::SmallVec;
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ impl Search<'_> {
         }
         let children = self.children(root)?;
         let mut past = Epoch::default();
-        past.push(root, None);
+        past.push(root);
         self.collect_move_targets(root, &past, &children)
     }
 
@@ -61,8 +61,7 @@ impl Search<'_> {
                 continue;
             };
             // An unfinished proof has no label. Other errors must reach the caller.
-            let mut reference =
-                Search::new(self.board.grid.clone(), budget, ProofMode::BreadthFirst);
+            let mut reference = Search::new(self.board.grid.clone(), budget, ProofMode::Disabled);
             let result = reference.reference_winner(child.config);
             if let Some(Some(winner)) = optional_work(result)? {
                 measured.push((
@@ -81,13 +80,26 @@ impl Search<'_> {
         match self.inspect(Position::root(root), &Epoch::default())? {
             Inspection::Finish(Ending::Board(Value::Alive)) => Ok(Some(Side::Defense)),
             Inspection::Finish(Ending::Board(Value::Dead)) => Ok(Some(Side::Attack)),
-            Inspection::Choose => self.prepare_board_proofs(root),
+            Inspection::Choose => {
+                // The training label counts evaluations in FIFO order. Stop at a
+                // finite proof and leave positions needing repetition unlabeled.
+                let mut graph = BoardBuilder::new(&mut self.board, root, RootGoal::BestValue)?;
+                let mut next = 0;
+                while next < graph.nodes.len() {
+                    graph.expand(&mut self.board, next)?;
+                    if let Some(winner) = graph.root_winner() {
+                        return Ok(Some(winner));
+                    }
+                    next += 1;
+                }
+                Ok(None)
+            }
             _ => unreachable!("a fresh root has no previous visits"),
         }
     }
 
     fn reference_history(&self, epoch: &Epoch) -> HashMap<Config, Visit> {
-        epoch.snapshot(|id| self.graph.child_data(id as usize).0)
+        epoch.snapshot(|id| self.graph().config(id as usize))
     }
 
     pub(super) fn collect_move_targets(

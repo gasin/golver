@@ -63,7 +63,7 @@ fn defending_dame_on_an_unmarked_chain_remains_a_legal_first_or_trial_move() {
             let m = Move::Play(q);
             assert!(legal.contains(&m));
             assert!(values.iter().any(|(point, _)| *point == m));
-            let mut trial = Search::new(grid.clone(), 1_000_000, ProofMode::BreadthFirst);
+            let mut trial = Search::new(grid.clone(), 1_000_000, ProofMode::OnDemand);
             trial.continuation(root, &[m], None).unwrap();
         }
     }
@@ -111,7 +111,7 @@ fn attack_tightens_shared_liberties_before_filling_its_own_eye() {
 #[test]
 fn an_isolated_defensive_atari_stays_ahead_of_pass_and_behind_other_plays() {
     let grid = Grid::new(3, 3, (1 << 9) - 1).unwrap();
-    let search = Search::new(grid, 100, ProofMode::BreadthFirst);
+    let search = Search::new(grid, 100, ProofMode::OnDemand);
     let config = Config {
         board: Board([(1 << 1) | (1 << 3) | (1 << 5), 1 << 8]),
         turn: Side::Defense,
@@ -442,8 +442,8 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
             goals,
         };
         grid.validate(board, goals).unwrap();
-        let mut search = Search::new(grid.clone(), 1000, ProofMode::BreadthFirst);
-        search.graph = SearchGraph::Building(Box::new(
+        let mut search = Search::new(grid.clone(), 1000, ProofMode::OnDemand);
+        search.graph = Some(Box::new(
             BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap(),
         ));
         let parent = Position {
@@ -467,7 +467,7 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
         assert_eq!(reply.config, parent.config);
         assert!(!reply.irreversible);
         let mut epoch = Epoch::default();
-        epoch.push(parent, None);
+        epoch.push(parent);
         let (_, bound) = next
             .paid_ko_return(parent, parent.history.checkpoint())
             .unwrap();
@@ -479,7 +479,7 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
             Ok(bound),
         );
         assert_eq!(search.board.metrics.board_states, expanded);
-        assert!(!search.graph.builder().unwrap().nodes[node].expanded());
+        assert!(!search.graph.as_deref().unwrap().nodes[node].expanded());
 
         // Resolve board terminals separately to count only recursive reads.
         let mut children = search.children(next).unwrap();
@@ -576,7 +576,7 @@ fn two_forced_connections_cut_only_a_fresh_point() {
     let mut grid = Grid::new(5, 2, domain).unwrap();
     grid.anchor_walls(board, goals);
     grid.bypass.regions = true;
-    let mut search = Search::new(grid, 1_000, ProofMode::BreadthFirst);
+    let mut search = Search::new(grid, 1_000, ProofMode::OnDemand);
     let config = Config {
         board,
         goals,
@@ -612,14 +612,14 @@ fn two_forced_connections_cut_only_a_fresh_point() {
     }
 
     let mut epoch = Epoch::default();
-    epoch.push(p, None);
+    epoch.push(p);
     assert!(child.resets_history(&epoch));
     let earlier = Config {
         board: Board([board.0[0], board.0[1] | (1 << 5)]),
         ..config
     };
     let visited = Position::root(earlier);
-    let saved = epoch.push(visited, None);
+    let saved = epoch.push(visited);
     assert!(!child.resets_history(&epoch));
     epoch.pop(visited, saved);
     assert!(child.resets_history(&epoch));
@@ -634,7 +634,7 @@ fn two_forced_connections_cut_only_a_fresh_point() {
     let mut grid = Grid::new(5, 2, domain).unwrap();
     grid.anchor_walls(with_gap.board, goals);
     grid.bypass.regions = true;
-    let mut search = Search::new(grid, 1_000, ProofMode::BreadthFirst);
+    let mut search = Search::new(grid, 1_000, ProofMode::OnDemand);
     let child = search
         .children(Position::root(with_gap))
         .unwrap()
@@ -730,12 +730,12 @@ fn registered_and_graph_free_dfpn_agree_after_a_replayed_move() {
                 let after = root.child(&child);
                 let mut epoch = Epoch::default();
                 if !child.irreversible {
-                    epoch.push(root, None);
+                    epoch.push(root);
                 }
 
-                let mut exact = Search::new(grid.clone(), 100_000, ProofMode::BreadthFirst);
+                let mut exact = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
                 let expected = exact.dfpn_value(after, &mut epoch.clone()).unwrap();
-                let mut bounded = Search::new(grid.clone(), 100_000, ProofMode::BreadthFirst);
+                let mut bounded = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
                 let actual = bounded.solve_open_position(after, epoch, OutputMode::Value);
                 assert_eq!(actual.unwrap().value, expected, "{config:?}, {movement:?}");
             }
@@ -745,14 +745,14 @@ fn registered_and_graph_free_dfpn_agree_after_a_replayed_move() {
 
 #[test]
 fn an_upper_bound_of_dead_is_an_exact_cached_value() {
-    let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, ProofMode::BreadthFirst);
+    let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, ProofMode::OnDemand);
     let config = Config {
         board: Board([0, 0]),
         turn: Side::Defense,
         ban: None,
         goals: 0,
     };
-    search.graph = SearchGraph::Building(Box::new(
+    search.graph = Some(Box::new(
         BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap(),
     ));
     let p = Position {
@@ -879,7 +879,7 @@ fn wall_cut_absorbs_attackers_but_preserves_other_targets_and_trial_moves() {
         for point in [13, 14, 19] {
             let movement = Move::Play(point);
             assert!(initial.iter().any(|(m, _)| *m == movement));
-            let mut replay = Search::new(grid.clone(), 100_000, ProofMode::BreadthFirst);
+            let mut replay = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
             let (after, _, _) = replay.continuation(start, &[movement], None).unwrap();
             assert_ne!(after.board.stones(start.turn) & (1 << point), 0);
         }
@@ -952,7 +952,7 @@ fn first_move_values_include_legal_moves_outside_the_search_region() {
         .unwrap()
         .iter()
         .any(|child| child.movement == remote));
-    let mut replay = Search::new(grid, 100_000, ProofMode::BreadthFirst);
+    let mut replay = Search::new(grid, 100_000, ProofMode::OnDemand);
     let (position, _, _) = replay.continuation(root, &[remote], None).unwrap();
     assert_ne!(position.board.stones(Side::Attack) & (1 << 4), 0);
 }
@@ -982,7 +982,7 @@ fn small_target_eyes_are_pruned_only_in_defensive_search() {
         assert!(ctx
             .generate_children(attack, true)
             .any(|c| c.movement == play));
-        let mut replay = Search::new(grid.clone(), 100_000, ProofMode::BreadthFirst);
+        let mut replay = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
         let (after, _, _) = replay.continuation(root, &[play], None).unwrap();
         assert_ne!(after.board.stones(Side::Defense) & (1 << point), 0);
         assert!(!ctx
@@ -1008,7 +1008,7 @@ fn small_target_eyes_are_pruned_only_in_defensive_search() {
     assert!(!ctx
         .generate_children(invaded, true)
         .any(|c| c.movement == capture));
-    let mut replay = Search::new(grid.clone(), 100_000, ProofMode::BreadthFirst);
+    let mut replay = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
     let (after, _, _) = replay
         .continuation(attack, &[intruder, capture], None)
         .unwrap();
@@ -1082,7 +1082,7 @@ fn attack_dame_is_reduced_in_search_but_each_first_move_is_reported() {
     grid.anchor_walls(root.board, root.goals);
     let first = Move::Play(10);
     let second = Move::Play(11);
-    let search = Search::new(grid.clone(), 100_000, ProofMode::BreadthFirst);
+    let search = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
     for ko_enabled in [false, true] {
         let moves = search
             .board
@@ -1471,13 +1471,13 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
         goals: 1 << 10,
     };
     grid.validate(root.board, root.goals).unwrap();
-    let mut search = Search::new(grid, 100, ProofMode::BreadthFirst);
+    let mut search = Search::new(grid, 100, ProofMode::OnDemand);
     let mut position = Position::root(root);
     position.resources.pass = false;
     position.resources.ko = false;
     position.node = Some(0);
     let graph = BoardBuilder::on_demand(&mut search.board, &position, RootGoal::AllMoves).unwrap();
-    search.graph = SearchGraph::Building(Box::new(graph));
+    search.graph = Some(Box::new(graph));
     let mut children = search.children(position).unwrap();
     let capture = children
         .iter()
@@ -1489,7 +1489,7 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
         search.immediate_board_win(position, &mut children),
         Ok(Some(Move::Play(8)))
     );
-    let graph = search.graph.builder().unwrap();
+    let graph = search.graph.as_deref().unwrap();
     assert_eq!(graph.known_terminal(id), Some(Some(Side::Defense)));
     assert_eq!(graph.phase_proof(id, false).unwrap().distance, 0);
     let charged = search.board.metrics.rule_states;
@@ -1512,56 +1512,6 @@ fn a_shared_pair_cannot_connect_a_chain_touching_only_one_point() {
 }
 
 #[test]
-fn board_proof_checks_the_rank_and_ko_phase_of_prior_configurations() {
-    let config = Config {
-        board: Board([0b001, 0b010]),
-        turn: Side::Attack,
-        ban: None,
-        goals: 0b010,
-    };
-    let prior = Position {
-        node: Some(0),
-        ..Position::root(config)
-    };
-    let proof = |winner, distance| Some(BoardProof { winner, distance });
-    let graph = SearchGraph::Complete(Box::new(BoardGraph {
-        proofs: [
-            vec![None, proof(Side::Attack, 2)],
-            vec![
-                proof(Side::Attack, 1),
-                proof(Side::Attack, 2),
-                proof(Side::Defense, 2),
-                proof(Side::Attack, 1),
-            ],
-        ],
-        ..BoardGraph::default()
-    }));
-    let mut epoch = Epoch::default();
-    assert!(epoch.proofs(&graph, true).current(1).is_some());
-    let previous = epoch.push(prior, graph.fixed_proof(prior));
-    let mut proofs = epoch.proofs(&graph, true);
-    assert!(proofs.current(1).is_none());
-    assert!(proofs.child(1, false).is_none());
-    assert!(proofs.child(1, true).is_some());
-    assert!(proofs.current(2).is_some()); // Opposite winner.
-    assert!(proofs.current(3).is_some()); // Equal rank.
-    epoch.pop(prior, previous);
-    assert!(epoch.proofs(&graph, true).current(1).is_some());
-    assert!(epoch.earlier(prior).is_none());
-
-    let prior_off = Position {
-        resources: Resources {
-            pass: false,
-            ko: false,
-        },
-        ..prior
-    };
-    let mut after_retirement = Epoch::default();
-    after_retirement.push(prior_off, graph.fixed_proof(prior_off));
-    assert!(after_retirement.proofs(&graph, false).current(1).is_some());
-}
-
-#[test]
 fn a_winning_move_cut_preserves_the_root_choices() {
     let grid = Grid::new(3, 3, 0b111_111_111).unwrap();
     let root = Config {
@@ -1573,7 +1523,7 @@ fn a_winning_move_cut_preserves_the_root_choices() {
     let expected = Search::new(grid.clone(), 2_000_000, ProofMode::Disabled)
         .solve(root, OutputMode::InitialValues)
         .unwrap();
-    let value = Search::new(grid.clone(), 2_000_000, ProofMode::BreadthFirst)
+    let value = Search::new(grid.clone(), 2_000_000, ProofMode::OnDemand)
         .solve(root, OutputMode::Value)
         .unwrap()
         .value;
@@ -1584,7 +1534,7 @@ fn a_winning_move_cut_preserves_the_root_choices() {
     assert_eq!(actual.initial, expected.initial);
     assert!(actual.line.is_none());
 
-    let graph = search.graph.builder().unwrap();
+    let graph = search.graph.as_deref().unwrap();
     let pass = graph.edges[graph.nodes[0].edges()]
         .iter()
         .find(|edge| edge.movement() == Move::Pass)
@@ -1598,7 +1548,7 @@ fn a_winning_move_cut_preserves_the_root_choices() {
 #[test]
 fn opponent_capture_promotes_the_current_play_at_the_same_point() {
     let grid = Grid::new(3, 3, 0x1ff).unwrap();
-    let mut search = Search::new(grid, 100, ProofMode::BreadthFirst);
+    let mut search = Search::new(grid, 100, ProofMode::OnDemand);
     let config = Config {
         board: Board([(1 << 1) | (1 << 3) | (1 << 5), 1 << 4]),
         turn: Side::Defense,

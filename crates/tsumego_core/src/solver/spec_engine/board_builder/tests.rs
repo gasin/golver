@@ -1,8 +1,6 @@
 use super::super::board_graph::BoardNode;
 use super::*;
-use crate::solver::spec_engine::{
-    Board, Child, Epoch, Grid, Position, ProofMode, Search, SearchGraph, Step,
-};
+use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position, ProofMode, Search, Step};
 
 #[test]
 fn on_demand_proofs_only_apply_in_the_starting_ko_phase() {
@@ -107,7 +105,7 @@ fn check_deferred_attachment(ko: bool) {
     let mut search = Search::new(
         Grid::new(5, 5, (1 << 25) - 1).unwrap(),
         10_000,
-        ProofMode::BreadthFirst,
+        ProofMode::OnDemand,
     );
     let ctx = &mut search.board;
     let mut position = Position::root(root);
@@ -125,7 +123,7 @@ fn check_deferred_attachment(ko: bool) {
         .register_position(attack, &mut ctx.metrics.board_layouts)
         .unwrap();
     graph.expand(ctx, id as usize).unwrap();
-    search.graph = SearchGraph::Building(Box::new(graph));
+    search.graph = Some(Box::new(graph));
     let parent = Position {
         config: attack,
         node: Some(id),
@@ -137,7 +135,7 @@ fn check_deferred_attachment(ko: bool) {
     assert_eq!(children.iter().any(|c| c.movement == Move::Play(0)), ko);
     children.reverse();
     let pending = children.iter().find(|child| child.node.is_none()).unwrap();
-    let graph = search.graph.builder_mut().unwrap();
+    let graph = search.graph.as_deref_mut().unwrap();
     let ctx = &mut search.board;
     let before = graph.layout_count();
     let child = graph
@@ -193,10 +191,10 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
                 continue;
             }
             let run = |defer| {
-                let mut s = Search::new(grid.clone(), 100000, ProofMode::BreadthFirst);
+                let mut s = Search::new(grid.clone(), 100000, ProofMode::OnDemand);
                 let mut graph = BoardBuilder::new(&mut s.board, root, RootGoal::AllMoves).unwrap();
                 graph.defer_placements = defer;
-                s.graph = SearchGraph::Building(Box::new(graph));
+                s.graph = Some(Box::new(graph));
                 let p = Position {
                     node: Some(0),
                     ..Position::root(root)
@@ -291,6 +289,63 @@ fn pass_reuses_the_layout_key_through_index_growth() {
 }
 
 #[test]
+fn child_proofs_respect_revisits_resets_and_the_active_ko_phase() {
+    let root = Config {
+        board: Board([1, 2]),
+        goals: 2,
+        ban: None,
+        turn: Side::Defense,
+    };
+    let mut ctx = BoardContext::new(Grid::new(2, 2, 15).unwrap(), 100);
+    let mut graph = BoardBuilder::new(&mut ctx, root, RootGoal::AllMoves).unwrap();
+    for turn in [Side::Attack, Side::Defense] {
+        graph
+            .nodes
+            .push(BoardNode::new(Config { turn, ..root }, 0))
+            .unwrap();
+    }
+    graph
+        .root_proofs
+        .win_in_one(0, Side::Defense, &graph.nodes)
+        .unwrap();
+    graph
+        .root_proofs
+        .win_in_one(1, Side::Attack, &graph.nodes)
+        .unwrap();
+    graph
+        .root_proofs
+        .win_in_one(2, Side::Defense, &graph.nodes)
+        .unwrap();
+    let mut epoch = Epoch::default();
+    let p = Position {
+        node: Some(0),
+        ..Position::root(root)
+    };
+    let previous = epoch.push(p);
+    let mut checks = epoch.proofs(&graph, true);
+    assert!(checks.child(0, false).is_none());
+    assert!(checks.child(0, true).is_some());
+    assert!(checks.child(1, false).is_some()); // Opposite winner.
+    assert!(checks.child(2, false).is_some()); // Equal rank.
+    assert!(epoch.proofs(&graph, false).child(0, true).is_none());
+    epoch.pop(p, previous);
+    assert!(epoch.proofs(&graph, true).child(0, false).is_some());
+
+    // Board terminals take precedence over repetition.
+    let mut terminal = BoardBuilder::new(&mut ctx, root, RootGoal::AllMoves).unwrap();
+    terminal.prove_terminal(0, Side::Attack).unwrap();
+    epoch.push(p);
+    assert_eq!(
+        epoch
+            .proofs(&terminal, true)
+            .child(0, false)
+            .unwrap()
+            .distance,
+        0
+    );
+}
+
+#[test]
 fn a_late_proof_cannot_cross_an_active_ancestor() {
     let config = Config {
         board: Board([1, 2]),
@@ -298,7 +353,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         ban: None,
         goals: 2,
     };
-    let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, ProofMode::BreadthFirst);
+    let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, ProofMode::OnDemand);
     let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap();
     let defender = Config {
         turn: Side::Defense,
@@ -315,7 +370,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         ..Position::root(defender)
     };
     let mut epoch = Epoch::default();
-    epoch.push(ancestor, None);
+    epoch.push(ancestor);
 
     // 1 needs to pass through the already visited 0 to reach terminal 2.
     graph.nodes[0].start_edges(0);
@@ -334,7 +389,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         .expanded(1, &graph.nodes, &graph.edges, true)
         .unwrap();
     graph.prove_terminal(2, Side::Attack).unwrap();
-    search.graph = SearchGraph::Building(Box::new(graph));
+    search.graph = Some(Box::new(graph));
 
     assert!(search.accepted_proof(current, &epoch).is_none());
     assert_eq!(
@@ -360,7 +415,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         None
     );
     let mut epoch = Epoch::default();
-    epoch.push(current, None);
+    epoch.push(current);
     assert_eq!(
         search.prove_children(ancestor, &epoch, &children, &mut [false; 129]),
         None
@@ -382,7 +437,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
     }];
     let mut losses = [false; 129];
     let mut before_return = Epoch::default();
-    before_return.push(ancestor, None);
+    before_return.push(ancestor);
     assert_eq!(
         search.prove_children(current, &before_return, &returning, &mut losses),
         None,
@@ -404,7 +459,7 @@ fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
         goals: 1,
         ban: None,
     };
-    let mut search = Search::new(grid, 100, ProofMode::BreadthFirst);
+    let mut search = Search::new(grid, 100, ProofMode::OnDemand);
     let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::AllMoves).unwrap();
     graph.index.terminals[0] = Some(None);
     graph.expand(&mut search.board, 0).unwrap();
@@ -413,7 +468,7 @@ fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
     assert_eq!(search.board.metrics.board_layouts, 1);
     assert_eq!(search.board.metrics.board_states, 2);
 
-    search.graph = SearchGraph::Building(Box::new(graph));
+    search.graph = Some(Box::new(graph));
     let root = Position {
         node: Some(0),
         ..Position::root(config)
@@ -647,7 +702,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     let mut search = Search::new(
         Grid::new(5, 5, (1 << 25) - 1).unwrap(),
         10000,
-        ProofMode::BreadthFirst,
+        ProofMode::OnDemand,
     );
     let ctx = &mut search.board;
     let mut graph =
@@ -671,7 +726,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     assert!(edge(play).deferred());
     assert!(graph.index.existing_ordinary(after(11)).is_none());
     assert!(graph.phase_proof(parent as usize, true).is_none());
-    search.graph = SearchGraph::Building(Box::new(graph));
+    search.graph = Some(Box::new(graph));
     let p = Position {
         node: Some(parent),
         ..Position::root(defense)
@@ -682,7 +737,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     assert_eq!(child.node, None);
 
     // Running out of budget must not mark the placement as checked.
-    let graph = search.graph.builder_mut().unwrap();
+    let graph = search.graph.as_deref_mut().unwrap();
     search.board.remaining = 0;
     assert_eq!(
         graph.inspect_deferred_defense(&mut search.board, parent, child),
@@ -690,7 +745,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     );
     search.board.remaining = 100;
     assert_eq!(search.immediate_board_win(p, &mut children), Ok(None));
-    let graph = search.graph.builder().unwrap();
+    let graph = search.graph.as_deref().unwrap();
     assert!(graph.index.existing_ordinary(after(11)).is_none());
     assert!(graph.phase_proof(parent as usize, true).is_none());
     search.board.remaining = 0;
@@ -698,7 +753,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     let child = children.iter().find(|m| m.movement == play).unwrap();
     let next = search.child_position(p, child).unwrap();
     let id = next.node.unwrap() as usize;
-    let graph = search.graph.builder_mut().unwrap();
+    let graph = search.graph.as_deref_mut().unwrap();
     assert_eq!(graph.config(id), after(11));
     assert_eq!(graph.known_terminal(id), Some(None));
     assert_eq!(

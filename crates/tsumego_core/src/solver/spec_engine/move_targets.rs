@@ -180,7 +180,7 @@ pub(super) fn minimum_winning_proof(
         }
         Inspection::Choose => {}
     }
-    let previous_prefix = past.push(p, None);
+    let previous_prefix = past.push(p);
     let result = continue_proof(search, p, past, winner);
     past.pop(p, previous_prefix);
     result

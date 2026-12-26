@@ -179,8 +179,6 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
 
 def measure_suite(args, cases, *, warmup=True):
     command = [str(args.solver.resolve()), "solve", "--stats", "--move-budget", str(args.budget)]
-    if args.breadth_first:
-        command.append("--breadth-first")
     modes = ("value", *DETAIL_FLAGS) if args.mode == "all" else (args.mode,)
     private_suite = args.gotools is not None
     with TemporaryDirectory(dir=args.gotools, prefix="golver-spec-benchmark-") as temporary:
@@ -266,7 +264,6 @@ def record(args):
         "platform": platform.platform(),
         "budget": args.budget,
         "runs": args.runs,
-        "breadth_first": args.breadth_first,
         "model_sha256": model_sha,
         "cnn_min_candidates": args.cnn_min_candidates if model_sha else None,
         "peak_rss_kib": peak_rss,
@@ -452,7 +449,6 @@ def main():
     run.add_argument("--output", type=Path)
     run.add_argument("--spec-revision", help="spec Git revision for this solver")
     run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "all"), default="all")
-    run.add_argument("--breadth-first", action="store_true", help="expand the board graph before exact comparisons")
     run.add_argument("--budget", type=int, default=10_000_000)
     run.add_argument("--runs", type=int, default=3)
     ordering = run.add_mutually_exclusive_group()
@@ -471,8 +467,6 @@ def main():
             return compare(read_json(args.baseline), read_json(args.candidate), args.details)
         if args.no_cnn and args.cnn_min_candidates is not None:
             raise ValueError("--cnn-min-candidates requires CNN move ordering")
-        if args.breadth_first and args.mode != "value":
-            raise ValueError(f"--mode {args.mode} uses on-demand expansion")
         if args.cnn_min_candidates is None:
             args.cnn_min_candidates = 4
         if args.budget < 1 or args.runs < 1 or args.cnn_min_candidates < 2:

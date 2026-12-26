@@ -78,9 +78,10 @@ impl Branch {
                 .expect("generated move survives suspension");
         };
         let offset = self.offset.expect("graph branch has a parent edge");
-        let edge = &search.graph.edges(parent as usize)[usize::from(offset)];
+        let graph = search.graph();
+        let edge = &graph.edges(parent as usize)[usize::from(offset)];
         debug_assert_eq!(move_slot(edge.movement()), usize::from(self.slot));
-        search.graph_child(p.config, edge, offset)
+        graph.child(p.config, edge, offset)
     }
 
     fn numbers(&self) -> Numbers {
@@ -407,12 +408,10 @@ impl Search<'_> {
                 }
                 if entry && pending.is_none() && self.board.grid.x2_bent_four_dead(p.config) {
                     Some(Value::Dead)
-                } else if self.graph.lives_without_resources(p) {
-                    Some(Value::Alive)
                 } else if let Some(proof) = self.accepted_proof(p, epoch) {
                     Some(board_result(proof.winner))
                 } else {
-                    let prefix = epoch.push(p, self.graph.fixed_proof(p));
+                    let prefix = epoch.push(p);
                     let r = self.df_search(p, epoch, q, limit, pending, reply, previous);
                     epoch.pop(p, prefix);
                     r?
@@ -732,14 +731,14 @@ mod tests {
 
     #[test]
     fn a_cached_reply_loss_requires_a_history_reset_and_the_same_phase() {
-        use super::super::{Board, BoardBuilder, Config, Grid, ProofMode, RootGoal, SearchGraph};
+        use super::super::{Board, BoardBuilder, Config, Grid, ProofMode, RootGoal};
         let config = Config {
             board: Board([1, 2]),
             turn: Side::Defense,
             ban: None,
             goals: 2,
         };
-        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, ProofMode::BreadthFirst);
+        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, ProofMode::OnDemand);
         let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap();
         let mut parent = Position {
             node: Some(0),
@@ -753,7 +752,7 @@ mod tests {
         let node = graph
             .register_position(after, &mut search.board.metrics.board_layouts)
             .unwrap();
-        search.graph = SearchGraph::Building(Box::new(graph));
+        search.graph = Some(Box::new(graph));
         let mut child = Child {
             edge_offset: None,
             movement: Move::Play(2),

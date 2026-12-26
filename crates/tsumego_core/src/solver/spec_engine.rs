@@ -1,5 +1,4 @@
 //! Tsumego-spec search with a live target-region rule for legal moves.
-use std::collections::HashMap;
 
 use smallvec::SmallVec;
 
@@ -23,13 +22,12 @@ mod move_hints;
 mod move_targets;
 mod replay;
 mod reply_history;
-mod search_graph;
 mod similar_order;
 mod spatial_order;
 mod training;
 use board_builder::{BoardBuilder, RootGoal};
 use board_context::BoardContext;
-use board_graph::{BoardGraph, BoardProof};
+use board_graph::BoardProof;
 use board_order::BoardExamples;
 use cnn_order::MoveOrder;
 pub use cnn_order::{MoveRanker, OrderExamples, DEFAULT_CNN_MIN_CANDIDATES};
@@ -39,7 +37,6 @@ pub(super) use history::Ending;
 use history::{Inspection, Position, Resources};
 pub use history::{Rat, Value};
 use move_hints::MoveHints;
-use search_graph::SearchGraph;
 
 pub(super) type Bits = u128;
 pub(super) type Result<T> = std::result::Result<T, Stop>;
@@ -747,12 +744,10 @@ pub enum OutputMode {
     InitialValues,
 }
 
-/// How a fresh search obtains board proofs. A continuation or an all-moves
-/// request always builds its graph on demand when proofs are enabled.
+/// Independent probes can bypass graph storage and terminal proof reuse.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ProofMode {
     Disabled,
-    BreadthFirst,
     OnDemand,
 }
 
@@ -772,7 +767,7 @@ pub(super) struct Search<'a> {
         u8,
         &'a super::tsumego_spec::InitialValueObserver,
     )>,
-    graph: SearchGraph,
+    graph: Option<Box<BoardBuilder>>,
     solving_demand_root: bool,
     move_order: Option<MoveOrder<'a>>,
     board_examples: Option<BoardExamples>,
@@ -796,7 +791,7 @@ impl<'a> Search<'a> {
             initial_progress: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             initial_value_observer: None,
-            graph: SearchGraph::Detached,
+            graph: None,
             solving_demand_root: false,
             move_order: None,
             board_examples: None,
@@ -831,13 +826,20 @@ impl<'a> Search<'a> {
         &self.board.metrics
     }
 
+    fn graph(&self) -> &BoardBuilder {
+        self.graph
+            .as_deref()
+            .expect("a position with a node ID belongs to the active graph")
+    }
+
     fn inspect(&mut self, p: Position, epoch: &Epoch) -> Result<Inspection> {
         self.board.charge_rule()?;
         let winner = match p.node {
-            Some(id) => {
-                self.graph
-                    .terminal(&mut self.board, id as usize, self.solving_demand_root)?
-            }
+            Some(id) => self
+                .graph
+                .as_deref_mut()
+                .expect("registered position")
+                .inspect_position(&mut self.board, id as usize, self.solving_demand_root)?,
             None => self.board.terminal(p.config, true)?,
         };
         if let Some(winner) = winner {
@@ -852,7 +854,7 @@ impl<'a> Search<'a> {
     // Exact comparisons can return a one-move witness without storing its
     // edges. Reconstruction expands it normally when the line reaches it.
     fn expand_demand(&mut self, p: Position, shortcut: bool) -> Result<Option<Move>> {
-        let (Some(id), Some(graph)) = (p.node, self.graph.builder_mut()) else {
+        let (Some(id), Some(graph)) = (p.node, self.graph.as_deref_mut()) else {
             return Ok(None);
         };
         let id = id as usize;
@@ -884,25 +886,9 @@ impl<'a> Search<'a> {
         threats.count_ones() as usize
     }
 
-    fn prepare_board_proofs(&mut self, root: Config) -> Result<Option<Side>> {
-        let mut graph = BoardBuilder::new(&mut self.board, root, RootGoal::BestValue)?;
-        // Expansion appends new positions in FIFO order.
-        let mut next = 0;
-        while next < graph.nodes.len() {
-            graph.expand(&mut self.board, next)?;
-            next += 1;
-            if let Some(winner) = graph.root_winner() {
-                return Ok(Some(winner));
-            }
-        }
-        self.board.life_cache = HashMap::new();
-        self.hints.resize(graph.nodes.len());
-        self.graph = SearchGraph::Complete(Box::new(graph.finish()));
-        Ok(None)
-    }
-
     fn accepted_proof(&self, p: Position, epoch: &Epoch) -> Option<BoardProof> {
-        epoch.proofs(&self.graph, p.resources.ko).current(p.node?)
+        let id = p.node?;
+        epoch.proofs(self.graph(), p.resources.ko).current(id)
     }
 
     fn immediate_board_win(&mut self, p: Position, children: &mut [Child]) -> Result<Option<Move>> {
@@ -910,11 +896,10 @@ impl<'a> Search<'a> {
         if let Some(child) = children.iter().find(|child| child.priority == 0) {
             return Ok(Some(child.movement));
         }
-        let Some(graph) = self.graph.builder_mut() else {
+        let Some(graph) = self.graph.as_deref_mut() else {
             return Ok(None);
         };
-        // The completed graph already has every terminal. The unfinished
-        // graph can inspect an edge's board without entering its history.
+        // Inspect a child without entering its history.
         for child in children {
             let result = match (child.node, p.node, mover) {
                 (Some(id), _, _) => graph.inspect_child_terminal(&mut self.board, id as usize)?,
@@ -946,7 +931,7 @@ impl<'a> Search<'a> {
     ) -> Option<Move> {
         let mover = p.config.turn;
         let phase = p.resources.index();
-        let mut proofs = epoch.proofs(&self.graph, p.resources.ko);
+        let mut proofs = epoch.proofs(self.graph.as_deref()?, p.resources.ko);
         for child in children {
             let Some(node) = child.node else { continue };
             let reset = child.resets_history(epoch);
@@ -968,7 +953,7 @@ impl<'a> Search<'a> {
     fn child_position(&mut self, parent: Position, child: &Child) -> Result<Position> {
         let mut next = parent.child(child);
         if let (None, Some(parent_id), Some(graph)) =
-            (next.node, parent.node, self.graph.builder_mut())
+            (next.node, parent.node, self.graph.as_deref_mut())
         {
             // Resolve before looking up a value, checking a revisit or entering a new epoch.
             next.node =
@@ -1123,20 +1108,12 @@ impl<'a> Search<'a> {
     }
 
     pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
-        let mut p = Position::root(root);
+        let p = Position::root(root);
         let epoch = Epoch::default();
         if let Inspection::Finish(end) = self.inspect(p, &epoch)? {
             return Ok(Output::terminal(end, mode));
         }
 
-        // Only the fresh-root reference search builds a graph in advance.
-        if self.proof_mode == ProofMode::BreadthFirst && mode != OutputMode::InitialValues {
-            if let Some(winner) = self.prepare_board_proofs(root)? {
-                return Ok(Output::value_only(board_result(winner)));
-            }
-            p.node = Some(0);
-            return self.solve_best(p, epoch, mode);
-        }
         self.solve_open_position(p, epoch, mode)
     }
 
@@ -1154,7 +1131,7 @@ impl<'a> Search<'a> {
                 graph.register_position(c, &mut self.board.metrics.board_layouts)
             })?;
             p.node = Some(0);
-            self.graph = SearchGraph::Building(Box::new(graph));
+            self.graph = Some(Box::new(graph));
         }
         Ok(())
     }

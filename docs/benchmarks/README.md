@@ -27,7 +27,7 @@ For browser measurements, keep the Chromium version and Wasm memory limit fixed.
 
 Add `--details` to compare individual cases. Use `run --no-cnn` for old snapshots with CNN disabled.
 
-Choose `--mode value`, `value-line` or `initial-values`. Default `all` matches CI. Use `--mode value --breadth-first` for breadth-first expansion. See [entry points](../SPEC_SEARCH.md#entry-points).
+Choose `--mode value`, `value-line` or `initial-values`. Default `all` matches CI. See [entry points](../SPEC_SEARCH.md#entry-points).
 
 | Metric | What it counts |
 | --- | --- |
