@@ -12,6 +12,8 @@ The [fixture crate](../crates/tsumego_fixtures/src/lib.rs) handles TOML manifest
 
 Fresh positions and trial continuations use the same [on-demand search](SPEC_SEARCH.md#entry-points). Depth-first proof-number search (df-pn) expands positions as needed. The output mode determines whether to resolve one value, reconstruct a value-preserving line or evaluate every legal first move. First moves share a graph within a search. A browser retry after a memory limit creates a fresh graph and replays the prefix.
 
+On native builds, `Game::solve`, continuation searches and forced-line scoring use a 32 MiB stack. Replaying a prefix without requesting a search runs on the caller’s thread. Wasm reserves its stack at link time.
+
 See the [search algorithm](SPEC_SEARCH.md), [life and death checks](TERMINAL.md), [move restrictions](SEARCH_RULES.md) and [data structures](SEARCH_DATA.md).
 
 ## History and reuse

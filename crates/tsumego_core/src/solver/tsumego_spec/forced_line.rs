@@ -293,17 +293,10 @@ impl Game {
                 refutations: lines,
             })
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let result = std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, run)
-                .map_err(|_| "could not start forced search")?
-                .join()
-                .map_err(|_| "forced search panicked")
-        })?;
-        #[cfg(target_arch = "wasm32")]
-        let result = run();
+        let result = super::on_search_stack(
+            run,
+            ("could not start forced search", "forced search panicked"),
+        )?;
         engine::optional_work(result).map_err(Stop::message)
     }
 }

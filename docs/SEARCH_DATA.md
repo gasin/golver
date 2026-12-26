@@ -11,6 +11,10 @@
 | [EntryCache](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Values and bounds at the start of an interval |
 | [MoveHints](../crates/tsumego_core/src/solver/spec_engine/move_hints.rs) | Ordering hints by position and resource flags |
 
+`ProofMode` defaults to `OnDemand` for normal solves. Reference reads can build the graph in advance (`BreadthFirst`) or work without board proofs (`Disabled`). Continuations and all-move queries build any enabled graph on demand.
+
+Internal `Stop` values distinguish a limit, a proof of the root winner and an error. Only a limit permits [partial results](SPEC_SEARCH.md#output-and-budget).
+
 ## Geometry and layouts
 
 [Input conversion](../crates/tsumego_core/src/solver/tsumego_spec.rs) stores the area, trimmed width and origin, neighbors, wall stones and their neighbors. Number points from the top left in row-major order. Use `u128` for up to 128 points and `u64` adjacency for up to 64. Start a flood with a neighbor lookup. Even on larger boards use 64 bits if seeds, traversable points and destinations fit. Eye tests stop once all neighbors are reachable without filling the point.

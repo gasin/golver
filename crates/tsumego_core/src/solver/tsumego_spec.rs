@@ -141,6 +141,32 @@ enum SearchMode {
     CollectMoveValues,
 }
 
+// Recursive reads need a larger stack. The Wasm build reserves it at link time.
+#[cfg(not(target_arch = "wasm32"))]
+fn on_search_stack<T: Send>(
+    run: impl FnOnce() -> T + Send,
+    errors: (&'static str, &'static str),
+) -> Result<T, &'static str> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn_scoped(scope, run)
+            .map_err(|_| errors.0)?
+            .join()
+            .map_err(|_| errors.1)
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn on_search_stack<T>(
+    run: impl FnOnce() -> T,
+    _errors: (&'static str, &'static str),
+) -> Result<T, &'static str> {
+    Ok(run())
+}
+
+const SOLVER_ERRORS: (&str, &str) = ("could not start spec solver", "spec solver panicked");
+
 impl Game {
     pub fn new(
         board: &Board,
@@ -351,17 +377,11 @@ impl Game {
                     .transpose()?,
             })
         };
-        #[cfg(target_arch = "wasm32")]
-        return run();
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, run)
-                .map_err(|_| "could not start spec solver")?
-                .join()
-                .map_err(|_| "spec solver panicked")?
-        })
+        // Prefix validation and legal move generation are iterative.
+        if output.is_none() {
+            return run();
+        }
+        on_search_stack(run, SOLVER_ERRORS)?
     }
 
     pub fn solve(&self, work: u64, output: OutputMode) -> Result<Report, &'static str> {
@@ -470,19 +490,16 @@ impl Game {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
-        #[cfg(target_arch = "wasm32")]
-        return self.solve_inner(work, output_mode, model, minimum, sample_limit, mode);
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, || {
-                    self.solve_inner(work, output_mode, model, minimum, sample_limit, mode)
-                })
-                .map_err(|_| "could not start spec solver")?
-                .join()
-                .map_err(|_| "spec solver panicked")?
-        })
+        on_search_stack(
+            || {
+                let mut search = self
+                    .configured_search(work, model, minimum, sample_limit, mode)
+                    .map_err(Stop::message)?;
+                let output = search.solve(self.root, output_mode);
+                Ok((self.report(&search, output)?, search.take_order_examples()))
+            },
+            SOLVER_ERRORS,
+        )?
     }
 
     /// Collect training pairs from retained placements at an open root.
@@ -532,22 +549,6 @@ impl Game {
             }
         }
         board
-    }
-
-    fn solve_inner(
-        &self,
-        work: u64,
-        output_mode: OutputMode,
-        model: Option<&MoveRanker>,
-        minimum: usize,
-        sample_limit: usize,
-        mode: SearchMode,
-    ) -> Result<(Report, OrderExamples), &'static str> {
-        let mut search = self
-            .configured_search(work, model, minimum, sample_limit, mode)
-            .map_err(Stop::message)?;
-        let output = search.solve(self.root, output_mode);
-        Ok((self.report(&search, output)?, search.take_order_examples()))
     }
 
     fn default_search(&self, work: u64) -> engine::Result<engine::Search<'_>> {
