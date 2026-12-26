@@ -259,6 +259,49 @@ impl Grid {
         Some((outside, pocket != 0))
     }
 
+    // A1 only certifies the local capture. Search must also rule out
+    // a repetition on the intervening defensive move.
+    pub(super) fn trapped_in_atari(&self, c: Config) -> bool {
+        #[cfg(test)]
+        if self.bypass.enclosure {
+            return false;
+        }
+        let board = c.board;
+        let defenders = board.stones(Side::Defense);
+        let target = self.block(c.goals.trailing_zeros() as usize, defenders);
+        if target.is_power_of_two() || c.goals & !target != 0 {
+            return false;
+        }
+        let neighbors = self.adjacent(target);
+        let liberty = neighbors & !board.occupied();
+        if !liberty.is_power_of_two() || liberty & self.region == 0 {
+            return false;
+        }
+        // Allow the extension even if the current ko ban forbids it.
+        // The extension joins the target and cannot create a single-stone ko.
+        let q = liberty.trailing_zeros() as usize;
+        if let Some(z) = self.place_with_liberties(board, Side::Defense, q) {
+            if z.on_wall || !z.liberties.is_power_of_two() || z.liberties & self.region == 0 {
+                return false;
+            }
+        }
+        // Elsewhere, only capturing a neighboring attacker can give
+        // the target air. A new ban can only be on a vacated stone.
+        let attackers = board.stones(Side::Attack);
+        let empty = self.on_board & !board.occupied();
+        let wall = self.external_stones(board, empty, Side::Attack);
+        let mut near = neighbors & attackers & !wall;
+        while let Some(p) = points(near).next() {
+            let chain = self.block(p, attackers);
+            near &= !chain;
+            let air = self.adjacent(chain) & empty;
+            if air.is_power_of_two() && air != liberty && air & self.region != 0 {
+                return false;
+            }
+        }
+        true
+    }
+
     // X2's ordinary table ignores the board edge. These corner positions
     // instead require a fresh history, no ko ban and no other playable space.
     // Use only for a minimax value, never as a board terminal or graph proof.

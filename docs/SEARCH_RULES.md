@@ -52,6 +52,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
 | R3 | [Skip defenses behind a possible wall extension](#defensive-wall-cuts) | Assumed | Can a move behind the cut change a later capture or repetition? |
 | R4 | [Merge layouts behind a sealed wall](#sealed-layouts) | Assumed | Can changing hidden stones affect terminal checks or later ko comparisons under R1? |
+| A1 | [Trapped atari with a history check](#trapped-atari) | Open | Does the local capture argument preserve the exact value with all history reductions and other early decisions enabled? |
 | K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
 | K2 | [One layer of two-point connections](TERMINAL.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
 | K3 | [Multiple layers](TERMINAL.md#virtual-walls) in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
@@ -62,6 +63,19 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | X2 | [Pocket table](TERMINAL.md#pocket-table) for up to six points plus K1 outside | Open | Check board edges, false eyes and exterior ko interfering with local replies |
 
 [Corner bent four](TERMINAL.md#corner-bent-four) is a separate value shortcut at the start of a revisit interval. It leaves first moves available for comparison. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md#x2-and-corner-bent-four).
+
+### Trapped atari
+
+**A1** can return death during a df-pn comparison on the defender’s turn after terminal and revisit checks. It leaves replay, the legal first-move list and board proofs unchanged.
+
+1. All surviving markers belong to one real chain of at least two stones. Its sole liberty $q$ lies in the playing area.
+2. Test an extension at $q$ even if banned. It must be suicide or leave the extended chain off the defending wall with exactly one liberty, inside the playing area.
+3. No adjacent attacking chain outside the attacking wall has a sole playable liberty other than $q$.
+4. Exclude a possible return on the defensive move. In the current revisit interval, inspect every earlier attacking turn with the same surviving markers, including the fixed trial prefix. Skip A1 if the board is identical (pass), or if the earlier board has exactly one extra defender, retains all current defenders and has a subset of the current attackers. Ignore bans and legality in this test so that doubtful cases continue through normal search.
+
+The extension joins the target, so it cannot impose a single-stone ko ban on the capture. Other defenses leave $q$ open and cannot gain a liberty by capturing a neighbor. The remaining risk is that the game ends before the attacker can play. See the [counterexample and checks](VERIFICATION.md#trapped-atari).
+
+**Open conjecture.** If a defense returns to a position where the attacker could already have taken the target, choosing that capture on the first visit might preserve the optimum at an unrestricted root. That choice can be fixed by a trial prefix or an individual first-move query. The solver keeps condition 4 even inside an optimal search and does not rely on this stronger conjecture.
 
 ### Why history matters
 
@@ -90,7 +104,7 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | Check | Scope with multiple markers |
 | --- | --- |
 | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
-| K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
+| A1, K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
 | L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
 | D1 | Skip all defensive dame, including those on unmarked chains |
 | D2 | Group dame by current defending chain, regardless of markers. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |

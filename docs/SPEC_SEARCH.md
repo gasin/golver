@@ -77,6 +77,8 @@ For a new position, continue play. For a repeat, sum each resource's events sinc
 
 ## Comparisons and ordering
 
+After checking compatible proofs, df-pn can resolve [trapped atari](SEARCH_RULES.md#trapped-atari) before expanding a defensive node if no defensive reply can repeat a position from the current interval. Line reconstruction still plays through the capture.
+
 Check compatible proofs and immediate terminal wins before hints or CNN scoring. After a paid recapture, the opponent may be able to spend a threat and restore the preceding position in the same interval. After terminal and repetition checks, that reply gives an upper bound if defense recaptured first or a lower bound if attack recaptured first. If the bound settles the comparison, skip expanding the recapture position. The position can already have a graph ID.
 
 **Classification.** When a move fits several categories, check category 1 first, then 11, then attacking eye fills in 7. Otherwise use the highest applicable priority.

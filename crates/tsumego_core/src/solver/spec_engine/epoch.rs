@@ -149,6 +149,29 @@ impl Epoch {
         Ok(())
     }
 
+    // A pass preserves the whole board. A placement adds one defender,
+    // removes no defenders and may only remove attackers. Ignore the ko
+    // ban and legality here: false positives just keep searching.
+    pub(super) fn possible_defense_return(
+        &self,
+        c: Config,
+        config: impl Fn(u32) -> Config,
+    ) -> bool {
+        let possible = |old: Config| {
+            if old.turn != Side::Attack || old.goals != c.goals {
+                return false;
+            }
+            let defenders = c.board.stones(Side::Defense);
+            let previous = old.board.stones(Side::Defense);
+            old.board == c.board
+                || (defenders & !previous == 0
+                    && (previous ^ defenders).is_power_of_two()
+                    && old.board.stones(Side::Attack) & !c.board.stones(Side::Attack) == 0)
+        };
+        self.seen.keys().copied().any(possible)
+            || self.graph_seen.iter().any(|&(id, _)| possible(config(id)))
+    }
+
     pub(super) fn snapshot(&self, config: impl Fn(u32) -> Config) -> HashMap<Config, Visit> {
         let mut seen = self.seen.clone();
         for &(id, visit) in &self.graph_seen {

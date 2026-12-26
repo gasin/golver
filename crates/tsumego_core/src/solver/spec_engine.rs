@@ -1129,11 +1129,15 @@ impl<'a> Search<'a> {
         CandidateOrder::Ordinary
     }
 
-    fn reference_history(&self, epoch: &Epoch) -> HashMap<Config, Visit> {
-        epoch.snapshot(|id| match &self.pending_graph {
+    fn graph_config(&self, id: u32) -> Config {
+        match &self.pending_graph {
             Some(graph) => graph.config(id as usize),
             None => self.board_graph.nodes[id as usize].config(&self.board_graph.layouts),
-        })
+        }
+    }
+
+    fn reference_history(&self, epoch: &Epoch) -> HashMap<Config, Visit> {
+        epoch.snapshot(|id| self.graph_config(id))
     }
 
     fn collect_move_targets(

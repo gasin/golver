@@ -48,11 +48,15 @@ Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset
 
 ### Trapped atari
 
-An immediate capture after every defense does not justify a board terminal. A defensive move can end the game by repetition before the attacker gets to play.
+[A1](SEARCH_RULES.md#trapped-atari) is a history-dependent value shortcut. An immediate capture after every defense does not justify a board terminal. A defensive move can end the game by repetition before the attacker gets to play.
 
 On a 5×5 board with every point playable, place Black at `bb ac bd` and White at `aa ab bc cb db eb ec ed dd cd`. Black attacks the white chain at `aa`. After Black `dc`, White pass and Black `cc`, the target has one liberty. White `bc` captures `cc` and `dc`, restoring the initial position and turn. The pass balance of +1 gives White life.
 
 `trapped_atari_does_not_preempt_a_winning_revisit` checks the three output modes, the exact value of `bc` and the replayed cycle with and without the optional pruning rules.
+
+`trapped_atari_without_the_earlier_visit_keeps_the_move_list_open` starts from the same stones and turn without that prefix. The value is death, including after `bc`. The solver can establish the value without generating moves and still enumerate legal moves or reconstruct a line on request.
+
+`trapped_atari_allows_a_free_capture_after_every_defense` enumerates valid 3×3 boards with three playing areas. For every qualifying target and defense, including pass, check that attack can capture without spending a threat and that the history check would detect the successor if visited earlier.
 
 For any [new board terminal](SEARCH_RULES.md#first-terminal-position), separate newly closed roots from changes to values or missing moves at open roots. Test trial prefixes up to the first decision.
 
@@ -62,7 +66,7 @@ For any [new board terminal](SEARCH_RULES.md#first-terminal-position), separate 
 
 - `multi_chain_minimax` compares value-only and all-move searches against [direct minimax](../crates/tsumego_core/src/solver/spec_engine/captures_against_oracle.rs) on 3×2 boards. Enumerate all valid placements, marker sets with at least two initial chains, 64 move areas and both turns (20,736 roots). The oracle tests survival by literal attack sequences, checks recapture by restoring the board and keeps the full path within each resource stage. It shares stone placement and resource/revisit arithmetic.
 - [Continuation tests](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs) cover a merge, reoccupation after a paid recapture, and incompatible killing strategies. They also record a coverage difference. After White captures one target at `aa`, enclosure can settle death before Black’s legal `ba` recapture is displayed. Reading all replies also gives death.
-- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, enclosure (K1–K4, X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1–K4, X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
 
 From the repository root, run the optional check on all valid 3×3 corner fillings with a white wall and multiple black chains. Use `--varied` for 5,000 sampled 4×3 cases in both turns, or pass one or more corner `puzzles.jsonl` paths to check all initial black chains together.
 

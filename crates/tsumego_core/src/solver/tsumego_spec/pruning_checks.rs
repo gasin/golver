@@ -264,3 +264,28 @@ fn trapped_atari_does_not_preempt_a_winning_revisit() {
         }
     }
 }
+
+#[test]
+fn trapped_atari_without_the_earlier_visit_keeps_the_move_list_open() {
+    // Same stones and turn as after dc, pass, cc above, but no prior visit.
+    let mut game = fixture_on(
+        5,
+        "fresh W bbacbddccc aaabcbdbebecedddcd aa aabacadaeaabbbcbdbebacbcccdcecadbdcdddedaebecedeee",
+    );
+    let bc = Point::new(1, 2);
+    let report = game.solve(100_000, OutputMode::Value).unwrap();
+    assert_eq!(report.solution.unwrap().value, Value::Dead);
+    assert_eq!(report.generated_moves, 0);
+    let solution = game
+        .solve(100_000, OutputMode::ValueLine)
+        .unwrap()
+        .solution
+        .unwrap();
+    assert_eq!(solution.value, Value::Dead);
+    assert!(!solution.line.unwrap().steps.is_empty());
+    let moves = values(&mut game, &[], Bypass::default()).unwrap();
+    assert!(moves.initial.contains(&(Some(bc), Value::Dead)));
+    assert!(moves.initial.contains(&(None, Value::Dead)));
+    let reference = values(&mut game, &[], REFERENCE).unwrap();
+    assert_eq!(moves.initial, reference.initial);
+}
