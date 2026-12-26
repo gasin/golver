@@ -64,9 +64,27 @@ fn finite_board_proofs_agree_with_the_spec_solver_and_leave_ko_open() {
             .unwrap();
         assert!(root.initial_complete && root.line.is_none(), "{name}");
         assert_eq!(root.value, exact, "{name}");
-        if let Some(first) = line.steps.first() {
-            assert!(root.initial.contains(&(first.point, exact)), "{name}");
+        // Reconstructing the line may need fresh comparisons after a
+        // propagated root proof. Verify every move with its actual history.
+        let mut prefix = Vec::new();
+        let mut position = root;
+        for step in line.steps {
+            assert!(
+                position.initial.contains(&(step.point, exact)),
+                "{name} {prefix:?}"
+            );
+            prefix.push(step.point);
+            position = game
+                .continue_after(&prefix, 100_000, Some(OutputMode::InitialValues))
+                .unwrap()
+                .report
+                .unwrap()
+                .solution
+                .unwrap();
+            assert!(position.initial_complete, "{name} {prefix:?}");
+            assert_eq!(position.value, exact, "{name} {prefix:?}");
         }
+        assert!(position.initial.is_empty(), "{name} {prefix:?}");
     }
 }
 

@@ -3,7 +3,7 @@
 | Weights | Role |
 | --- | --- |
 | [spatial-pair-v3.cnn](spatial-pair-v3.cnn) | Default ordering in the browser and CLI |
-| [bundled-proof-cost.cnn](bundled-proof-cost.cnn) | Orders moves in finite terminal proofs |
+| [bundled-proof-cost.cnn](bundled-proof-cost.cnn) | Orders moves for the experimental `--finite-proof` and `--shared-proof` options |
 | [bundled-order.cnn](bundled-order.cnn) | Synthetic v1 weights used to initialize training, including v3. The solver does not embed this file |
 
 The default model is `spatial-pair-v3.cnn`. This convolutional network preserves spatial information when ranking candidate moves. Its output affects search order only. The file contains a format header and 1,520 single-precision (32-bit) floating-point parameters.

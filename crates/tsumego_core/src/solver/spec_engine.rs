@@ -738,7 +738,8 @@ pub(super) struct Search<'a> {
     board_graph: BoardGraph,
     pending_graph: Option<Box<BoardBuilder>>,
     solving_demand_root: bool,
-    guidance: finite_proof::Guidance<'a>,
+    // Only the explicit shared-proof experiment interleaves a finite probe with FIFO.
+    finite_order: Option<MoveOrder<'a>>,
     move_order: Option<MoveOrder<'a>>,
     board_examples: Option<BoardExamples>,
     move_targets: Option<move_targets::MoveTargets>,
@@ -764,7 +765,7 @@ impl<'a> Search<'a> {
             board_graph: BoardGraph::default(),
             pending_graph: None,
             solving_demand_root: false,
-            guidance: finite_proof::Guidance::default(),
+            finite_order: None,
             move_order: None,
             board_examples: None,
             move_targets: None,
@@ -783,7 +784,7 @@ impl<'a> Search<'a> {
     }
 
     pub(super) fn configure_shared_proof(&mut self, model: Option<&'a MoveRanker>, minimum: usize) {
-        self.guidance.order = Some(MoveOrder::new(&self.board.grid, model, minimum, 0));
+        self.finite_order = Some(MoveOrder::new(&self.board.grid, model, minimum, 0));
     }
 
     pub(super) fn enable_similar_order(&mut self) {
@@ -911,11 +912,8 @@ impl<'a> Search<'a> {
             return Ok(None);
         }
         let win = graph.expand_or_win(&mut self.board, id, shortcut)?;
-        if self.solving_demand_root {
-            self.guidance.advance(&mut self.board, graph)?;
-            if self.guidance.winner(graph).is_some() {
-                return Err(DEMAND_ROOT_PROVEN);
-            }
+        if self.solving_demand_root && graph.root_winner().is_some() {
+            return Err(DEMAND_ROOT_PROVEN);
         }
         Ok(win)
     }
@@ -942,7 +940,7 @@ impl<'a> Search<'a> {
 
     fn prepare_board_proofs(&mut self, root: Config) -> Result<Option<Side>> {
         let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
-        let mut guide = self.guidance.order.take();
+        let mut guide = self.finite_order.take();
         let mut probe = guide.as_ref().map(|_| finite_proof::Probe::new(root.turn));
         let (mut proof_work, mut breadth_work) = (0, 0);
         while let Some(next) = graph.fifo_next() {
@@ -1618,20 +1616,15 @@ impl<'a> Search<'a> {
         // Keep its empty epoch intact for reconstruction on an early return.
         let value = if self.on_demand && self.use_board_proofs && p.history.ply == 0 {
             self.solving_demand_root = true;
-            self.guidance.start(p.config.turn);
             let value = self.dfpn_value(p, &mut Epoch::default());
             self.solving_demand_root = false;
-            let value = match value {
+            match value {
                 Err(DEMAND_ROOT_PROVEN) => {
                     let graph = self.pending_graph.as_ref().expect("on-demand graph");
-                    Ok(board_result(
-                        self.guidance.winner(graph).expect("on-demand root proof"),
-                    ))
+                    board_result(graph.root_winner().expect("on-demand root proof"))
                 }
-                other => other,
-            };
-            self.guidance.stop();
-            value?
+                other => other?,
+            }
         } else {
             self.dfpn_value(p, &mut epoch)?
         };

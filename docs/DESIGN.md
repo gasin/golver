@@ -16,7 +16,7 @@ See the [search algorithm](SPEC_SEARCH.md), [life and death checks](TERMINAL.md)
 
 ## History and reuse
 
-Board terminal checks use the stones and surviving targets. Legal plays also depend on the player to move, the ko ban and whether ko threats are still available. Before using a finite proof that reaches a terminal board, the solver checks it against the revisit history. It reuses bounds and exact values at entry points with empty revisit history. See [terminal proofs and caching](SPEC_SEARCH.md#terminal-proofs-and-caching).
+Board terminal checks use the stones and surviving targets. Legal plays also depend on the player to move, the ko ban and whether ko threats are still available. Before reusing a terminal proof, the solver checks it against the revisit history. It reuses bounds and exact values at entry points with empty revisit history. See [terminal proofs and caching](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
 ## Implementation map
 
@@ -27,7 +27,7 @@ Board terminal checks use the stones and surviving targets. Legal plays also dep
 | [history.rs](../crates/tsumego_core/src/solver/spec_engine/history.rs) | Resource consumption, revisits and rational ko values |
 | [board_graph.rs](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs), [board_builder.rs](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Board and position indices, expansion, strongly connected components and terminal proofs |
 | [entry_cache.rs](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Bounds and exact values for entries with empty revisit history |
-| [finite_proof.rs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs), [cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | Depth-limited proofs and move ordering |
+| [finite_proof.rs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs), [cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | Experimental depth-limited proofs and CNN move ordering |
 
 Check value-only, optimal-line and all-first-move modes separately. Compare exact values, values per move and lines. Use the [work counters](benchmarks/README.md#metrics) to separate history and finite-proof checks, attack simulations and position expansions.
 

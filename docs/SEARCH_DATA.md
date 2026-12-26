@@ -4,7 +4,7 @@
 
 | Owner | Scope |
 | --- | --- |
-| [BoardContext](../crates/tsumego_core/src/solver/spec_engine/board_context.rs) | Geometry, life tests, statistics and the common df-pn and finite-proof budget |
+| [BoardContext](../crates/tsumego_core/src/solver/spec_engine/board_context.rs) | Geometry, life tests, statistics and the evaluation budget |
 | [BoardBuilder](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Positions, moves and growing proof tables shared across first moves |
 | [Frame and Branch](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) | Proof numbers for one comparison on one path |
 | [Epoch](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | Current revisit interval, including trial visits translated to position IDs in play order |
@@ -52,8 +52,6 @@ Cache unchecked, ongoing, alive or dead per layout. Share life checks across sep
 ### Deferred registration
 
 All on-demand modes defer eligible replies below the root. The root always registers its retained moves. Complete graph construction requires explicit child IDs throughout.
-
-The finite proof search stores each candidate as a one-byte offset in its parent’s edge list. Sorting does not register children. On descent, reuse the current edge if df-pn already attached it. Otherwise attach it once through the same graph builder.
 
 - Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks. If line reconstruction reaches this position, expand it again to recover the winning move.
 - Register passes, captures, known terminals and R4 layout changes immediately. Link existing positions. Other new placements on either side can wait.

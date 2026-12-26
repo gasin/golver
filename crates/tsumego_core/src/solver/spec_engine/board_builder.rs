@@ -68,23 +68,6 @@ impl BoardBuilder {
         Ok(graph)
     }
 
-    // Probe frames retain a local edge offset, stable even when expansion
-    // reallocates the edge array or df-pn attaches a child in the meantime.
-    pub(super) fn probe_child(
-        &mut self,
-        parent: usize,
-        slot: u8,
-        layouts: &mut u64,
-    ) -> Result<usize> {
-        let index = self.nodes[parent].first_edge() + usize::from(slot);
-        let edge = &self.edges[index];
-        if !edge.deferred() {
-            return Ok(edge.child() as usize);
-        }
-        let config = edge.deferred_config(self.config(parent));
-        Ok(self.attach_edge(parent as u32, index, config, layouts)? as usize)
-    }
-
     pub(super) fn enable_phase_proofs(&mut self, include_ko_disabled: bool) {
         self.root_proofs.get_or_insert_with(RootProofs::default);
         self.no_ko_proofs = include_ko_disabled.then(RootProofs::default);

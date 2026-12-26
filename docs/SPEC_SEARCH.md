@@ -14,7 +14,9 @@ The SGF supplies an explicit playing area (`XQ`). The defender owns the targets 
 
 All three on-demand modes share [deferred registration](SEARCH_DATA.md#deferred-registration), move ordering and df-pn comparisons. The root decides whether one winning move suffices or every legal first move needs a value. A trial sequence makes the current position node zero and retains earlier positions for revisit and proof checks.
 
-For a fresh root, `Value` and `ValueLine` also propagate proofs with and without ko threats. With the CNN enabled they interleave a [finite proof search](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) on the same graph and budget. Order by predicted proof cost and double the depth after trying both sides. A root proof can settle the value. It cannot settle every first move or bypass checks against a played prefix.
+In all three modes, df-pn drives expansion. The graph propagates terminal proofs as positions are explored. On a fresh root, `Value` and `ValueLine` can stop as soon as a proof reaches the root. A proof of the root value cannot settle every first move or bypass checks against a played prefix.
+
+The experimental CLI options `--finite-proof` and `--shared-proof` explicitly enable [depth-limited proof search](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs). The former runs it alone. The latter interleaves it with breadth-first expansion before history-aware comparisons.
 
 ### All first moves and memory limits
 

@@ -18,7 +18,7 @@ python3 scripts/gotools_private.py --check-index
 
 ### Deferred registration
 
-Run `probe_orders_without_registering` to check that the finite probe and df-pn can enter a deferred reply in either order. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban. Compare `Value` and `ValueLine` with the optimum from `InitialValues` and replay each prefix with the original history. Tied lines may differ.
+Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that every deferred reply counts towards the proof and attaches once. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban. Compare `Value` and `ValueLine` with the optimum from `InitialValues` and replay each prefix with the original history. Tied lines may differ.
 
 ### Checking all first moves
 

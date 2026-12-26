@@ -346,7 +346,7 @@ impl Game {
         }
         let moves = self.engine_moves(prefix)?;
         let run = || {
-            // Legal replay alone needs no ranking tables or proof probe.
+            // Legal replay alone needs no ranking tables.
             let mut search = if output.is_some() {
                 self.default_search(work)?
             } else {
@@ -638,9 +638,6 @@ impl Game {
             | SearchMode::CollectMoveTargets
             | SearchMode::CollectMoveValues => {
                 search.configure_on_demand();
-                if model.is_some() {
-                    search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), minimum);
-                }
                 model
             }
         };
