@@ -22,7 +22,6 @@ mod initial_values;
 mod move_generation;
 mod move_hints;
 mod move_targets;
-mod practice;
 mod reply_history;
 mod similar_order;
 mod spatial_order;

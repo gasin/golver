@@ -313,26 +313,6 @@ impl Game {
             .collect()
     }
 
-    /// Practice only. Find the fastest forced win among the supplied optimal
-    /// replies. The outer None indicates the work budget was insufficient.
-    pub fn shortest_win_after(
-        &self,
-        prefix: &[Option<Point>],
-        replies: &[Option<Point>],
-        work: u64,
-    ) -> Result<Option<(Option<Point>, usize)>, &'static str> {
-        if work == 0 || work > MAX_WORK || replies.is_empty() {
-            return Err("unsupported practice settings");
-        }
-        let mut search = self.new_search(work);
-        let result = search.shortest_win(
-            self.root,
-            &self.engine_moves(prefix)?,
-            &self.engine_moves(replies)?,
-        )?;
-        Ok(result.map(|(movement, distance)| (self.movement(movement), distance)))
-    }
-
     /// Preview or solve after replaying moves under the original problem's rules.
     pub fn continue_after(
         &self,
@@ -676,42 +656,6 @@ mod pruning_checks;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn practice_prefers_a_shorter_forced_win_and_respects_the_reply_set() {
-        let mut board = Board::new(9);
-        let mut area = Vec::new();
-        for x in 0..=4 {
-            for y in 0..=4 {
-                let point = Point::new(x, y);
-                let color = if x == 4 || y == 4 {
-                    Color::White
-                } else {
-                    area.push(point);
-                    if !matches!((x, y), (1, 1) | (2, 2) | (1, 3)) {
-                        continue;
-                    }
-                    Color::Black
-                };
-                board.set(
-                    point,
-                    Some(Stone {
-                        color,
-                        fixed: false,
-                    }),
-                );
-            }
-        }
-        let game = Game::new(&board, Color::Black, &[Point::new(1, 1)], &area).unwrap();
-        let prefix = [Some(Point::new(1, 2))];
-        let slow = Some(Point::new(0, 0));
-        let fast = Some(Point::new(2, 0));
-        let solve =
-            |replies: &[Option<Point>]| game.shortest_win_after(&prefix, replies, 100_000).unwrap();
-        assert_eq!(solve(&[slow]), Some((slow, 9)));
-        assert_eq!(solve(&[slow, fast]), Some((fast, 5)));
-        assert_eq!(game.shortest_win_after(&prefix, &[fast], 10).unwrap(), None);
-    }
 
     #[test]
     fn forced_line_preserves_ko_history_and_charges_all_positions() {

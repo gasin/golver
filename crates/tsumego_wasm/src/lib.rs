@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
-use tsumego_core::solver::tsumego_spec::{
-    self, End, MoveRanker, OutputMode, Resource, Value, DEFAULT_CNN_MIN_CANDIDATES,
-};
+use tsumego_core::solver::tsumego_spec::{self, End, OutputMode, Resource, Value};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_setup, Setup as SgfSetup};
 use wasm_bindgen::prelude::*;
@@ -154,13 +152,7 @@ fn compute_setup(
     callback: Option<InitialValueCallback>,
 ) -> Result<String, String> {
     let setup = read_setup(input)?;
-    evaluate_preview(
-        &setup,
-        output,
-        work,
-        output.map(|_| MoveRanker::bundled()),
-        callback,
-    )
+    evaluate_preview(&setup, output, work, callback)
 }
 
 fn read_setup(input: &str) -> Result<SgfSetup, String> {
@@ -329,29 +321,6 @@ pub fn preview_sgf(
         move_points.as_deref(),
         calculate.then_some(OutputMode::Value),
         work_budget(None),
-        calculate.then(MoveRanker::bundled),
-    )
-    .map_err(|error| JsValue::from_str(&error))
-}
-
-/// Analyze an SGF with caller-supplied weights, or disable CNN ordering with None.
-#[wasm_bindgen]
-pub fn solve_ranked_sgf(
-    sgf: &str,
-    model: Option<Vec<u8>>,
-    work: Option<u32>,
-) -> Result<String, JsValue> {
-    let ranker = model
-        .as_deref()
-        .map(MoveRanker::from_bytes)
-        .transpose()
-        .map_err(JsValue::from_str)?;
-    compute_preview(
-        sgf,
-        None,
-        Some(OutputMode::Value),
-        work_budget(work),
-        ranker.as_ref(),
     )
     .map_err(|error| JsValue::from_str(&error))
 }
@@ -396,15 +365,6 @@ fn read_moves(moves: &str) -> Result<Vec<Option<Point>>, String> {
         .iter()
         .map(|p| p.as_deref().map(setup_point).transpose())
         .collect()
-}
-
-#[wasm_bindgen]
-pub fn practice_win(input: &str, moves: &str, replies: &str, work: u32) -> Result<String, JsValue> {
-    let setup = read_setup(input)?;
-    let game = preview_game(&setup)?;
-    let win = game.shortest_win_after(&read_moves(moves)?, &read_moves(replies)?, work.into())?;
-    serde_json::to_string(&win.map(|(point, plies)| (point.map(Point::to_sgf), plies)))
-        .map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 #[wasm_bindgen]
@@ -464,7 +424,6 @@ fn compute_preview(
     move_points: Option<&str>,
     output: Option<OutputMode>,
     work: u64,
-    ranker: Option<&MoveRanker>,
 ) -> Result<String, String> {
     let mut setup = parse_setup(sgf).map_err(|e| e.to_string())?;
     if let Some(overrides) = move_points {
@@ -476,7 +435,7 @@ fn compute_preview(
                 .collect(),
         );
     }
-    evaluate_preview(&setup, output, work, ranker, None)
+    evaluate_preview(&setup, output, work, None)
 }
 
 fn preview_game(setup: &SgfSetup) -> Result<tsumego_spec::Game, &'static str> {
@@ -490,7 +449,6 @@ fn evaluate_preview(
     setup: &SgfSetup,
     output: Option<OutputMode>,
     work: u64,
-    ranker: Option<&MoveRanker>,
     callback: Option<InitialValueCallback>,
 ) -> Result<String, String> {
     if setup.move_points.as_ref().is_some_and(|points| {
@@ -504,8 +462,7 @@ fn evaluate_preview(
     if let Some(output) = output {
         let game = preview_game(setup)?;
         let game = observe_initial_values(game, callback);
-        let (report, _) =
-            game.solve_with_order(work, output, ranker, DEFAULT_CNN_MIN_CANDIDATES, 0)?;
+        let report = game.solve(work, output)?;
         preview.search_work = Some(SearchWork::new(&report, work));
         preview.apply_report(report, output, setup.problem.to_play, game.defender());
     }
@@ -604,13 +561,13 @@ mod area_tests {
     #[test]
     fn preview_can_display_a_draft_but_analysis_needs_an_explicit_area() {
         let sgf = include_str!("../../../fixtures/sgf/cases/missing_xq/problem.sgf");
-        assert!(compute_preview(sgf, None, None, 1000, None).is_ok());
+        assert!(compute_preview(sgf, None, None, 1000).is_ok());
         let value = Some(OutputMode::Value);
         assert_eq!(
-            compute_preview(sgf, None, value, 1000, None).unwrap_err(),
+            compute_preview(sgf, None, value, 1000).unwrap_err(),
             "着手範囲を指定してください"
         );
-        assert!(compute_preview(sgf, Some("[[0,1]]"), value, 1000, None)
+        assert!(compute_preview(sgf, Some("[[0,1]]"), value, 1000)
             .unwrap()
             .contains("Dead"));
     }
