@@ -1,7 +1,7 @@
 use super::*;
 use crate::solver::spec_engine::{
-    BoardBuilder, BoardContext, Ending, Epoch, Inspection, OutputMode, Position, RootGoal, Search,
-    Value,
+    BoardBuilder, BoardContext, Ending, Epoch, Inspection, OutputMode, Position, ProofMode,
+    RootGoal, Search, Value,
 };
 use std::collections::HashSet;
 
@@ -528,7 +528,7 @@ fn two_wall_connections_prevent_using_the_attacker_to_make_an_eye() {
         ban: None,
         goals,
     };
-    let mut search = Search::new(grid, 10_000, true);
+    let mut search = Search::new(grid, 10_000, ProofMode::OnDemand);
     assert_eq!(
         search.solve(config, OutputMode::Value).unwrap().value,
         Value::Alive
@@ -724,7 +724,7 @@ fn a_corner_square_needs_no_direct_adjacency_but_excludes_a_detached_defender() 
             grid.anchor_walls(board, goal);
             assert_eq!(grid.enclosed_target_is_dead(board, goal), corner_stone == 0);
             if corner_stone != 0 {
-                let mut search = Search::new(grid, 10_000, true);
+                let mut search = Search::new(grid, 10_000, ProofMode::OnDemand);
                 let config = Config {
                     board,
                     turn: Side::Defense,
@@ -844,7 +844,7 @@ fn separated_attackers_in_a_bent_four_can_lead_to_ko() {
         turn: Side::Defense,
         ban: None,
     };
-    let mut search = Search::new(grid, 10_000, true);
+    let mut search = Search::new(grid, 10_000, ProofMode::OnDemand);
     assert!(matches!(
         search.solve(config, OutputMode::Value).unwrap().value,
         Value::Ko(_)
@@ -1049,7 +1049,7 @@ fn adjacent_shared_liberties_can_be_seki_against_removable_stones() {
         ban: None,
         goals,
     };
-    let mut search = Search::new(grid, 10_000, true);
+    let mut search = Search::new(grid, 10_000, ProofMode::OnDemand);
     assert_eq!(
         search.solve(config, OutputMode::Value).unwrap().value,
         Value::Alive
@@ -1068,11 +1068,11 @@ fn the_enclosure_is_a_board_terminal_for_either_turn_and_ko_ban() {
                 ban,
                 ..config
             };
-            let mut search = Search::new(grid.clone(), 100_000, true);
+            let mut search = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
             assert_eq!(search.board.terminal(config, true), Ok(Some(Side::Attack)));
             let position = Position::root(config);
             let mut epoch = Epoch::default();
-            epoch.push(position, None);
+            epoch.push(position);
             assert!(matches!(
                 search.inspect(position, &epoch),
                 Ok(Inspection::Finish(Ending::Board(Value::Dead)))
@@ -1228,7 +1228,7 @@ fn a_capturable_attacker_can_open_an_escape_despite_the_dame() {
     };
     grid.anchor_walls(config.board, config.goals);
     assert!(!grid.enclosed_target_is_dead(config.board, config.goals));
-    let mut search = Search::new(grid, 100_000, true);
+    let mut search = Search::new(grid, 100_000, ProofMode::OnDemand);
     let value = search.dfpn_value(Position::root(config), &mut Epoch::default());
     assert_eq!(value, Ok(Value::Alive));
 }

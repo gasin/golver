@@ -1,6 +1,6 @@
 use super::*;
 use crate::solver::spec_engine::defense_order::defensive_dame;
-use crate::solver::spec_engine::{Epoch, Inspection, Move, Position, Search, Value};
+use crate::solver::spec_engine::{Epoch, Inspection, Move, Position, ProofMode, Search, Value};
 use std::collections::{HashMap, HashSet};
 
 // Literal play, without any early life/death rules. Give defense every
@@ -351,7 +351,7 @@ fn corner_capture<const CONNECT: bool>(
         };
     }
 
-    let prefix = epoch.push(p, None);
+    let prefix = epoch.push(p);
     let mut moves =
         search
             .board
@@ -428,7 +428,7 @@ fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
                         let mut p = Position::root(c);
                         p.resources.ko = ko;
                         p.resources.pass = pass;
-                        let search = Search::new(grid.clone(), 10_000, false);
+                        let search = Search::new(grid.clone(), 10_000, ProofMode::Disabled);
                         assert!(
                             corner_capture::<false>(&search, p, &mut Epoch::default(), 32),
                             "area={area:x} free={free:x} turn={turn:?} pass={pass} ko={ko}"
@@ -450,7 +450,7 @@ fn x2_bent_four_does_not_override_a_pass_revisit() {
     let board = Board([7, grid.on_board & !area]);
     let goals = 1 << 7;
     grid.anchor_walls(board, goals);
-    let mut search = Search::new(grid, 10_000, false);
+    let mut search = Search::new(grid, 10_000, ProofMode::Disabled);
     let c = Config {
         board,
         goals,
@@ -470,7 +470,7 @@ fn x2_bent_four_does_not_override_a_pass_revisit() {
     let before_moves = search.board.metrics.generated_moves.get();
     assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Dead));
     assert_eq!(search.board.metrics.generated_moves.get(), before_moves);
-    epoch.push(before, None);
+    epoch.push(before);
     assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Alive));
 }
 
@@ -610,7 +610,7 @@ fn check_enclosed_corner(width: usize) {
                 if forced(&grid, board, goal, turn, true, &mut memo) {
                     continue;
                 }
-                let search = Search::new(grid.clone(), 10_000, false);
+                let search = Search::new(grid.clone(), 10_000, ProofMode::Disabled);
                 let config = Config {
                     board,
                     goals: goal,

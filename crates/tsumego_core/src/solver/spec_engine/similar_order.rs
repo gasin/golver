@@ -139,6 +139,7 @@ mod tests {
         let mut query = source;
         query.config.board = Board([1 << 0, (1 << 8) | (1 << 1)]);
         let child = |point| Child {
+            edge_offset: None,
             movement: Move::Play(point),
             node: None,
             config: query.config,

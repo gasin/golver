@@ -129,23 +129,20 @@ enum Cmd {
         #[arg(long, help_heading = "Training data", value_name = "FILE")]
         collect_cnn: Option<PathBuf>,
         /// Collect whole-board comparisons for an experimental ordering model.
-        #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "breadth_first"])]
+        #[arg(
+            long,
+            help_heading = "Training data",
+            value_name = "FILE",
+            conflicts_with = "collect_cnn"
+        )]
         collect_board_order: Option<PathBuf>,
         /// Record exact results and minimum proof-tree sizes for individual moves.
-        #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
-              "breadth_first"])]
+        #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order"])]
         collect_move_targets: Option<PathBuf>,
         /// Record each labeled move's exact value and its before/after board.
         #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
-              "collect_move_targets", "breadth_first"])]
+              "collect_move_targets"])]
         collect_move_values: Option<PathBuf>,
-        /// Expand the board graph first, including when requesting only the value.
-        #[arg(
-            long,
-            help_heading = "Experimental search",
-            conflicts_with = "collect_cnn"
-        )]
-        breadth_first: bool,
         /// Print the work counters, exact value and solve time to stderr.
         #[arg(long)]
         stats: bool,
@@ -153,11 +150,11 @@ enum Cmd {
         #[arg(long)]
         move_budget: Option<usize>,
         /// Print the exact value and one value-preserving line without optimizing its length.
-        #[arg(long, conflicts_with_all = ["breadth_first", "collect_cnn", "collect_board_order", "collect_move_targets",
+        #[arg(long, conflicts_with_all = ["collect_cnn", "collect_board_order", "collect_move_targets",
               "collect_move_values"])]
         show_value_line: bool,
         /// Print the exact value of each legal first move without building a line.
-        #[arg(long, conflicts_with_all = ["show_value_line", "breadth_first",
+        #[arg(long, conflicts_with_all = ["show_value_line",
               "collect_cnn", "collect_board_order",
               "collect_move_targets", "collect_move_values"])]
         show_initial_values: bool,
@@ -324,7 +321,6 @@ fn main() {
             collect_board_order,
             collect_move_targets,
             collect_move_values,
-            breadth_first,
             stats,
             move_budget,
             show_value_line,
@@ -397,9 +393,6 @@ fn main() {
                 game.collect_move_targets(work, ranker, minimum)
             } else if collect_board_order.is_some() {
                 game.collect_board_order(work, ranker, minimum)
-            } else if breadth_first {
-                game.solve_breadth_first(work, ranker, minimum)
-                    .map(|report| (report, OrderExamples::default()))
             } else {
                 game.solve_with_order(
                     work,

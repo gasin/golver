@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 
 fn literal(grid: &Grid, board: Board, goal: usize, memo: &mut HashMap<Board, bool>) -> bool {
     if board.stones(Side::Defense) & (1 << goal) == 0 {
@@ -122,6 +123,7 @@ fn tiny_moves(grid: &Grid, p: Position) -> impl Iterator<Item = (Move, Position)
             (
                 movement,
                 p.child(&Child {
+                    edge_offset: None,
                     movement,
                     config,
                     node: None,
@@ -214,8 +216,7 @@ fn multi_chain_minimax() {
                         &mut expected,
                         true,
                     );
-                    let mut actual = Search::new(anchored.clone(), 1_000_000, true);
-                    actual.configure_on_demand();
+                    let mut actual = Search::new(anchored.clone(), 1_000_000, ProofMode::OnDemand);
                     let output = actual
                         .continuation(c, &[], Some(OutputMode::InitialValues))
                         .unwrap()
@@ -224,8 +225,7 @@ fn multi_chain_minimax() {
                         .unwrap();
                     assert_eq!(output.value, value, "{c:?} region={region}");
                     assert_eq!(output.initial.unwrap(), expected, "{c:?} region={region}");
-                    let mut direct = Search::new(anchored.clone(), 1_000_000, true);
-                    direct.configure_on_demand();
+                    let mut direct = Search::new(anchored.clone(), 1_000_000, ProofMode::OnDemand);
                     let direct = direct
                         .continuation(c, &[], Some(OutputMode::Value))
                         .unwrap()

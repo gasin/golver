@@ -11,6 +11,10 @@
 | [EntryCache](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Values and bounds at the start of an interval |
 | [MoveHints](../crates/tsumego_core/src/solver/spec_engine/move_hints.rs) | Ordering hints by position and resource flags |
 
+All three output modes build the graph on demand. Trial play starts without a graph. A search from the displayed position assigns IDs to the active history. Independent probes can use `ProofMode::Disabled` to read positions directly without reusing graph proofs.
+
+Internal `Stop` values distinguish a limit, a proof of the root winner and an error. Only a limit permits [partial results](SPEC_SEARCH.md#output-and-budget).
+
 ## Geometry and layouts
 
 [Input conversion](../crates/tsumego_core/src/solver/tsumego_spec.rs) stores the area, trimmed width and origin, neighbors, wall stones and their neighbors. Number points from the top left in row-major order. Use `u128` for up to 128 points and `u64` adjacency for up to 64. Start a flood with a neighbor lookup. Even on larger boards use 64 bits if seeds, traversable points and destinations fit. Eye tests stop once all neighbors are reachable without filling the point.
@@ -47,11 +51,13 @@ Cache unchecked, ongoing, alive or dead per layout. Share life checks across sep
 
 ### Suspended comparisons
 
-`Frame` holds unresolved moves, proof and disproof numbers, selected child, runner-up disproof number and best rejected move and bound. `Branch` stores parent edge index, point, initial disproof number, priority and ordering score. Allocate a child frame only on first suspension. Drop suspended work when the comparison finishes.
+`Frame` holds unresolved moves, proof and disproof numbers, selected child, runner-up disproof number and best rejected move and bound. `Branch` stores the parent edge offset, point, initial disproof number, priority and ordering score. Allocate a child frame only on first suspension. Drop suspended work when the comparison finishes.
 
 ### Deferred registration
 
-All on-demand modes defer eligible replies below the root. The root always registers its retained moves. Complete graph construction requires explicit child IDs throughout.
+Record each child's offset in the parent's edge list before filtering ko moves or sorting candidates. The list stays in generation order. Inspection, registration and resumption use the same offset, even if another visit has already attached the child.
+
+All three modes defer eligible replies below the root. The root always registers its retained moves.
 
 - Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks. If line reconstruction reaches this position, expand it again to recover the winning move.
 - Register passes, captures, known terminals and R4 layout changes immediately. Link existing positions. Other new placements on either side can wait.
@@ -91,7 +97,9 @@ Each on-demand search keeps one [propagation table](../crates/tsumego_core/src/s
 
 Sibling branches share the table and its ko setting. Board terminal checks still apply in either phase. A new search after further trial play selects its table afresh.
 
-The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Only the completed breadth-first reference graph retains two proof tables, one for each ko setting. It also records irreversible edges. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
+The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links.
+
+`ProofCheck` compares a proof with the minimum ancestor rank for the same winner. An ancestor can gain a proof after entry, so each sibling scan reads the latest ranks at most once per winner. The scan borrows the graph and history immutably, so neither can change before the scan ends. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
 Cache only empty-history entries by position ID or full off-graph position plus flags. Pack four two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store four reduced ko fractions relative to entry, restoring the current prefix and frozen components on lookup.
 
@@ -110,7 +118,6 @@ Release build on x86-64 Linux with Rust 1.94.0. Add hash keys, bookkeeping, pare
 | --- | ---: |
 | Two ban-free IDs and terminal status | 9 per layout |
 | Growing `RootFact` | 16 per position in the on-demand table |
-| Complete `Option<BoardProof>` | 8 per position per table, including absent proofs |
 | `Position` and `Visit` | 384 current, 144 per history value |
 | `Bound` | 160 per hash value |
 

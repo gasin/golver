@@ -33,7 +33,7 @@ target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
 
 ## Synthetic positions
 
-Train a proof-cost model without an external database. The script generates 3,072 training positions and 512 validation positions by default. With `--proof-cost` the script calls `tsumego_cli collect-proof-costs`. At an open root, each placement retained by the [search rules](../docs/SEARCH_RULES.md#order-of-application) gets a fresh breadth-first search with the same budget and no CNN. Skip passes and unfinished proofs. Prefer wins over losses and lower evaluation counts between wins. Skip ties and pairs of losses. The cost is the number of evaluations used by this search.
+Train a proof-cost model without an external database. The script generates 3,072 training positions and 512 validation positions by default. With `--proof-cost` the script calls `tsumego_cli collect-proof-costs`. At an open root, each placement retained by the [search rules](../docs/SEARCH_RULES.md#order-of-application) gets a fresh breadth-first search with the same budget and no CNN. Stop at the first finite proof. Skip passes and placements without such a proof. The collector does not adjudicate revisits. Prefer wins over losses and lower evaluation counts between wins. Skip ties and pairs of losses. The cost is the number of evaluations used by this search.
 
 ```sh
 out=$(mktemp -d) &&
@@ -44,7 +44,7 @@ out=$(mktemp -d) &&
     --model "$out/synthetic.cnn"
 ```
 
-The example should print `Dead`. The synthetic v1 weights used to initialize v3 came from an earlier cutoff collector. The current default collection run without `--proof-cost` yields no usable pairs for that training recipe.
+The example should print `Dead`. The synthetic v1 weights used to initialize v3 came from an earlier cutoff collector. Without `--proof-cost`, `--collect-cnn` samples cutoffs during the same on-demand search used for solving. These pairs can differ from earlier collections.
 
 ## Other experiments
 

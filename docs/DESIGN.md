@@ -12,6 +12,8 @@ The [fixture crate](../crates/tsumego_fixtures/src/lib.rs) handles TOML manifest
 
 Fresh positions and trial continuations use the same [on-demand search](SPEC_SEARCH.md#entry-points). Depth-first proof-number search (df-pn) expands positions as needed. The output mode determines whether to resolve one value, reconstruct a value-preserving line or evaluate every legal first move. First moves share a graph within a search. A browser retry after a memory limit creates a fresh graph and replays the prefix.
 
+On native builds, `Game::solve`, continuation searches and forced-line scoring use a 32 MiB stack. Replaying a prefix without requesting a search runs on the caller’s thread. Wasm reserves its stack at link time.
+
 See the [search algorithm](SPEC_SEARCH.md), [life and death checks](TERMINAL.md), [move restrictions](SEARCH_RULES.md) and [data structures](SEARCH_DATA.md).
 
 ## History and reuse
@@ -22,13 +24,16 @@ Board terminal checks use the stones and surviving targets. Legal plays also dep
 
 | Source | Responsibility |
 | --- | --- |
-| [spec_engine.rs](../crates/tsumego_core/src/solver/spec_engine.rs) | Root preparation, replay, history checks and line reconstruction |
+| [spec_engine.rs](../crates/tsumego_core/src/solver/spec_engine.rs) | Root preparation and search orchestration |
+| [epoch.rs](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | Revisit history and checks for terminal proof reuse |
+| [replay.rs](../crates/tsumego_core/src/solver/spec_engine/replay.rs) | Trial moves, revisit reporting and reconstruction of one optimal line |
 | [board_terminal.rs](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) · [move_generation.rs](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) | Board checks shared between generation and evaluation, legal moves and candidate restrictions |
 | [dfpn.rs](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) · [initial_values.rs](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) | Proof-number search and evaluation of all legal first moves |
 | [history.rs](../crates/tsumego_core/src/solver/spec_engine/history.rs) | Resource consumption, revisits and rational ko values |
-| [board_graph.rs](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs), [board_builder.rs](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Board and position indices, expansion, strongly connected components and terminal proofs |
+| [board_graph.rs](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs), [board_builder.rs](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Board and position indices, on-demand expansion and terminal proofs |
 | [entry_cache.rs](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Bounds and exact values for entries with empty revisit history |
 | [cnn_order.rs](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) | CNN move ordering |
+| [training.rs](../crates/tsumego_core/src/solver/spec_engine/training.rs) | Independent searches for move-order training data |
 
 Check value-only, optimal-line and all-first-move modes separately. Compare exact values, values per move and lines. Use the [work counters](benchmarks/README.md#metrics) to separate history-aware checks, attack simulations and position expansions.
 

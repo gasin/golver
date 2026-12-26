@@ -4,7 +4,7 @@ mod forced_line;
 /// Default evaluation limit for a solve without an explicit budget.
 pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;
 
-use super::spec_engine as engine;
+use super::spec_engine::{self as engine, ProofMode, Stop};
 use crate::{Board, Color, Point, Stone};
 pub use forced_line::{ForcedLine, ForcedStep, PuzzleOpening, Refutation};
 
@@ -134,12 +134,37 @@ pub struct Game {
 
 #[derive(Clone, Copy)]
 enum SearchMode {
-    BreadthFirst,
     OnDemand,
     CollectBoardOrder,
     CollectMoveTargets,
     CollectMoveValues,
 }
+
+// Recursive reads need a larger stack. The Wasm build reserves it at link time.
+#[cfg(not(target_arch = "wasm32"))]
+fn on_search_stack<T: Send>(
+    run: impl FnOnce() -> T + Send,
+    errors: (&'static str, &'static str),
+) -> Result<T, &'static str> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn_scoped(scope, run)
+            .map_err(|_| errors.0)?
+            .join()
+            .map_err(|_| errors.1)
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn on_search_stack<T>(
+    run: impl FnOnce() -> T,
+    _errors: (&'static str, &'static str),
+) -> Result<T, &'static str> {
+    Ok(run())
+}
+
+const SOLVER_ERRORS: (&str, &str) = ("could not start spec solver", "spec solver panicked");
 
 impl Game {
     pub fn new(
@@ -275,8 +300,8 @@ impl Game {
         self
     }
 
-    fn new_search(&self, work: u64) -> engine::Search<'_> {
-        let search = engine::Search::new(self.grid.clone(), work, true);
+    fn new_search(&self, work: u64, proof_mode: ProofMode) -> engine::Search<'_> {
+        let search = engine::Search::new(self.grid.clone(), work, proof_mode);
         #[cfg(target_arch = "wasm32")]
         {
             let mut search = search;
@@ -313,26 +338,6 @@ impl Game {
             .collect()
     }
 
-    /// Practice only. Find the fastest forced win among the supplied optimal
-    /// replies. The outer None indicates the work budget was insufficient.
-    pub fn shortest_win_after(
-        &self,
-        prefix: &[Option<Point>],
-        replies: &[Option<Point>],
-        work: u64,
-    ) -> Result<Option<(Option<Point>, usize)>, &'static str> {
-        if work == 0 || work > MAX_WORK || replies.is_empty() {
-            return Err("unsupported practice settings");
-        }
-        let mut search = self.new_search(work);
-        let result = search.shortest_win(
-            self.root,
-            &self.engine_moves(prefix)?,
-            &self.engine_moves(replies)?,
-        )?;
-        Ok(result.map(|(movement, distance)| (self.movement(movement), distance)))
-    }
-
     /// Preview or solve after replaying moves under the original problem's rules.
     pub fn continue_after(
         &self,
@@ -347,13 +352,14 @@ impl Game {
         let run = || {
             // Legal replay alone needs no ranking tables.
             let mut search = if output.is_some() {
-                self.default_search(work)?
+                self.default_search(work).map_err(Stop::message)?
             } else {
-                self.new_search(work)
+                self.new_search(work, ProofMode::Disabled)
             };
             let mut revisits = Vec::new();
-            let (position, legal, result) =
-                search.continuation_with_revisits(self.root, &moves, output, &mut revisits)?;
+            let (position, legal, result) = search
+                .continuation_with_revisits(self.root, &moves, output, &mut revisits)
+                .map_err(Stop::message)?;
             Ok(Continuation {
                 revisits,
                 board: self.restore(position.board),
@@ -370,17 +376,11 @@ impl Game {
                     .transpose()?,
             })
         };
-        #[cfg(target_arch = "wasm32")]
-        return run();
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, run)
-                .map_err(|_| "could not start spec solver")?
-                .join()
-                .map_err(|_| "spec solver panicked")?
-        })
+        // Prefix validation and legal move generation are iterative.
+        if output.is_none() {
+            return run();
+        }
+        on_search_stack(run, SOLVER_ERRORS)?
     }
 
     pub fn solve(&self, work: u64, output: OutputMode) -> Result<Report, &'static str> {
@@ -403,29 +403,14 @@ impl Game {
         minimum: usize,
         sample_limit: usize,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        let mode = match output {
-            OutputMode::Value if sample_limit != 0 => SearchMode::BreadthFirst,
-            _ => SearchMode::OnDemand,
-        };
-        self.solve_configured(work, output, model, minimum, sample_limit, mode)
-    }
-
-    /// Use the full graph before comparing history-dependent values.
-    pub fn solve_breadth_first(
-        &self,
-        work: u64,
-        model: Option<&MoveRanker>,
-        minimum: usize,
-    ) -> Result<Report, &'static str> {
         self.solve_configured(
             work,
-            OutputMode::Value,
+            output,
             model,
             minimum,
-            0,
-            SearchMode::BreadthFirst,
+            sample_limit,
+            SearchMode::OnDemand,
         )
-        .map(|(report, _)| report)
     }
 
     /// Collect whole-board comparisons from completed branches and independent probes.
@@ -489,19 +474,16 @@ impl Game {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
-        #[cfg(target_arch = "wasm32")]
-        return self.solve_inner(work, output_mode, model, minimum, sample_limit, mode);
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .stack_size(32 * 1024 * 1024)
-                .spawn_scoped(scope, || {
-                    self.solve_inner(work, output_mode, model, minimum, sample_limit, mode)
-                })
-                .map_err(|_| "could not start spec solver")?
-                .join()
-                .map_err(|_| "spec solver panicked")?
-        })
+        on_search_stack(
+            || {
+                let mut search = self
+                    .configured_search(work, model, minimum, sample_limit, mode)
+                    .map_err(Stop::message)?;
+                let output = search.solve(self.root, output_mode);
+                Ok((self.report(&search, output)?, search.take_order_examples()))
+            },
+            SOLVER_ERRORS,
+        )?
     }
 
     /// Collect training pairs from retained placements at an open root.
@@ -510,9 +492,11 @@ impl Game {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
-        let mut search = self.new_search(work);
+        let mut search = self.new_search(work, ProofMode::Disabled);
         search.configure_order(None, DEFAULT_CNN_MIN_CANDIDATES, 512);
-        search.collect_proof_costs(self.root, work)?;
+        search
+            .collect_proof_costs(self.root, work)
+            .map_err(Stop::message)?;
         Ok(search.take_order_examples())
     }
 
@@ -551,21 +535,7 @@ impl Game {
         board
     }
 
-    fn solve_inner(
-        &self,
-        work: u64,
-        output_mode: OutputMode,
-        model: Option<&MoveRanker>,
-        minimum: usize,
-        sample_limit: usize,
-        mode: SearchMode,
-    ) -> Result<(Report, OrderExamples), &'static str> {
-        let mut search = self.configured_search(work, model, minimum, sample_limit, mode)?;
-        let output = search.solve(self.root, output_mode);
-        Ok((self.report(&search, output)?, search.take_order_examples()))
-    }
-
-    fn default_search(&self, work: u64) -> Result<engine::Search<'_>, &'static str> {
+    fn default_search(&self, work: u64) -> engine::Result<engine::Search<'_>> {
         self.configured_search(
             work,
             Some(MoveRanker::bundled()),
@@ -582,11 +552,8 @@ impl Game {
         minimum: usize,
         sample_limit: usize,
         mode: SearchMode,
-    ) -> Result<engine::Search<'a>, &'static str> {
-        let mut search = self.new_search(work);
-        if !matches!(mode, SearchMode::BreadthFirst) {
-            search.configure_on_demand();
-        }
+    ) -> engine::Result<engine::Search<'a>> {
+        let mut search = self.new_search(work, ProofMode::OnDemand);
         if self.eye_order {
             search.enable_eye_order(
                 [usize::from(self.origin.x), usize::from(self.origin.y)],
@@ -614,7 +581,7 @@ impl Game {
     fn report(
         &self,
         search: &engine::Search<'_>,
-        output: Result<engine::Output, &'static str>,
+        output: engine::Result<engine::Output>,
     ) -> Result<Report, &'static str> {
         let solution = match output {
             Ok(output) => Some(Solution {
@@ -651,8 +618,8 @@ impl Game {
                     },
                 }),
             }),
-            Err("work limit reached") => None,
-            Err(error) => return Err(error),
+            Err(Stop::Limit) => None,
+            Err(error) => return Err(error.message()),
         };
         let initial_progress = if solution
             .as_ref()
@@ -676,42 +643,6 @@ mod pruning_checks;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn practice_prefers_a_shorter_forced_win_and_respects_the_reply_set() {
-        let mut board = Board::new(9);
-        let mut area = Vec::new();
-        for x in 0..=4 {
-            for y in 0..=4 {
-                let point = Point::new(x, y);
-                let color = if x == 4 || y == 4 {
-                    Color::White
-                } else {
-                    area.push(point);
-                    if !matches!((x, y), (1, 1) | (2, 2) | (1, 3)) {
-                        continue;
-                    }
-                    Color::Black
-                };
-                board.set(
-                    point,
-                    Some(Stone {
-                        color,
-                        fixed: false,
-                    }),
-                );
-            }
-        }
-        let game = Game::new(&board, Color::Black, &[Point::new(1, 1)], &area).unwrap();
-        let prefix = [Some(Point::new(1, 2))];
-        let slow = Some(Point::new(0, 0));
-        let fast = Some(Point::new(2, 0));
-        let solve =
-            |replies: &[Option<Point>]| game.shortest_win_after(&prefix, replies, 100_000).unwrap();
-        assert_eq!(solve(&[slow]), Some((slow, 9)));
-        assert_eq!(solve(&[slow, fast]), Some((fast, 5)));
-        assert_eq!(game.shortest_win_after(&prefix, &[fast], 10).unwrap(), None);
-    }
 
     #[test]
     fn forced_line_preserves_ko_history_and_charges_all_positions() {

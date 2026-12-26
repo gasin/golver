@@ -4,7 +4,7 @@ The SGF supplies an explicit playing area (`XQ`). The defender owns the targets 
 
 ## Entry points
 
-[`Game::solve` and `Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) check the initial board and stop at the [first terminal position](SEARCH_RULES.md#first-terminal-position). Trial play also checks each move and adjudicates revisits. A replay without an output request returns the legal moves at an open position without running df-pn.
+[`Game::solve` and `Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) check the initial board and stop at the [first terminal position](SEARCH_RULES.md#first-terminal-position). Trial play checks just the requested move at each step and adjudicates revisits. It generates the full list of legal moves only at the end of the prefix. A replay without an output request returns the legal moves at an open position without running df-pn.
 
 For an open position with a requested output, [`solve_open_position`](../crates/tsumego_core/src/solver/spec_engine.rs) starts one on-demand graph. Node zero is the position being solved. Earlier visits in the current interval get graph IDs for history checks. Resource totals carry over from the start of play.
 
@@ -15,8 +15,6 @@ For an open position with a requested output, [`solve_open_position`](../crates/
 | `InitialValues` | `--show-initial-values` or browser | If the board check leaves play open, compare all legal moves including pass and take the optimum |
 
 All three modes share df-pn comparisons, [deferred registration](SEARCH_DATA.md#deferred-registration), internal move ordering and [proof propagation](SEARCH_DATA.md#proofs-and-entries). Only `Value` and `ValueLine` at ply zero can end the value search immediately when a proof reaches the root. Trial play requires checking the prefix. `InitialValues` must still evaluate the other moves.
-
-The CLI also supports `--breadth-first` for value-only comparisons. This reference path expands positions in FIFO order until it proves the root or completes the graph. In the latter case df-pn uses the completed graph.
 
 ### All first moves and memory limits
 
@@ -106,11 +104,18 @@ Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refut
 
 ## Terminal proofs and caching
 
-A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#proof-status) preserving the value. Reuse a proof only when its [table](SEARCH_DATA.md#proofs-and-entries) matches the current availability of ko threats. After board and repetition checks reject a proof if the interval contains a lower rank for the same winner. Ranks strictly decrease along proof paths. Include newly discovered proofs and check child repetition before using a child proof unless terminal or irreversible. On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
+A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#proof-status) preserving the value. Reuse a proof only when its [table](SEARCH_DATA.md#proofs-and-entries) matches the current availability of ko threats.
+
+Ranks strictly decrease along proof paths. Reject a proof if an earlier position in the current interval has a lower rank for the same winner.
+
+- The current position has already passed the board and repetition checks.
+- A child being considered for expansion still needs a repetition check before applying the rank test. A board terminal takes precedence over repetition. An irreversible move starts a fresh interval.
+
+A missing proof gives no bound, even after both resources run out. Continue the comparison under the current history.
 
 Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Filter disabled threat moves on read. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 
-Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones. In a completed breadth-first graph, leaving a strongly connected component also resets interval history. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
+Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
 
 ## Output and budget
 

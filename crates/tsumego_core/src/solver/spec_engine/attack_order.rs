@@ -63,6 +63,7 @@ mod tests {
     fn a_paid_recapture_demotes_a_suggestion_only_while_ko_is_enabled() {
         let grid = Grid::new(3, 3, (1 << 9) - 1).unwrap();
         let mut child = Child {
+            edge_offset: None,
             movement: Move::Play(4),
             node: None,
             config: Config {
