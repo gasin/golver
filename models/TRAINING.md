@@ -33,7 +33,7 @@ target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
 
 ## Synthetic positions
 
-Train a proof-cost model without an external database. The script generates 3,072 training positions and 512 validation positions by default. With `--proof-cost` the script calls `tsumego_cli collect-proof-costs`. Each legal placement gets a fresh breadth-first search with the same budget and no CNN. Only placements with a proven board result contribute pairs.
+Train a proof-cost model without an external database. The script generates 3,072 training positions and 512 validation positions by default. With `--proof-cost` the script calls `tsumego_cli collect-proof-costs`. At an open root, each placement retained by the [search rules](../docs/SEARCH_RULES.md#order-of-application) gets a fresh breadth-first search with the same budget and no CNN. Skip passes and unfinished proofs. Prefer wins over losses and lower evaluation counts between wins. Skip ties and pairs of losses. The cost is the number of evaluations used by this search.
 
 ```sh
 out=$(mktemp -d) &&

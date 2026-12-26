@@ -504,14 +504,15 @@ impl Game {
         })
     }
 
-    /// Collect candidate comparisons using a fresh proof search per move.
+    /// Collect training pairs from retained placements at an open root.
+    /// Each placement gets an independent breadth-first proof budget.
     pub fn collect_proof_costs(&self, work: u64) -> Result<OrderExamples, &'static str> {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
         let mut search = self.new_search(work);
         search.configure_order(None, DEFAULT_CNN_MIN_CANDIDATES, 512);
-        search.collect_proof_costs(self.root, work);
+        search.collect_proof_costs(self.root, work)?;
         Ok(search.take_order_examples())
     }
 

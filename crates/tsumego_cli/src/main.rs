@@ -62,7 +62,7 @@ enum Cmd {
         #[arg(long)]
         refutations: bool,
     },
-    /// Collect training pairs from independent, unranked board proofs for each placement.
+    /// Collect training pairs from independent board proofs for retained placements.
     CollectProofCosts {
         #[command(flatten)]
         args: SgfArgs,

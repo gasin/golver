@@ -211,12 +211,33 @@ fn joining_two_targets_keeps_both_representatives() {
     assert_eq!(a.initial, b.initial);
 }
 
+const TRAPPED_ATARI: &str =
+    "one B eaabbbebacbcecedbecedeeeafbf dacbdbccdcadbdcdddae db aabacaabbbcbacbcccadaeaf";
+
+#[test]
+fn proof_cost_training_skips_closed_roots_and_unfinished_proofs() {
+    let encode = |samples: OrderExamples| {
+        let mut bytes = Vec::new();
+        samples.write(&mut bytes).unwrap();
+        bytes
+    };
+    let empty = encode(OrderExamples::default());
+    let closed = fixture_on(6, TRAPPED_ATARI);
+    assert_eq!(encode(closed.collect_proof_costs(4096).unwrap()), empty);
+    let open = fixture_on(
+        5,
+        "triangle W cabbcbacbc dadbccdcadbdcd ca aaabacbabbbccacb",
+    );
+    assert_eq!(encode(open.collect_proof_costs(1).unwrap()), empty);
+    assert!(encode(open.collect_proof_costs(4096).unwrap()).len() > empty.len());
+}
+
 #[test]
 fn trapped_atari_is_a_board_terminal_for_both_turns() {
     // White can extend at ca, but Black captures next at ba or aa.
     // If Black plays aa first instead, White lives.
     for row in [
-        "one B eaabbbebacbcecedbecedeeeafbf dacbdbccdcadbdcdddae db aabacaabbbcbacbcccadaeaf",
+        TRAPPED_ATARI,
         "three B eaabbbebacecadedbecedeeebf badacbdbbcccdcbdcddd db aabacaabbbcbacbcccadaeaf",
     ] {
         for turn in ["B", "W"] {

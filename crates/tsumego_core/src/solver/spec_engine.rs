@@ -825,32 +825,42 @@ impl<'a> Search<'a> {
         examples
     }
 
-    pub(super) fn collect_proof_costs(&mut self, root: Config, budget: u64) {
-        let measured: Vec<_> = self
-            .board
-            .generate_children(root, true)
-            .filter_map(|child| {
-                let Move::Play(point) = child.movement else {
-                    return None;
-                };
-                // Each candidate gets a fresh, unranked reference search with the
-                // same cap. Only a completed board proof supplies a label.
-                let mut reference = Search::new(self.board.grid.clone(), budget, true);
-                let winner = match reference
-                    .inspect(Position::root(child.config), &Epoch::default())
-                    .ok()?
-                {
-                    Inspection::Finish(Ending::Board(Value::Alive)) => Side::Defense,
-                    Inspection::Finish(Ending::Board(Value::Dead)) => Side::Attack,
-                    Inspection::Choose => reference.prepare_board_proofs(child.config).ok()??,
-                    _ => return None,
-                };
-                let work = reference.metrics().evaluations();
-                Some((point, (winner != root.turn, work)))
-            })
-            .collect();
+    pub(super) fn collect_proof_costs(&mut self, root: Config, budget: u64) -> Result<()> {
+        let p = Position::root(root);
+        if !matches!(
+            optional_work(self.inspect(p, &Epoch::default()))?,
+            Some(Inspection::Choose)
+        ) {
+            return Ok(());
+        }
+
+        let mut measured = Vec::new();
+        for child in self.board.generate_children(root, true) {
+            let Move::Play(point) = child.movement else {
+                continue;
+            };
+            // An unfinished proof has no label. Other errors must reach the caller.
+            let mut reference = Search::new(self.board.grid.clone(), budget, true);
+            let result = reference.reference_winner(child.config);
+            if let Some(Some(winner)) = optional_work(result)? {
+                measured.push((
+                    point,
+                    (winner != root.turn, reference.metrics().evaluations()),
+                ));
+            }
+        }
         if let Some(ranker) = &mut self.move_order {
-            ranker.record_proof_costs(Position::root(root), &measured, self.board.grid.region);
+            ranker.record_proof_costs(p, &measured, self.board.grid.region);
+        }
+        Ok(())
+    }
+
+    fn reference_winner(&mut self, root: Config) -> Result<Option<Side>> {
+        match self.inspect(Position::root(root), &Epoch::default())? {
+            Inspection::Finish(Ending::Board(Value::Alive)) => Ok(Some(Side::Defense)),
+            Inspection::Finish(Ending::Board(Value::Dead)) => Ok(Some(Side::Attack)),
+            Inspection::Choose => self.prepare_board_proofs(root),
+            _ => unreachable!("a fresh root has no previous visits"),
         }
     }
 
