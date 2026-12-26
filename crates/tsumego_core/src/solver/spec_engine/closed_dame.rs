@@ -16,6 +16,41 @@ pub(super) struct AttackRoom {
 }
 
 impl Grid {
+    // All surviving markers are in target and its sole liberty is playable.
+    // Check the extension even if a ban would currently prevent it.
+    pub(super) fn trapped_in_atari(
+        &self,
+        board: Board,
+        target: Bits,
+        liberty: Bits,
+        wall: Bits,
+    ) -> bool {
+        if target.is_power_of_two() {
+            return false;
+        }
+        // The extension joins the target and cannot create a single-stone ko.
+        let q = liberty.trailing_zeros() as usize;
+        if let Some(z) = self.place_with_liberties(board, Side::Defense, q) {
+            if z.on_wall || !z.liberties.is_power_of_two() || z.liberties & self.region == 0 {
+                return false;
+            }
+        }
+        // Elsewhere, only capturing a neighboring attacker can give
+        // the target air. A new ban can only be on a vacated stone.
+        let attackers = board.stones(Side::Attack);
+        let empty = self.on_board & !board.occupied();
+        let mut near = self.adjacent(target) & attackers & !wall;
+        while let Some(p) = points(near).next() {
+            let chain = self.block(p, attackers);
+            near &= !chain;
+            let air = self.adjacent(chain) & empty;
+            if air.is_power_of_two() && air != liberty && air & self.region != 0 {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The attacker can kill the enclosed target, even if the defender plays first.
     pub(super) fn enclosed_target_is_dead(&self, board: Board, goals: Bits) -> bool {
         let wall = self.external_stones(board, self.on_board & !board.occupied(), Side::Attack);
@@ -46,6 +81,10 @@ impl Grid {
         let liberties = self.adjacent(target) & empty;
         if goals & !target != 0 || liberties & !self.region != 0 {
             return false;
+        }
+
+        if liberties.is_power_of_two() && self.trapped_in_atari(board, target, liberties, wall) {
+            return true;
         }
 
         // Working assumption: in this enclosed domain, insufficient eye
@@ -257,49 +296,6 @@ impl Grid {
             return None;
         }
         Some((outside, pocket != 0))
-    }
-
-    // A1 only certifies the local capture. Search must also rule out
-    // a repetition on the intervening defensive move.
-    pub(super) fn trapped_in_atari(&self, c: Config) -> bool {
-        #[cfg(test)]
-        if self.bypass.enclosure {
-            return false;
-        }
-        let board = c.board;
-        let defenders = board.stones(Side::Defense);
-        let target = self.block(c.goals.trailing_zeros() as usize, defenders);
-        if target.is_power_of_two() || c.goals & !target != 0 {
-            return false;
-        }
-        let neighbors = self.adjacent(target);
-        let liberty = neighbors & !board.occupied();
-        if !liberty.is_power_of_two() || liberty & self.region == 0 {
-            return false;
-        }
-        // Allow the extension even if the current ko ban forbids it.
-        // The extension joins the target and cannot create a single-stone ko.
-        let q = liberty.trailing_zeros() as usize;
-        if let Some(z) = self.place_with_liberties(board, Side::Defense, q) {
-            if z.on_wall || !z.liberties.is_power_of_two() || z.liberties & self.region == 0 {
-                return false;
-            }
-        }
-        // Elsewhere, only capturing a neighboring attacker can give
-        // the target air. A new ban can only be on a vacated stone.
-        let attackers = board.stones(Side::Attack);
-        let empty = self.on_board & !board.occupied();
-        let wall = self.external_stones(board, empty, Side::Attack);
-        let mut near = neighbors & attackers & !wall;
-        while let Some(p) = points(near).next() {
-            let chain = self.block(p, attackers);
-            near &= !chain;
-            let air = self.adjacent(chain) & empty;
-            if air.is_power_of_two() && air != liberty && air & self.region != 0 {
-                return false;
-            }
-        }
-        true
     }
 
     // X2's ordinary table ignores the board edge. These corner positions

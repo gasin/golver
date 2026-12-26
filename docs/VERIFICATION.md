@@ -48,15 +48,14 @@ Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset
 
 ### Trapped atari
 
-[A1](SEARCH_RULES.md#trapped-atari) is a history-dependent value shortcut. An immediate capture after every defense does not justify a board terminal. A defensive move can end the game by repetition before the attacker gets to play.
+[A1](SEARCH_RULES.md#trapped-atari) has a known difference from the reference search. On a 5×5 board with every point playable, place Black at `bb ac bd` and White at `aa ab bc cb db eb ec ed dd cd`. Black attacks the white chain at `aa`.
 
-On a 5×5 board with every point playable, place Black at `bb ac bd` and White at `aa ab bc cb db eb ec ed dd cd`. Black attacks the white chain at `aa`. After Black `dc`, White pass and Black `cc`, the target has one liberty. White `bc` captures `cc` and `dc`, restoring the initial position and turn. The pass balance of +1 gives White life.
+Black can take the target at `ba` on move one or three. After Black `dc`, White pass and Black `cc`, A1 first applies. Golver returns death with no legal moves. The reference search permits White `bc`, which captures `cc` and `dc` and restores the initial position and turn. White lives by a pass balance of +1.
 
-`trapped_atari_does_not_preempt_a_winning_revisit` checks the three output modes, the exact value of `bc` and the replayed cycle with and without the optional pruning rules.
-
-`trapped_atari_without_the_earlier_visit_keeps_the_move_list_open` starts from the same stones and turn without that prefix. The value is death, including after `bc`. The solver can establish the value without generating moves and still enumerate legal moves or reconstruct a line on request.
-
-`trapped_atari_allows_a_free_capture_after_every_defense` enumerates valid 3×3 boards with three playing areas. For every qualifying target and defense, including pass, check that attack can capture without spending a threat and that the history check would detect the successor if visited earlier.
+- `trapped_atari_ends_play_before_a_reference_revisit` checks both results, including replay and all three output modes at the cutoff.
+- `trapped_atari_allows_a_free_capture_after_every_defense` enumerates valid 3×3 boards with three playing areas and tests for an immediate free capture after each defense, including pass.
+- `trapped_atari_is_a_board_terminal_for_both_turns` checks the terminal value, empty move list and rejection of further play.
+- `trapped_atari_keeps_the_move_that_reaches_the_terminal` checks that the preceding list still includes the move that ends play.
 
 For any [new board terminal](SEARCH_RULES.md#first-terminal-position), separate newly closed roots from changes to values or missing moves at open roots. Test trial prefixes up to the first decision.
 

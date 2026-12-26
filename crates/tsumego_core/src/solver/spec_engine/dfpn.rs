@@ -417,14 +417,6 @@ impl Search<'_> {
                     Some(Value::Alive)
                 } else if let Some(proof) = self.accepted_proof(p, epoch) {
                     Some(board_result(proof.winner))
-                } else if pending.is_none()
-                    && p.config.turn == Side::Defense
-                    && self.board.grid.trapped_in_atari(p.config)
-                    && !epoch.possible_defense_return(p.config, |id| self.graph_config(id))
-                {
-                    // A1 settles this comparison only. A possible return before
-                    // capture requires ordinary search with the original history.
-                    Some(Value::Dead)
                 } else {
                     let prefix = epoch.push(p, self.proof(p));
                     let r = self.df_search(p, epoch, q, limit, pending, reply, previous);

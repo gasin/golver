@@ -274,16 +274,16 @@ fn trapped_atari_allows_a_free_capture_after_every_defense() {
                     turn: Side::Defense,
                     ban: None,
                 };
-                if !grid.trapped_in_atari(c) {
+                let target = grid.block(q, board.stones(Side::Defense));
+                let liberty = grid.adjacent(target) & !board.occupied();
+                if !liberty.is_power_of_two()
+                    || liberty & region == 0
+                    || !grid.trapped_in_atari(board, target, liberty, grid.current_walls(board)[0])
+                {
                     continue;
                 }
                 checked += 1;
                 for (m, mut next) in tiny_moves(&grid, Position::root(c)) {
-                    // If this successor had occurred earlier the guard must
-                    // leave the decision to the ordinary revisit logic.
-                    let mut epoch = Epoch::default();
-                    epoch.push(next, None);
-                    assert!(epoch.possible_defense_return(c, |_| unreachable!()));
                     next.resources.ko = false;
                     assert!(
                         tiny_moves(&grid, next).any(|(_, end)| end.config.goals == 0),

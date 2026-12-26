@@ -14,6 +14,8 @@ Let $h$ denote a legal history and its state, including ko ban, resources, revis
 | First moves at an open root, including after trial play | Enumerate all of $L(h)$, including pass. Apply each move without pruning and require $V_S(h \cdot a) = V(h \cdot a)$ for every established result |
 | Early decision | At every first cutoff, return $V(h)$, even if the cutoff precedes revisit adjudication |
 
+These are verification goals. [A1](#trapped-atari) has a known exception to value preservation for fixed histories.
+
 ### First terminal position
 
 Apply the same [board checks](TERMINAL.md#board-checks) at the initial position, after each trial move and inside search. Within a problem they depend only on the stones and surviving markers. Check them before adjudicating a revisit.
@@ -52,7 +54,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 | R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
 | R3 | [Skip defenses behind a possible wall extension](#defensive-wall-cuts) | Assumed | Can a move behind the cut change a later capture or repetition? |
 | R4 | [Merge layouts behind a sealed wall](#sealed-layouts) | Assumed | Can changing hidden stones affect terminal checks or later ko comparisons under R1? |
-| A1 | [Trapped atari with a history check](#trapped-atari) | Open | Does the local capture argument preserve the exact value with all history reductions and other early decisions enabled? |
+| A1 | [Trapped atari](#trapped-atari) | Assumed | Does ending play here preserve the optimal value from an unrestricted initial position? Fixed histories can give different values. |
 | K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
 | K2 | [One layer of two-point connections](TERMINAL.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
 | K3 | [Multiple layers](TERMINAL.md#virtual-walls) in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
@@ -66,16 +68,11 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 
 ### Trapped atari
 
-**A1** can return death during a df-pn comparison on the defender’s turn after terminal and revisit checks. It leaves replay, the legal first-move list and board proofs unchanged.
+**A1** declares death on the first board satisfying the [shape conditions](TERMINAL.md#trapped-atari). The rule applies to either turn regardless of ko ban, resources or history. It runs before revisit adjudication and ends trial play as well as search.
 
-1. All surviving markers belong to one real chain of at least two stones. Its sole liberty $q$ lies in the playing area.
-2. Test an extension at $q$ even if banned. It must be suicide or leave the extended chain off the defending wall with exactly one liberty, inside the playing area.
-3. No adjacent attacking chain outside the attacking wall has a sole playable liberty other than $q$.
-4. Exclude a possible return on the defensive move. In the current revisit interval, inspect every earlier attacking turn with the same surviving markers, including the fixed trial prefix. Skip A1 if the board is identical (pass), or if the earlier board has exactly one extra defender, retains all current defenders and has a subset of the current attackers. Ignore bans and legality in this test so that doubtful cases continue through normal search.
+**Unproved assumption.** An attacker who could have taken the target on an earlier visit can choose that capture instead of entering a losing cycle. We assume that cutting off trapped atari preserves the optimal value when both players are free to choose their moves from the initial position.
 
-The extension joins the target, so it cannot impose a single-stone ko ban on the capture. Other defenses leave $q$ open and cannot gain a liberty by capturing a neighbor. The remaining risk is that the game ends before the attacker can play. See the [counterexample and checks](VERIFICATION.md#trapped-atari).
-
-**Open conjecture.** If a defense returns to a position where the attacker could already have taken the target, choosing that capture on the first visit might preserve the optimum at an unrestricted root. That choice can be fixed by a trial prefix or an individual first-move query. The solver keeps condition 4 even inside an optimal search and does not rely on this stronger conjecture.
+**Known limitation.** An individual first move or a trial prefix can fix a missed capture. In the [5×5 example](VERIFICATION.md#trapped-atari), A1 gives death where the reference search allows a winning revisit to a different, earlier position. The assumption does not guarantee agreement for every continuation.
 
 ### Why history matters
 
@@ -253,7 +250,7 @@ D1–D3 apply from the root in value and line modes. Trial moves and enumerated 
 
 ## Other stopping conditions
 
-- Check capture, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](TERMINAL.md). Repetition can decide a value or disable a resource.
+- Check capture, trapped atari, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](TERMINAL.md). Repetition can decide a value or disable a resource.
 - One immediate best terminal move suffices unless other outputs are required. After terminal and revisit checks, use a compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a proven child. With both resources disabled on a complete graph, failure to force capture in finite play implies life.
 - On defense, one move meeting the threshold proves the comparison. On attack, one move refuting it suffices. After a paid recapture, an immediate paid reply restoring the previous position can settle the comparison before candidate generation. If the displayed root is still open after board checks, evaluate each legal move separately.
 - [Proof-number thresholds](SPEC_SEARCH.md#proof-number-search) suspend work on the same history and comparison. Only coincident bounds establish an exact value. Empty-history entries reuse compatible bounds and compose the resource prefix for ko.
