@@ -902,15 +902,7 @@ impl<'a> Search<'a> {
     }
 
     fn accepted_proof(&self, p: Position, epoch: &Epoch) -> Option<BoardProof> {
-        if let Some(graph) = self.graph.builder() {
-            let proof = graph.phase_proof(p.node? as usize, p.resources.ko)?;
-            return epoch
-                .accepts_pending(graph, p.resources.ko, proof)
-                .then_some(proof);
-        }
-        self.graph
-            .fixed_proof(p)
-            .filter(|&proof| epoch.accepts(proof))
+        epoch.proofs(&self.graph, p.resources.ko).current(p.node?)
     }
 
     fn immediate_board_win(&mut self, p: Position, children: &mut [Child]) -> Result<Option<Move>> {
@@ -954,40 +946,21 @@ impl<'a> Search<'a> {
     ) -> Option<Move> {
         let mover = p.config.turn;
         let phase = p.resources.index();
-        let graph = self.graph.builder();
-        let mut least_ancestor_ranks = [None; 2];
+        let mut proofs = epoch.proofs(&self.graph, p.resources.ko);
         for child in children {
             let Some(node) = child.node else { continue };
-            let resets_history = child.resets_history(epoch);
-            if resets_history {
-                if let Some(winner) = self.entries.winner(node, phase) {
-                    if winner == mover {
-                        return Some(child.movement);
-                    }
-                    losses[move_slot(child.movement)] = true;
-                    continue;
-                }
+            let reset = child.resets_history(epoch);
+            let cached = if reset {
+                self.entries.winner(node, phase)
+            } else {
+                None
+            };
+            let winner = cached.or_else(|| proofs.child(node, reset).map(|proof| proof.winner));
+            match winner {
+                Some(side) if side == mover => return Some(child.movement),
+                Some(_) => losses[move_slot(child.movement)] = true,
+                None => {}
             }
-            let proof = self.graph.proof(node, p.resources.ko);
-            let Some(proof) = proof else { continue };
-            if !resets_history && proof.distance != 0 {
-                // Adjudicate a revisit before using a nonterminal proof.
-                if epoch.contains_node(node) {
-                    continue;
-                }
-                let index = proof.outcome_index();
-                let rank = least_ancestor_ranks[index]
-                    .get_or_insert_with(|| epoch.minimum_rank(graph, p.resources.ko, proof.winner));
-                if !proof.avoids(*rank) {
-                    continue;
-                }
-            }
-            if proof.winner == mover {
-                return Some(child.movement);
-            }
-            // A reset starts with no ancestors, so the phase proof
-            // already suffices. A non-reset passed the rank check above.
-            losses[move_slot(child.movement)] = true;
         }
         None
     }

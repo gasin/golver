@@ -106,7 +106,14 @@ Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refut
 
 ## Terminal proofs and caching
 
-A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#proof-status) preserving the value. Reuse a proof only when its [table](SEARCH_DATA.md#proofs-and-entries) matches the current availability of ko threats. After board and repetition checks reject a proof if the interval contains a lower rank for the same winner. Ranks strictly decrease along proof paths. Include newly discovered proofs and check child repetition before using a child proof unless terminal or irreversible. On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
+A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#proof-status) preserving the value. Reuse a proof only when its [table](SEARCH_DATA.md#proofs-and-entries) matches the current availability of ko threats.
+
+Ranks strictly decrease along proof paths. Reject a proof if an earlier position in the current interval has a lower rank for the same winner.
+
+- The current position has already passed the board and repetition checks.
+- A child being considered for expansion still needs a repetition check before applying the rank test. A board terminal takes precedence over repetition. An irreversible move starts a fresh interval.
+
+On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
 
 Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Filter disabled threat moves on read. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 

@@ -1,5 +1,4 @@
 use super::*;
-use super::{board_graph::BoardNode, history::History};
 
 #[test]
 fn defending_dame_is_excluded_for_marked_and_unmarked_chains() {
@@ -1514,68 +1513,52 @@ fn a_shared_pair_cannot_connect_a_chain_touching_only_one_point() {
 
 #[test]
 fn board_proof_checks_the_rank_and_ko_phase_of_prior_configurations() {
-    let grid = Grid::new(3, 1, 0b111).unwrap();
-    let mut search = Search::new(grid, 10, ProofMode::BreadthFirst);
     let config = Config {
         board: Board([0b001, 0b010]),
         turn: Side::Attack,
         ban: None,
         goals: 0b010,
     };
-    let prior = Config {
-        turn: Side::Defense,
-        ..config
-    };
-    let p = Position {
-        config,
-        node: None,
-        resources: Resources {
-            pass: true,
-            ko: true,
-        },
-        history: History::default(),
-    };
-    let proof = BoardProof {
-        winner: Side::Attack,
-        distance: 2,
-    };
-    let prior_proof = BoardProof {
-        distance: 1,
-        ..proof
-    };
-    let mut graph = BoardGraph::default();
-    graph.layouts.push(prior.layout());
-    graph.nodes.push(BoardNode::new(prior, 0)).unwrap();
-    graph.proofs = [vec![None], vec![Some(prior_proof)]];
-    search.graph = SearchGraph::Complete(Box::new(graph));
-    let mut epoch = Epoch::default();
-    let prior_on = Position {
-        config: prior,
+    let prior = Position {
         node: Some(0),
-        ..p
+        ..Position::root(config)
     };
-    assert!(epoch.accepts(proof));
-    let previous = epoch.push(prior_on, search.graph.fixed_proof(prior_on));
-    assert!(!epoch.accepts(proof));
-    assert!(epoch.accepts(BoardProof {
-        winner: Side::Defense,
-        ..proof
+    let proof = |winner, distance| Some(BoardProof { winner, distance });
+    let graph = SearchGraph::Complete(Box::new(BoardGraph {
+        proofs: [
+            vec![None, proof(Side::Attack, 2)],
+            vec![
+                proof(Side::Attack, 1),
+                proof(Side::Attack, 2),
+                proof(Side::Defense, 2),
+                proof(Side::Attack, 1),
+            ],
+        ],
+        ..BoardGraph::default()
     }));
-    assert!(epoch.accepts(prior_proof));
-    epoch.pop(prior_on, previous);
-    assert!(epoch.accepts(proof));
-    assert!(epoch.earlier(prior_on).is_none());
+    let mut epoch = Epoch::default();
+    assert!(epoch.proofs(&graph, true).current(1).is_some());
+    let previous = epoch.push(prior, graph.fixed_proof(prior));
+    let mut proofs = epoch.proofs(&graph, true);
+    assert!(proofs.current(1).is_none());
+    assert!(proofs.child(1, false).is_none());
+    assert!(proofs.child(1, true).is_some());
+    assert!(proofs.current(2).is_some()); // Opposite winner.
+    assert!(proofs.current(3).is_some()); // Equal rank.
+    epoch.pop(prior, previous);
+    assert!(epoch.proofs(&graph, true).current(1).is_some());
+    assert!(epoch.earlier(prior).is_none());
 
     let prior_off = Position {
         resources: Resources {
+            pass: false,
             ko: false,
-            ..p.resources
         },
-        ..prior_on
+        ..prior
     };
     let mut after_retirement = Epoch::default();
-    after_retirement.push(prior_off, search.graph.fixed_proof(prior_off));
-    assert!(after_retirement.accepts(proof));
+    after_retirement.push(prior_off, graph.fixed_proof(prior_off));
+    assert!(after_retirement.proofs(&graph, false).current(1).is_some());
 }
 
 #[test]

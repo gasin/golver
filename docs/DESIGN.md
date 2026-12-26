@@ -24,7 +24,8 @@ Board terminal checks use the stones and surviving targets. Legal plays also dep
 
 | Source | Responsibility |
 | --- | --- |
-| [spec_engine.rs](../crates/tsumego_core/src/solver/spec_engine.rs) | Root preparation, history checks and proof reuse |
+| [spec_engine.rs](../crates/tsumego_core/src/solver/spec_engine.rs) | Root preparation and search orchestration |
+| [search_graph.rs](../crates/tsumego_core/src/solver/spec_engine/search_graph.rs) · [epoch.rs](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | Active graph storage and history checks for terminal proofs |
 | [replay.rs](../crates/tsumego_core/src/solver/spec_engine/replay.rs) | Trial moves, revisit reporting and reconstruction of one optimal line |
 | [board_terminal.rs](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) · [move_generation.rs](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) | Board checks shared between generation and evaluation, legal moves and candidate restrictions |
 | [dfpn.rs](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) · [initial_values.rs](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) | Proof-number search and evaluation of all legal first moves |

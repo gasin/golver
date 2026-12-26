@@ -98,3 +98,48 @@ impl SearchGraph {
         graph.proof(p.node? as usize, p.resources.ko)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::solver::spec_engine::{Board, Grid, Resources, RootGoal};
+
+    #[test]
+    fn only_complete_graphs_can_infer_life_from_a_missing_death_proof() {
+        let root = Config {
+            board: Board([1, 2]),
+            goals: 2,
+            turn: Side::Defense,
+            ban: None,
+        };
+        let p = Position {
+            node: Some(0),
+            resources: Resources {
+                pass: false,
+                ko: false,
+            },
+            ..Position::root(root)
+        };
+        let mut board = BoardContext::new(Grid::new(2, 2, 15).unwrap(), 100);
+        let pending = BoardBuilder::on_demand(&mut board, &p, RootGoal::AllMoves).unwrap();
+        assert!(!SearchGraph::Building(Box::new(pending)).lives_without_resources(p));
+        let dead = Some(BoardProof {
+            winner: Side::Attack,
+            distance: 1,
+        });
+        let complete = SearchGraph::Complete(Box::new(BoardGraph {
+            proofs: [vec![None, dead], vec![dead, None]],
+            ..BoardGraph::default()
+        }));
+        assert!(complete.lives_without_resources(p));
+        assert!(!complete.lives_without_resources(Position { node: Some(1), ..p }));
+        assert!(!complete.lives_without_resources(Position { node: None, ..p }));
+        assert!(!complete.lives_without_resources(Position {
+            resources: Resources {
+                pass: false,
+                ko: true
+            },
+            ..p
+        }));
+    }
+}

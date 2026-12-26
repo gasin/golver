@@ -2,7 +2,7 @@
 //! The graph is shared across paths. Its IDs never replace the visit checkpoints.
 use std::collections::HashMap;
 
-use super::{history::Visit, Bits, BoardBuilder, BoardProof, Config, Position, Result, Side};
+use super::{history::Visit, Bits, BoardProof, Config, Position, Result, SearchGraph};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct EpochPrefix {
@@ -75,23 +75,13 @@ impl Epoch {
         }
     }
 
-    pub(super) fn accepts(&self, proof: BoardProof) -> bool {
-        proof.avoids(self.prefix.min_rank[proof.outcome_index()])
-    }
-
-    fn pending_ranks<'a>(
-        &'a self,
-        graph: &'a BoardBuilder,
-        ko: bool,
-        winner: Side,
-    ) -> impl Iterator<Item = u32> + 'a {
-        // The graph can learn a proof after the position enters the history.
-        self.graph_seen.iter().filter_map(move |&(node, _)| {
-            graph
-                .phase_proof(node as usize, ko)
-                .filter(|proof| proof.winner == winner)
-                .map(|proof| proof.distance)
-        })
+    pub(super) fn proofs<'a>(&'a self, graph: &'a SearchGraph, ko: bool) -> ProofCheck<'a> {
+        ProofCheck {
+            epoch: self,
+            graph,
+            ko,
+            ranks: [None; 2],
+        }
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -105,34 +95,6 @@ impl Epoch {
 
     pub(super) fn was_occupied(&self, point: usize) -> bool {
         self.prefix.occupied & (1 << point) != 0
-    }
-
-    pub(super) fn contains_node(&self, node: u32) -> bool {
-        self.graph_seen.iter().any(|&(id, _)| id == node)
-    }
-
-    // Check a single proof lazily. Sibling scans instead reuse the minimum
-    // for each winner, computed once per set of children.
-    pub(super) fn accepts_pending(
-        &self,
-        graph: &BoardBuilder,
-        ko: bool,
-        proof: BoardProof,
-    ) -> bool {
-        self.pending_ranks(graph, ko, proof.winner)
-            .all(|rank| proof.avoids(Some(rank)))
-    }
-
-    pub(super) fn minimum_rank(
-        &self,
-        graph: Option<&BoardBuilder>,
-        ko: bool,
-        winner: Side,
-    ) -> Option<u32> {
-        match graph {
-            Some(graph) => self.pending_ranks(graph, ko, winner).min(),
-            None => self.prefix.min_rank[winner as usize],
-        }
     }
 
     // Replay starts without graph IDs. Preserve the checkpoints and occupancy
@@ -158,10 +120,60 @@ impl Epoch {
     }
 }
 
+/// A single inspection or sibling scan. The shared borrows prevent graph
+/// propagation or a change of history while ancestor ranks are reused.
+pub(super) struct ProofCheck<'a> {
+    epoch: &'a Epoch,
+    graph: &'a SearchGraph,
+    ko: bool,
+    // Outer None means unexamined. Inner None means no matching ancestor.
+    ranks: [Option<Option<u32>>; 2],
+}
+
+impl ProofCheck<'_> {
+    // A completed graph keeps the minima on the stack. During construction
+    // an ancestor may have acquired its proof only after it was pushed.
+    fn accepts(&mut self, proof: BoardProof) -> bool {
+        let index = proof.outcome_index();
+        let Some(graph) = self.graph.builder() else {
+            return proof.avoids(self.epoch.prefix.min_rank[index]);
+        };
+        let rank = self.ranks[index].get_or_insert_with(|| {
+            self.epoch
+                .graph_seen
+                .iter()
+                .filter_map(|&(id, _)| graph.phase_proof(id as usize, self.ko))
+                .filter(|ancestor| ancestor.winner == proof.winner)
+                .map(|ancestor| ancestor.distance)
+                .min()
+        });
+        proof.avoids(*rank)
+    }
+
+    // Inspection already ruled out a revisit of the current position.
+    pub(super) fn current(&mut self, node: u32) -> Option<BoardProof> {
+        let proof = self.graph.proof(node, self.ko)?;
+        self.accepts(proof).then_some(proof)
+    }
+
+    // Children have not yet been inspected. A board terminal precedes a
+    // revisit, and an irreversible move starts an empty interval.
+    pub(super) fn child(&mut self, node: u32, reset: bool) -> Option<BoardProof> {
+        let proof = self.graph.proof(node, self.ko)?;
+        if reset || proof.distance == 0 {
+            return Some(proof);
+        }
+        if self.epoch.graph_seen.iter().any(|&(id, _)| id == node) {
+            return None;
+        }
+        self.accepts(proof).then_some(proof)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::solver::spec_engine::Board;
+    use crate::solver::spec_engine::{Board, BoardGraph, Side};
 
     #[test]
     fn replay_keeps_visit_order_occupancy_and_checkpoints_when_ids_change() {
@@ -194,5 +206,35 @@ mod tests {
         let snapshot = epoch.snapshot(|id| configs[id as usize - 1]);
         assert_eq!(snapshot[&a.config].ply, 0);
         assert_eq!(snapshot[&b.config].ply, 1);
+    }
+
+    #[test]
+    fn child_proofs_check_revisits_except_for_terminals_and_resets() {
+        let position = Position {
+            node: Some(0),
+            ..Position::root(Config {
+                board: Board([1, 2]),
+                goals: 2,
+                ban: None,
+                turn: Side::Defense,
+            })
+        };
+        for distance in [0, 1] {
+            let proof = Some(BoardProof {
+                winner: Side::Attack,
+                distance,
+            });
+            let graph = SearchGraph::Complete(Box::new(BoardGraph {
+                proofs: [vec![None], vec![proof]],
+                ..BoardGraph::default()
+            }));
+            let mut epoch = Epoch::default();
+            epoch.push(position, graph.fixed_proof(position));
+            let mut checks = epoch.proofs(&graph, true);
+            assert_eq!(checks.child(0, false).is_some(), distance == 0);
+            assert!(checks.child(0, true).is_some());
+            // No proof for the other phase, even with a history reset.
+            assert!(epoch.proofs(&graph, false).child(0, true).is_none());
+        }
     }
 }

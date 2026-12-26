@@ -5,6 +5,7 @@
 | Owner | Scope |
 | --- | --- |
 | [BoardContext](../crates/tsumego_core/src/solver/spec_engine/board_context.rs) | Geometry, life tests, statistics and the evaluation budget |
+| [SearchGraph](../crates/tsumego_core/src/solver/spec_engine/search_graph.rs) | One active store for position IDs and proofs |
 | [BoardBuilder](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Positions, moves and a growing proof table shared across first moves |
 | [Frame and Branch](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) | Proof numbers for one comparison on one path |
 | [Epoch](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | Current revisit interval, including trial visits translated to position IDs in play order |
@@ -12,6 +13,8 @@
 | [MoveHints](../crates/tsumego_core/src/solver/spec_engine/move_hints.rs) | Ordering hints by position and resource flags |
 
 `ProofMode` defaults to `OnDemand` for normal solves. Reference reads can build the graph in advance (`BreadthFirst`) or work without board proofs (`Disabled`). Continuations and all-move queries build any enabled graph on demand.
+
+At runtime, `SearchGraph` is either `Detached` (no graph IDs), `Building` (a mutable `BoardBuilder`) or `Complete` (a fixed `BoardGraph`). Trial play starts detached. A search from the displayed position assigns IDs to the active history when it builds a graph.
 
 Internal `Stop` values distinguish a limit, a proof of the root winner and an error. Only a limit permits [partial results](SPEC_SEARCH.md#output-and-budget).
 
@@ -97,7 +100,9 @@ Each on-demand search keeps one [propagation table](../crates/tsumego_core/src/s
 
 Sibling branches share the table and its ko setting. Board terminal checks still apply in either phase. A new search after further trial play selects its table afresh.
 
-The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Only the completed breadth-first reference graph retains two proof tables, one for each ko setting. It also records irreversible edges. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
+The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Only the completed breadth-first reference graph retains two proof tables, one for each ko setting. It also records irreversible edges.
+
+`ProofCheck` compares a proof with the minimum ancestor rank for the same winner. On a complete graph, the history stack already holds these minima. During expansion an ancestor can gain a proof after entry. Read the latest ranks at most once per winner per sibling scan. The scan borrows the graph and history immutably, so neither can change before the scan ends. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
 Cache only empty-history entries by position ID or full off-graph position plus flags. Pack four two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store four reduced ko fractions relative to entry, restoring the current prefix and frozen components on lookup.
 
