@@ -3,6 +3,26 @@ use super::*;
 use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position, Search, Step};
 
 #[test]
+fn on_demand_proof_tables_depend_only_on_starting_ko_resources() {
+    let mut root = Position::root(Config {
+        board: Board([0, 1 << 12]),
+        goals: 1 << 12,
+        turn: Side::Defense,
+        ban: None,
+    });
+    for (pass, ko) in [(true, true), (false, true), (false, false)] {
+        root.resources.pass = pass;
+        root.resources.ko = ko;
+        for goal in [RootGoal::BestValue, RootGoal::AllMoves] {
+            let mut ctx = BoardContext::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 1000);
+            let graph = BoardBuilder::on_demand(&mut ctx, &root, goal).unwrap();
+            assert!(graph.root_proofs.is_some());
+            assert_eq!(graph.no_ko_proofs.is_some(), !ko);
+        }
+    }
+}
+
+#[test]
 fn free_win_is_a_one_move_proof_not_a_board_terminal() {
     let attack = Config {
         board: Board([1 << 5, 1 << 8]),
@@ -15,8 +35,11 @@ fn free_win_is_a_one_move_proof_not_a_board_terminal() {
         ..attack
     };
     let mut ctx = BoardContext::new(Grid::new(3, 3, 511).unwrap(), 1000);
-    let mut graph =
-        BoardBuilder::on_demand(&mut ctx, &Position::root(root), RootGoal::BestValue).unwrap();
+    // Start after both resources are exhausted so both tables are present.
+    let mut position = Position::root(root);
+    position.resources.pass = false;
+    position.resources.ko = false;
+    let mut graph = BoardBuilder::on_demand(&mut ctx, &position, RootGoal::BestValue).unwrap();
     let id = graph
         .register_position(attack, &mut ctx.metrics.board_layouts)
         .unwrap() as usize;

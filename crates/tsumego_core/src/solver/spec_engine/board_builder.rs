@@ -61,7 +61,9 @@ impl BoardBuilder {
     ) -> Result<Self> {
         let best_only = goal == RootGoal::BestValue;
         let mut graph = Self::new(ctx, root.config, best_only)?;
-        graph.enable_phase_proofs(best_only || !root.resources.ko);
+        // Fix the proof tables at graph creation. If threats run out during
+        // search, df-pn continues without a propagated proof for that phase.
+        graph.enable_phase_proofs(!root.resources.ko);
         graph.defer_placements = true;
         Ok(graph)
     }

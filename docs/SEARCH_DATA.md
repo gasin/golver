@@ -82,7 +82,9 @@ Push position ID, entry totals, ply and pass count. Scan backward in the interva
 
 ## Proofs and entries
 
-Keep a winner and `u32` upper bound on terminal distance per position and threat availability. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Completion temporarily indexes parents and threat requirements by child. Keep two proof tables and irreversible flags after propagation and component analysis. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
+All three on-demand modes select proof tables once, when [creating the graph](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs). Always maintain the table for play with ko threats. Add the table for play without threats only if the starting position has already exhausted them. If threats run out during search, df-pn continues without a propagated proof for that phase.
+
+Each table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Breadth-first graph completion temporarily indexes parents and threat requirements by child and retains both proof tables and irreversible flags. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
 Cache only empty-history entries by position ID or full off-graph position plus flags. Pack four two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store four reduced ko fractions relative to entry, restoring the current prefix and frozen components on lookup.
 
