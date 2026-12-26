@@ -7,16 +7,26 @@ use super::{
 
 impl Search<'_> {
     pub(super) fn children(&mut self, p: Position) -> Result<Vec<Child>> {
+        self.expand_demand(p, false)?;
+        Ok(self.expanded_children(p))
+    }
+
+    // DFPN can finish during expansion. Once it has ruled out that shortcut,
+    // read the existing edges without checking for expansion a second time.
+    pub(super) fn expanded_children(&self, p: Position) -> Vec<Child> {
         let c = p.config;
         let ko_enabled = p.resources.ko;
         let Some(id) = p.node.map(|id| id as usize) else {
-            return Ok(self
+            return self
                 .board
                 .generate_children(c, ko_enabled)
                 .map(|child| self.board.generated_child(c, child, None))
-                .collect());
+                .collect();
         };
-        self.expand_demand(p, false)?;
+        debug_assert!(self
+            .pending_graph
+            .as_ref()
+            .is_none_or(|g| g.nodes[id].expanded()));
         let edges = self.graph_edges(id);
         let mut children = Vec::with_capacity(edges.len());
         children.extend(edges.iter().enumerate().filter_map(|(offset, edge)| {
@@ -25,7 +35,7 @@ impl Search<'_> {
             }
             Some(self.graph_child(c, edge, offset as u8))
         }));
-        Ok(children)
+        children
     }
 
     #[inline]

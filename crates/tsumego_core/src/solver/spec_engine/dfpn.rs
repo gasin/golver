@@ -514,7 +514,7 @@ impl Search<'_> {
                     self.hints.record(p, m);
                     return Ok(Some(board_result(side)));
                 }
-                let mut children = self.children(p)?;
+                let mut children = self.expanded_children(p);
                 let mut losses = [false; 129];
                 if let Some(m) = self
                     .immediate_board_win(p, &mut children)?

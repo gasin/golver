@@ -195,9 +195,9 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
                     node: Some(0),
                     ..Position::root(root)
                 };
-                let mut values = s.initial_values(p, Epoch::default()).unwrap();
-                values.extend(s.extra_initial_values(p, &mut Epoch::default()).unwrap());
-                values
+                let output = s.initial_in_history(p, Epoch::default()).unwrap();
+                assert!(s.initial_progress.is_empty());
+                output.initial.unwrap()
             };
             let values = run(true);
             assert_eq!(run(false), values, "{root:?}");
@@ -207,14 +207,11 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
                 .generate_legal_children_in(root, true, grid.region)
                 .map(|child| child.movement)
                 .collect();
-            assert_eq!(values.len(), legal.len(), "{root:?}");
-            for movement in legal {
-                assert_eq!(
-                    values.iter().filter(|(m, _)| *m == movement).count(),
-                    1,
-                    "{root:?} {movement:?}"
-                );
-            }
+            assert_eq!(
+                values.iter().map(|&(m, _)| m).collect::<Vec<_>>(),
+                legal,
+                "{root:?}"
+            );
             compared += 1;
         }
     }

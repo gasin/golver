@@ -1,21 +1,9 @@
 //! Evaluate every legal first move, including replies omitted by interior search.
 
 use super::{
-    board_result, dfpn::Question, optional_work, Config, Epoch, Inspection, Move, Output, Position,
-    Result, Search, Side, Value,
+    board_result, dfpn::Question, move_slot, optional_work, Child, Config, Epoch, Inspection, Move,
+    Output, Position, Result, Search, Side, Value,
 };
-
-// Keep the same order as unrestricted legal generation, even when some
-// first moves were evaluated separately from the search graph.
-fn merge_initial_moves(values: &mut Vec<(Move, Value)>, extras: Vec<(Move, Value)>) {
-    if !extras.is_empty() {
-        values.extend(extras);
-        values.sort_unstable_by_key(|&(movement, _)| match movement {
-            Move::Play(q) => q,
-            Move::Pass => usize::MAX,
-        });
-    }
-}
 
 impl Search<'_> {
     // Puzzle generation needs just the unique best placement. First ask
@@ -31,10 +19,8 @@ impl Search<'_> {
             return Ok(None);
         }
         self.prepare_demand(&mut p, &mut epoch, super::RootGoal::AllMoves)?;
-        let mut active = epoch.clone();
-        active.push(p, self.proof(p));
-        let mut moves = self.children(p)?;
-        moves.sort_by_key(|c| self.opening_order(c.movement));
+        epoch.push(p, self.proof(p));
+        let moves = self.opening_moves(p)?;
         let side = root.turn;
         let win = board_result(side);
         let question = Question::attain(side, win);
@@ -42,7 +28,7 @@ impl Search<'_> {
         let mut winner = None;
         let mut undecided = Vec::new();
         for child in &moves {
-            let bound = self.compare_child(p, child, &mut active, &question, &mut sibling)?;
+            let bound = self.compare_child(p, child, &mut epoch, &question, &mut sibling)?;
             if question.wins(side, bound) {
                 let Move::Play(q) = child.movement else {
                     return Ok(None);
@@ -55,7 +41,8 @@ impl Search<'_> {
             }
         }
         // The restricted graph can omit legal placements outside the walls.
-        let mut values = self.extra_initial_values(p, &mut epoch)?;
+        self.evaluate_extra_moves(p, &mut epoch)?;
+        let mut values = std::mem::take(&mut self.initial_progress);
         if let Some(q) = winner {
             return Ok((!values.iter().any(|&(_, v)| v == win)).then_some((q, win)));
         }
@@ -64,9 +51,9 @@ impl Search<'_> {
         let other = side.other();
         let lost = Question::attain(other, board_result(other));
         for child in undecided {
-            let bound = self.compare_child(p, child, &mut active, &lost, &mut sibling)?;
+            let bound = self.compare_child(p, child, &mut epoch, &lost, &mut sibling)?;
             if !lost.wins(other, bound) {
-                let value = self.dfpn_initial(p, child, &mut active, &mut sibling)?;
+                let value = self.dfpn_initial(p, child, &mut epoch, &mut sibling)?;
                 values.push((child.movement, value));
             }
         }
@@ -86,21 +73,25 @@ impl Search<'_> {
         })
     }
 
-    fn opening_order(&self, movement: Move) -> std::cmp::Reverse<u32> {
-        std::cmp::Reverse(match movement {
-            Move::Play(q) => self.board.grid.edges[q].count_ones(),
-            Move::Pass => 0,
-        })
+    fn opening_moves(&mut self, p: Position) -> Result<Vec<Child>> {
+        self.initial_progress.clear();
+        let mut moves = self.children(p)?;
+        // Interior points first. Other moves reuse their proofs and reply hints.
+        moves.sort_by_key(|c| {
+            std::cmp::Reverse(match c.movement {
+                Move::Play(q) => self.board.grid.edges[q].count_ones(),
+                Move::Pass => 0,
+            })
+        });
+        Ok(moves)
     }
 
     pub(super) fn initial_in_history(&mut self, p: Position, mut epoch: Epoch) -> Result<Output> {
-        let initial = self
-            .initial_values(p, epoch.clone())
-            .and_then(|mut initial| {
-                merge_initial_moves(&mut initial, self.extra_initial_values(p, &mut epoch)?);
-                Ok(initial)
-            });
-        let Some(initial) = optional_work(initial)? else {
+        let prefix = epoch.push(p, self.proof(p));
+        let result = self.evaluate_initial_moves(p, &mut epoch);
+        // Partial results can still prove the root against the original prefix.
+        epoch.pop(p, prefix);
+        if optional_work(result)?.is_none() {
             // One exact winning move settles the root even when other
             // legal moves still have to be read.
             let win = board_result(p.config.turn);
@@ -111,7 +102,11 @@ impl Search<'_> {
             } else {
                 Err("work limit reached")
             };
-        };
+        }
+        // Notifications and partial reports follow discovery order. Only a
+        // complete report uses legal generation order (row-major, then pass).
+        let mut initial = std::mem::take(&mut self.initial_progress);
+        initial.sort_unstable_by_key(|&(m, _)| move_slot(m));
         let values = initial.iter().map(|&(_, value)| value);
         let value = match p.config.turn {
             Side::Attack => values.min(),
@@ -143,54 +138,36 @@ impl Search<'_> {
         }
     }
 
-    pub(super) fn initial_values(
-        &mut self,
-        p: Position,
-        mut epoch: Epoch,
-    ) -> Result<Vec<(Move, Value)>> {
-        epoch.push(p, self.proof(p));
-        let moves = self.children(p)?;
-        // In all-moves mode, try interior points before edge points. Earlier
-        // searches populate the graph and proofs shared by the other moves.
-        // Stream values as found, but keep the original order in the result.
-        let mut order: Vec<_> = (0..moves.len()).collect();
-        order.sort_by_key(|&i| self.opening_order(moves[i].movement));
-        let mut results = Vec::with_capacity(order.len());
+    fn evaluate_initial_moves(&mut self, p: Position, epoch: &mut Epoch) -> Result<()> {
+        let moves = self.opening_moves(p)?;
+        self.initial_progress.reserve(moves.len());
         let mut sibling_reply = None;
-        for i in order {
-            let successor = &moves[i];
-            let value = self.dfpn_initial(p, successor, &mut epoch, &mut sibling_reply)?;
-            self.record_initial_value(successor.movement, value);
-            results.push((i, (successor.movement, value)));
+        for child in &moves {
+            let value = self.dfpn_initial(p, child, epoch, &mut sibling_reply)?;
+            self.record_initial_value(child.movement, value);
         }
-        results.sort_unstable_by_key(|&(i, _)| i);
-        Ok(results.into_iter().map(|(_, pair)| pair).collect())
+        self.evaluate_extra_moves(p, epoch)
     }
 
-    pub(super) fn extra_initial_values(
-        &mut self,
-        p: Position,
-        epoch: &mut Epoch,
-    ) -> Result<Vec<(Move, Value)>> {
+    // Both opening searches enter with the root already in the history.
+    fn evaluate_extra_moves(&mut self, p: Position, epoch: &mut Epoch) -> Result<()> {
         let c = p.config;
         let walls = self.board.grid.current_walls(c.board);
         let search_region = self.board.candidate_region(c, walls);
         let extra_region = self.board.grid.region & !search_region & !c.board.occupied();
         if extra_region == 0 {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let moves: Vec<_> = self
             .board
             .plays_with_walls(c, p.resources.ko, extra_region, walls, false)
             .take_while(|child| child.movement != Move::Pass)
             .collect();
-        let previous_prefix = epoch.push(p, self.proof(p));
-        let values = moves
-            .into_iter()
-            .map(|movement| {
-                // Register the successor without extending the restricted root's
-                // edges. A later return to that position uses the search rules.
-                let node = if let Some(graph) = &mut self.pending_graph {
+        for movement in moves {
+            // Register the successor without extending the restricted root's
+            // edges. A later return to that position uses the search rules.
+            let node =
+                if let Some(graph) = &mut self.pending_graph {
                     Some(graph.register_position(
                         movement.config,
                         &mut self.board.metrics.board_layouts,
@@ -198,13 +175,10 @@ impl Search<'_> {
                 } else {
                     None
                 };
-                let child = self.board.generated_child(c, movement, node);
-                let value = self.dfpn_initial(p, &child, epoch, &mut None)?;
-                self.record_initial_value(child.movement, value);
-                Ok((child.movement, value))
-            })
-            .collect();
-        epoch.pop(p, previous_prefix);
-        values
+            let child = self.board.generated_child(c, movement, node);
+            let value = self.dfpn_initial(p, &child, epoch, &mut None)?;
+            self.record_initial_value(child.movement, value);
+        }
+        Ok(())
     }
 }
