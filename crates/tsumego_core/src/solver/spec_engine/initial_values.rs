@@ -93,12 +93,7 @@ impl Search<'_> {
         })
     }
 
-    pub(super) fn initial_in_history(
-        &mut self,
-        mut p: Position,
-        mut epoch: Epoch,
-    ) -> Result<Output> {
-        self.prepare_demand(&mut p, &mut epoch, super::RootGoal::AllMoves)?;
+    pub(super) fn initial_in_history(&mut self, p: Position, mut epoch: Epoch) -> Result<Output> {
         let initial = self
             .initial_values(p, epoch.clone())
             .and_then(|mut initial| {

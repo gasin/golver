@@ -20,6 +20,12 @@ python3 scripts/gotools_private.py --check-index
 
 Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that every deferred reply counts towards the proof and attaches once. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban. Compare `Value` and `ValueLine` with the optimum from `InitialValues` and replay each prefix with the original history. Tied lines may differ.
 
+### Replayed roots
+
+Run `replayed_ko_keeps_bans_resources_and_revisits_for_all_replies` to compare all three modes after trial moves. The test includes an empty prefix, two passes, four passes and ko recaptures. It compares each legal move with a separate continuation and replays the returned line to its terminal value.
+
+Run `on_demand_proofs_only_apply_in_the_starting_ko_phase` to check proof visibility for both root goals. Run `detail_budget_can_expire_after_the_value_is_known` to distinguish incomplete output from an unknown value.
+
 ### Checking all first moves
 
 Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all four ko components. On exhaustion, check that reported moves are unique and match completed results.
@@ -27,6 +33,10 @@ Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and
 To check a changed line, replay it with [`Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) in `InitialValues` mode. At each prefix, verify that the next move preserves the original value. Strip the CLI’s `*` suffix and let the replay determine threat use. Starting from a fresh SGF at each step would lose the history.
 
 For example, the [baseline](benchmarks/spec-v1-three-modes.json) line for [`6x6_black_ad`](../fixtures/benchmarks/6x6_black_ad.sgf) is `ab cb bb ae bc ac ba`. At commit `d0889db`, the solver settles life after `ab cb bb ae bc`. Record the earlier cutoff separately. The last two moves cannot be replayed after that decision.
+
+### Training pairs
+
+Training has a separate [proof-cost collector](../models/TRAINING.md#synthetic-positions). Run `proof_cost_training_skips_closed_roots_and_unfinished_proofs` to check that terminal roots and exhausted budgets yield no spurious pairs.
 
 ## Changing move restrictions or early decisions
 

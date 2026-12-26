@@ -866,6 +866,23 @@ mod tests {
             if !branch.legal_moves.is_empty() {
                 assert!(report.board_states > 0);
             }
+            for mode in [OutputMode::Value, OutputMode::ValueLine] {
+                let other = game
+                    .continue_after(prefix, 100_000, Some(mode))
+                    .unwrap()
+                    .report
+                    .unwrap()
+                    .solution
+                    .unwrap();
+                assert_eq!(other.value, result.value, "{prefix:?}");
+                if mode == OutputMode::ValueLine {
+                    let mut moves = prefix.to_vec();
+                    moves.extend(other.line.unwrap().steps.iter().map(|step| step.point));
+                    let end = game.continue_after(&moves, 100_000, None).unwrap();
+                    assert!(end.legal_moves.is_empty());
+                    assert_eq!(end.report.unwrap().solution.unwrap().value, result.value);
+                }
+            }
             for &(movement, value) in &result.initial {
                 let mut next = prefix.to_vec();
                 next.push(movement);
@@ -877,7 +894,14 @@ mod tests {
             result
         };
 
-        analyse(&[]);
+        let fresh = game
+            .solve(100_000, OutputMode::InitialValues)
+            .unwrap()
+            .solution
+            .unwrap();
+        assert_eq!(analyse(&[]).initial, fresh.initial);
+        analyse(&[None; 2]);
+        analyse(&[None; 4]);
         analyse(&[ba]);
         let active = analyse(&[ba, ca]);
         assert_eq!(active.value.to_string(), "Ko(0,1/2,0,1/4)");

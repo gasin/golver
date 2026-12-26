@@ -10,7 +10,7 @@ The [fixture crate](../crates/tsumego_fixtures/src/lib.rs) handles TOML manifest
 
 ## Current search
 
-Depth-first proof-number search (df-pn) compares values. By default the solver expands positions on demand. In line mode it reconstructs one value-preserving sequence after establishing the value. Tied moves may produce lines of different lengths. To evaluate every legal first move it shares a graph across moves and retains the same comparison procedure when memory limits force it to split the work.
+Fresh positions and trial continuations use the same [on-demand search](SPEC_SEARCH.md#entry-points). Depth-first proof-number search (df-pn) expands positions as needed. The output mode determines whether to resolve one value, reconstruct a value-preserving line or evaluate every legal first move. First moves share a graph within a search. A browser retry after a memory limit creates a fresh graph and replays the prefix.
 
 See the [search algorithm](SPEC_SEARCH.md), [life and death checks](TERMINAL.md), [move restrictions](SEARCH_RULES.md) and [data structures](SEARCH_DATA.md).
 
@@ -22,7 +22,8 @@ Board terminal checks use the stones and surviving targets. Legal plays also dep
 
 | Source | Responsibility |
 | --- | --- |
-| [spec_engine.rs](../crates/tsumego_core/src/solver/spec_engine.rs) | Board operations, terminal checks, value comparisons and result assembly |
+| [spec_engine.rs](../crates/tsumego_core/src/solver/spec_engine.rs) | Root preparation, replay, history checks and line reconstruction |
+| [board_terminal.rs](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) · [move_generation.rs](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) | Board checks shared between generation and evaluation, legal moves and candidate restrictions |
 | [dfpn.rs](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) · [initial_values.rs](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) | Proof-number search and evaluation of all legal first moves |
 | [history.rs](../crates/tsumego_core/src/solver/spec_engine/history.rs) | Resource consumption, revisits and rational ko values |
 | [board_graph.rs](../crates/tsumego_core/src/solver/spec_engine/board_graph.rs), [board_builder.rs](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Board and position indices, expansion, strongly connected components and terminal proofs |

@@ -4,17 +4,19 @@ The SGF supplies an explicit playing area (`XQ`). The defender owns the targets 
 
 ## Entry points
 
-[Game::solve](../crates/tsumego_core/src/solver/tsumego_spec.rs) checks the root board first. Choose one `OutputMode` per call.
+[`Game::solve` and `Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) check the initial board and stop at the [first terminal position](SEARCH_RULES.md#first-terminal-position). Trial play also checks each move and adjudicates revisits. A replay without an output request returns the legal moves at an open position without running df-pn.
+
+For an open position with a requested output, [`solve_open_position`](../crates/tsumego_core/src/solver/spec_engine.rs) starts one on-demand graph. Node zero is the position being solved. Earlier visits in the current interval get graph IDs for history checks. Resource totals carry over from the start of play.
 
 | Mode | Request | Search |
 | --- | --- | --- |
-| `Value` | CLI default or Axum | Expand positions as comparisons require them. The CLI also supports `--breadth-first` |
+| `Value` | CLI default or Axum | Resolve the optimum. A winning move suffices |
 | `ValueLine` | `--show-value-line` | Establish the value, then reconstruct one optimal line with history |
 | `InitialValues` | `--show-initial-values` or browser | If the board check leaves play open, compare all legal moves including pass and take the optimum |
 
-All three on-demand modes share [deferred registration](SEARCH_DATA.md#deferred-registration), move ordering and df-pn comparisons. The root decides whether one winning move suffices or every legal first move needs a value. A trial sequence makes the current position node zero and retains earlier positions for revisit and proof checks.
+All three modes share df-pn comparisons, [deferred registration](SEARCH_DATA.md#deferred-registration), internal move ordering and [proof propagation](SEARCH_DATA.md#proofs-and-entries). Only `Value` and `ValueLine` at ply zero can end the value search immediately when a proof reaches the root. Trial play requires checking the prefix. `InitialValues` must still evaluate the other moves.
 
-In all three modes, df-pn drives expansion. The graph propagates terminal proofs as positions are explored. On a fresh root, `Value` and `ValueLine` can stop as soon as a proof reaches the root. A proof of the root value cannot settle every first move or bypass checks against a played prefix.
+The CLI also supports `--breadth-first` for value-only comparisons. This reference path expands positions in FIFO order until it proves the root or completes the graph. In the latter case df-pn uses the completed graph.
 
 ### All first moves and memory limits
 
@@ -25,7 +27,7 @@ In all three modes, df-pn drives expansion. The graph propagates terminal proofs
 
 Both batches reuse boards and proofs. Within the first batch, the solver can also try the point that refuted a previous first move. It rechecks legality and value. Stream results in completion order. The Rust API and CLI return placements in row-major order followed by pass. The browser sorts by value for the player to move.
 
-The browser and CLI share the bundled model and first-move order. The CLI supports `--model`. After trial play, translate earlier positions in the interval to graph IDs and carry resource totals and previously occupied points forward. Even on interruption, reject proofs conflicting with history.
+The browser and CLI share the bundled model and first-move order by default. The CLI supports `--model`.
 
 On browser memory exhaustion, keep established moves and evaluate remaining moves in fresh Workers. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. When splitting by reply, a winning reply settles that branch immediately. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
 
@@ -115,4 +117,5 @@ Reset interval history after target growth or loss, acquiring external liberties
 - `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Recheck hints under actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record invalidations, terminal reason and, on repetition, prior ply and cycle balances.
 - `--show-initial-values` uses the inherited history for every legal `XQ` move and pass. If a [board check](TERMINAL.md#board-checks) settles the root first, the CLI prints the value without any `move` lines. This includes [early decisions](SEARCH_RULES.md#why-history-matters) where the specification would still allow play.
 - By default the CLI shares a budget of ten million evaluations between the value and any requested details. Return `Unknown` before establishing the value, otherwise keep it with `pv=Unknown` or `initial=Unknown` for incomplete detail. Use `--move-budget` and `--stats` for [accounting](benchmarks/README.md#metrics).
+- An interrupted `InitialValues` request preserves exact moves in `Report::initial_progress`. A winning move or a history-compatible proof of a win for the mover also settles the root value. Check `initial_complete` to distinguish a terminal root with no moves from an unfinished list.
 - Interactive [browser analysis](../web/README.md#browser-behavior) uses memory and time limits. Each Wasm search with memory monitoring enabled defaults to the engine ceiling of one billion evaluations. The static fixture build uses ten million per run.

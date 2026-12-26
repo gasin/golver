@@ -742,6 +742,7 @@ pub(super) struct Search<'a> {
     move_targets: Option<move_targets::MoveTargets>,
 }
 
+// Bound placements per line so moments and rational comparisons fit in i128.
 pub const MAX_WORK: u64 = 1_000_000_000;
 
 impl<'a> Search<'a> {
@@ -936,7 +937,7 @@ impl<'a> Search<'a> {
     }
 
     fn prepare_board_proofs(&mut self, root: Config) -> Result<Option<Side>> {
-        let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
+        let mut graph = BoardBuilder::new(&mut self.board, root, RootGoal::BestValue)?;
         // Expansion appends new positions in FIFO order.
         let mut next = 0;
         while next < graph.nodes.len() {
@@ -1454,7 +1455,21 @@ impl<'a> Search<'a> {
     }
 
     pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
-        self.solve_position(Position::root(root), mode)
+        let mut p = Position::root(root);
+        let epoch = Epoch::default();
+        if let Inspection::Finish(end) = self.inspect(p, &epoch)? {
+            return Ok(Output::terminal(end, mode));
+        }
+
+        // Only the fresh-root reference search builds a graph in advance.
+        if !self.on_demand && self.use_board_proofs && mode != OutputMode::InitialValues {
+            if let Some(winner) = self.prepare_board_proofs(root)? {
+                return Ok(Output::value_only(board_result(winner)));
+            }
+            p.node = Some(0);
+            return self.solve_best(p, epoch, mode);
+        }
+        self.solve_open_position(p, epoch, mode)
     }
 
     pub(super) fn continuation(
@@ -1483,10 +1498,7 @@ impl<'a> Search<'a> {
             .generate_legal_children_in(p.config, p.resources.ko, self.board.grid.region)
             .map(|child| child.movement)
             .collect();
-        let result = mode.map(|mode| match mode {
-            OutputMode::InitialValues => self.initial_in_history(p, epoch),
-            OutputMode::Value | OutputMode::ValueLine => self.solve_continuation(p, epoch, mode),
-        });
+        let result = mode.map(|mode| self.solve_open_position(p, epoch, mode));
         Ok((p.config, legal, result))
     }
 
@@ -1539,26 +1551,25 @@ impl<'a> Search<'a> {
                     return Ok((p, epoch, Some(end)));
                 }
                 Inspection::Choose => {
+                    let Some(movement) = remaining.next() else {
+                        return Ok((p, epoch, None));
+                    };
                     let children = self.board.generate_legal_children_in(
                         p.config,
                         p.resources.ko,
                         self.board.grid.region,
                     );
-                    if let Some(movement) = remaining.next() {
-                        let child = children
-                            .into_iter()
-                            .find(|child| child.movement == *movement)
-                            .ok_or("illegal continuation move")?;
-                        let child = self.board.generated_child(p.config, child, None);
-                        if child.resets_history(&epoch) {
-                            epoch = Epoch::default();
-                        } else {
-                            epoch.push(p, None);
-                        }
-                        p = p.child(&child);
+                    let child = children
+                        .into_iter()
+                        .find(|child| child.movement == *movement)
+                        .ok_or("illegal continuation move")?;
+                    let child = self.board.generated_child(p.config, child, None);
+                    if child.resets_history(&epoch) {
+                        epoch = Epoch::default();
                     } else {
-                        return Ok((p, epoch, None));
+                        epoch.push(p, None);
                     }
+                    p = p.child(&child);
                 }
             }
         }
@@ -1583,13 +1594,25 @@ impl<'a> Search<'a> {
         Ok(())
     }
 
-    fn solve_continuation(
+    // Both a fresh root and the end of a replay have already passed inspection.
+    fn solve_open_position(
         &mut self,
         mut p: Position,
         mut epoch: Epoch,
         mode: OutputMode,
     ) -> Result<Output> {
-        self.prepare_demand(&mut p, &mut epoch, RootGoal::BestValue)?;
+        let goal = match mode {
+            OutputMode::InitialValues => RootGoal::AllMoves,
+            OutputMode::Value | OutputMode::ValueLine => RootGoal::BestValue,
+        };
+        self.prepare_demand(&mut p, &mut epoch, goal)?;
+        match goal {
+            RootGoal::AllMoves => self.initial_in_history(p, epoch),
+            RootGoal::BestValue => self.solve_best(p, epoch, mode),
+        }
+    }
+
+    fn solve_best(&mut self, p: Position, mut epoch: Epoch, mode: OutputMode) -> Result<Output> {
         // Only a fresh root can accept a proof without checking the prefix.
         // Keep its empty epoch intact for reconstruction on an early return.
         let value = if self.on_demand && self.use_board_proofs && p.history.ply == 0 {
@@ -1606,50 +1629,6 @@ impl<'a> Search<'a> {
         } else {
             self.dfpn_value(p, &mut epoch)?
         };
-        self.report_value_in_history(p, value, mode, epoch)
-    }
-
-    fn solve_position(&mut self, mut p: Position, mode: OutputMode) -> Result<Output> {
-        // MAX_WORK bounds the number of placements on a line and keeps the
-        // moments and exact rational comparisons within i128.
-        let root = p.config;
-        if let Inspection::Finish(end) = self.inspect(p, &Epoch::default())? {
-            return Ok(Output::terminal(end, mode));
-        }
-        if mode == OutputMode::InitialValues {
-            return self.initial_in_history(p, Epoch::default());
-        }
-        if !self.use_board_proofs {
-            return self.complete(p, mode);
-        }
-
-        if self.on_demand {
-            return self.solve_continuation(p, Epoch::default(), mode);
-        }
-
-        if let Some(winner) = self.prepare_board_proofs(root)? {
-            return Ok(Output::value_only(board_result(winner)));
-        }
-        p.node = Some(0);
-        self.complete(p, mode)
-    }
-
-    fn complete(&mut self, p: Position, mode: OutputMode) -> Result<Output> {
-        let value = self.dfpn_value(p, &mut Epoch::default())?;
-        self.report_value(p, value, mode)
-    }
-
-    fn report_value(&mut self, p: Position, value: Value, mode: OutputMode) -> Result<Output> {
-        self.report_value_in_history(p, value, mode, Epoch::default())
-    }
-
-    fn report_value_in_history(
-        &mut self,
-        p: Position,
-        value: Value,
-        mode: OutputMode,
-        epoch: Epoch,
-    ) -> Result<Output> {
         let mut output = Output::value_only(value);
         if mode == OutputMode::ValueLine {
             output.line = optional_work(self.line_in_history(p, value, epoch))?;

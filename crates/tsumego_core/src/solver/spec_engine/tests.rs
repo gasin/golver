@@ -454,7 +454,7 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
         grid.validate(board, goals).unwrap();
         let mut search = Search::new(grid.clone(), 1000, true);
         search.pending_graph = Some(Box::new(
-            BoardBuilder::new(&mut search.board, config, true).unwrap(),
+            BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap(),
         ));
         let parent = Position {
             node: Some(0),
@@ -721,7 +721,7 @@ fn registered_and_graph_free_dfpn_agree_after_a_replayed_move() {
                 let mut exact = Search::new(grid.clone(), 100_000, true);
                 let expected = exact.dfpn_value(after, &mut epoch.clone()).unwrap();
                 let mut bounded = Search::new(grid.clone(), 100_000, true);
-                let actual = bounded.solve_continuation(after, epoch, OutputMode::Value);
+                let actual = bounded.solve_open_position(after, epoch, OutputMode::Value);
                 assert_eq!(actual.unwrap().value, expected, "{config:?}, {movement:?}");
             }
         }
@@ -738,7 +738,7 @@ fn an_upper_bound_of_dead_is_an_exact_cached_value() {
         goals: 0,
     };
     search.pending_graph = Some(Box::new(
-        BoardBuilder::new(&mut search.board, config, true).unwrap(),
+        BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap(),
     ));
     let p = Position {
         node: Some(0),

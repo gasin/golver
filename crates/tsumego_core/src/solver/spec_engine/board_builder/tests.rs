@@ -173,7 +173,7 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
             }
             let run = |defer| {
                 let mut s = Search::new(grid.clone(), 100000, true);
-                let mut graph = BoardBuilder::new(&mut s.board, root, false).unwrap();
+                let mut graph = BoardBuilder::new(&mut s.board, root, RootGoal::AllMoves).unwrap();
                 graph.defer_placements = defer;
                 s.pending_graph = Some(Box::new(graph));
                 let p = Position {
@@ -220,7 +220,7 @@ fn a_winning_child_needs_no_sibling_layouts() {
         ..attack
     };
     let mut ctx = BoardContext::new(grid.clone(), 1000);
-    let mut graph = BoardBuilder::new(&mut ctx, root, false).unwrap();
+    let mut graph = BoardBuilder::new(&mut ctx, root, RootGoal::AllMoves).unwrap();
     let id = graph
         .register_position(attack, &mut ctx.metrics.board_layouts)
         .unwrap() as usize;
@@ -281,7 +281,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         goals: 2,
     };
     let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true);
-    let mut graph = BoardBuilder::new(&mut search.board, config, true).unwrap();
+    let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap();
     let defender = Config {
         turn: Side::Defense,
         ..config
@@ -385,7 +385,7 @@ fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
         ban: None,
     };
     let mut search = Search::new(grid, 100, true);
-    let mut graph = BoardBuilder::new(&mut search.board, config, false).unwrap();
+    let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::AllMoves).unwrap();
     graph.index.terminals[0] = Some(None);
     graph.expand(&mut search.board, 0).unwrap();
     graph.expand(&mut search.board, 1).unwrap();
@@ -429,7 +429,7 @@ fn wall_closure_shares_a_layout_without_erasing_trial_stones() {
     grid.anchor_walls(root.board, target);
     assert_eq!(grid.project_sealed_area(root), root);
     let mut ctx = BoardContext::new(grid, 10000);
-    let mut graph = BoardBuilder::new(&mut ctx, root, false).unwrap();
+    let mut graph = BoardBuilder::new(&mut ctx, root, RootGoal::AllMoves).unwrap();
     let other = Config {
         board: Board([wall, group]),
         ..root
@@ -591,7 +591,7 @@ fn wall_boundary_distinguishes_a_reachable_notch() {
         ..make(stones & !(1 << 24))
     };
     let mut ctx = ctx;
-    let mut graph = BoardBuilder::new(&mut ctx, before(left), false).unwrap();
+    let mut graph = BoardBuilder::new(&mut ctx, before(left), RootGoal::AllMoves).unwrap();
     let other = graph
         .register_position(before(right), &mut ctx.metrics.board_layouts)
         .unwrap();

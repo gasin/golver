@@ -82,9 +82,16 @@ Push position ID, entry totals, ply and pass count. Scan backward in the interva
 
 ## Proofs and entries
 
-All three on-demand modes maintain one proof table for the ko threat availability at the [search root](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs). A search starting after exhaustion excludes paid recaptures from proof propagation. If threats run out during search, df-pn continues without a propagated proof for that phase.
+Each on-demand search keeps one [propagation table](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs). A paid recapture requires an available ko threat. Pass stays legal even after the pass resource runs out, so its availability needs no separate proof table.
 
-The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Breadth-first graph completion temporarily indexes parents and threat requirements by child and retains both proof tables and irreversible flags. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
+| Ko threats at the end of any trial prefix | Propagation during this search |
+| --- | --- |
+| Available | Count paid recaptures. Once threats run out on a branch, df-pn continues there without using this table's proofs |
+| Exhausted | Exclude paid recaptures from both reply counts and parent links |
+
+Sibling branches share the table and its ko setting. Board terminal checks still apply in either phase. A new search after further trial play selects its table afresh.
+
+The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Only the completed breadth-first reference graph retains two proof tables, one for each ko setting. It also records irreversible edges. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
 Cache only empty-history entries by position ID or full off-graph position plus flags. Pack four two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store four reduced ko fractions relative to entry, restoring the current prefix and frozen components on lookup.
 
@@ -102,7 +109,7 @@ Release build on x86-64 Linux with Rust 1.94.0. Add hash keys, bookkeeping, pare
 | Auxiliary data | Bytes |
 | --- | ---: |
 | Two ban-free IDs and terminal status | 9 per layout |
-| Growing `RootFact` | 16 per position per table |
+| Growing `RootFact` | 16 per position in the on-demand table |
 | Complete `Option<BoardProof>` | 8 per position per table, including absent proofs |
 | `Position` and `Visit` | 384 current, 144 per history value |
 | `Bound` | 160 per hash value |

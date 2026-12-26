@@ -1,6 +1,7 @@
 use super::*;
 use crate::solver::spec_engine::{
-    BoardBuilder, BoardContext, Ending, Epoch, Inspection, OutputMode, Position, Search, Value,
+    BoardBuilder, BoardContext, Ending, Epoch, Inspection, OutputMode, Position, RootGoal, Search,
+    Value,
 };
 use std::collections::HashSet;
 
@@ -753,8 +754,12 @@ fn a_free_enclosing_move_can_replace_only_internal_siblings() {
             ..defense
         };
         let mut ctx = BoardContext::new(grid.clone(), 10_000);
-        let mut graph =
-            BoardBuilder::new(&mut ctx, if root { attack } else { defense }, false).unwrap();
+        let mut graph = BoardBuilder::new(
+            &mut ctx,
+            if root { attack } else { defense },
+            RootGoal::AllMoves,
+        )
+        .unwrap();
         let id = graph
             .register_position(attack, &mut ctx.metrics.board_layouts)
             .unwrap() as usize;
@@ -909,7 +914,7 @@ fn a_corner_false_eye_and_a_dame_are_board_death() {
     for turn in [Side::Attack, Side::Defense] {
         let config = Config { turn, ..config };
         let mut ctx = BoardContext::new(grid.clone(), 100);
-        let mut graph = BoardBuilder::new(&mut ctx, config, true).unwrap();
+        let mut graph = BoardBuilder::new(&mut ctx, config, RootGoal::BestValue).unwrap();
         graph.expand(&mut ctx, 0).unwrap();
         assert_eq!(graph.nodes[0].terminal(), Some(Side::Attack));
         assert!(graph.nodes[0].edges().is_empty());
@@ -1072,7 +1077,8 @@ fn the_enclosure_is_a_board_terminal_for_either_turn_and_ko_ban() {
                 search.inspect(position, &epoch),
                 Ok(Inspection::Finish(Ending::Board(Value::Dead)))
             ));
-            let mut graph = BoardBuilder::new(&mut search.board, config, true).unwrap();
+            let mut graph =
+                BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap();
             graph.expand(&mut search.board, 0).unwrap();
             assert_eq!(graph.nodes[0].terminal(), Some(Side::Attack));
             assert!(graph.nodes[0].edges().is_empty());
