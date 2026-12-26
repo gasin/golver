@@ -83,6 +83,8 @@ Use `closed_dame::tests` for the reservation tests. Check that the solver reject
 
 ### L1 and L2
 
+`resuming_after_generation_matches_a_fresh_board_check` enumerates 3×3 layouts with legal chains. It checks both turns, one or all target chains, the full board and one restricted move mask per layout. Compare each early decision or resumed result with a fresh board check with caching disabled.
+
 For [L1](TERMINAL.md#independent-and-shared-eyes), use `two_point_eye`, `the_other_chain` and `a_shared_pair`. Check that either chain can supply the second eye and both chains must touch both points.
 
 For [L2](TERMINAL.md#local-life), use `live_pocket`. Check legal single-chain enclosures up to six points at center, edge and corner using real captures. Check table lookup, conflicting death shapes and excluded nonadjacent attackers. In the five-point example, waiting answers both attacks even where playing first loses. Outside sequences and arbitrary histories remain untested.

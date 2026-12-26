@@ -275,12 +275,13 @@ impl BoardContext {
             let mut after = c.board;
             after.0[c.turn as usize] |= 1 << q;
             after.0[turn as usize] &= !captured;
+            let placement = self.grid.finish_placement(after, c.turn, q)?;
             let Placement {
                 board,
                 local_chain: block,
                 liberties,
                 on_wall,
-            } = self.grid.finish_placement(after, c.turn, q)?;
+            } = placement;
             // A restoring play removes only the newly placed stone. It must
             // stand alone with the captured point as its sole liberty. Other
             // friendly chains keep an old liberty because they did not join it.
@@ -293,25 +294,6 @@ impl BoardContext {
             let goals = c.goals & board.stones(Side::Defense);
             let external_liberty = on_wall || liberties & !self.grid.region != 0;
             let joins_goal = c.turn == Side::Defense && block & goals != 0;
-            let terminal = if goals == 0 {
-                Some(Side::Attack)
-            } else if joins_goal
-                && (external_liberty
-                    || !liberties.is_power_of_two()
-                        && ((liberties & !self.grid.adjacent(self.grid.on_board & !block))
-                            .count_ones()
-                            >= 2
-                            || self.grid.sealed_life::<true>(board, block, liberties)
-                            || self
-                                .grid
-                                .shared_eye_joins(board, block, liberties)
-                                .any(|joined| self.grid.joined_chain_has_board_life(joined))))
-            {
-                // The defender has outside air, sealed life or a shared eye.
-                Some(Side::Defense)
-            } else {
-                None
-            };
             let large_atari = if on_wall && liberties.count_ones() <= 1 {
                 // Placement uses only the local segment of a chain on a wall.
                 let chain = self.grid.block(q, board.stones(c.turn));
@@ -335,32 +317,21 @@ impl BoardContext {
                     & *forced_connections
                         .get_or_insert_with(|| self.grid.forced_connections(c, walls))
                     != 0;
-            let terminal = if check_death && terminal.is_none() {
-                debug_assert_eq!(c.turn, Side::Attack);
-                // Only the played chain can join the existing wall, unless a
-                // capture opened new exterior liberties for other chains too.
-                let wall = if captured & !self.grid.region != 0 {
-                    self.grid
-                        .external_stones(board, self.grid.on_board & !board.occupied(), c.turn)
-                } else {
-                    walls[c.turn as usize] | if external_liberty { block } else { 0 }
-                };
-                #[cfg(any(test, debug_assertions))]
-                assert_eq!(wall, self.grid.current_walls(board)[Side::Attack as usize]);
-                self.grid
-                    .attack_encloses(board, goals, wall, walls[0], &mut room)
-                    .then_some(Side::Attack)
-            } else {
-                terminal
+            let config = Config {
+                board,
+                turn,
+                ban,
+                goals,
             };
+            let terminal = self.grid.placement_terminal(
+                config,
+                &placement,
+                captured,
+                check_death.then_some((walls[Side::Attack as usize], &mut room)),
+            );
             Some(BoardMove {
                 movement: Move::Play(q),
-                config: Config {
-                    board,
-                    turn,
-                    ban,
-                    goals,
-                },
+                config,
                 irreversible,
                 irreversible_if_fresh,
                 terminal,

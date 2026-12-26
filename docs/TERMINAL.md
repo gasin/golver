@@ -8,6 +8,12 @@ The [rule inventory](SEARCH_RULES.md#proof-status) records the assumptions behin
 
 [BoardContext::terminal](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) checks for capture of all targets, [trapped atari](#trapped-atari) and [enclosure](#enclosed-targets). Any one suffices for death. Otherwise it checks each surviving target for life. One living chain suffices. If neither side is established, search continues.
 
+Generation runs the part of the same check that can settle a move immediately. Pass the placed chain, its liberties and any captures to `placement_terminal`. A miss leaves the position open for `finish_terminal`.
+
+- After a complete enclosure check on attack, only life remains to be tested.
+- For a deferred defense, reuse the eye checks only on the chain containing the played point. Recheck if the life projection changes the board or the chain includes a permanent wall. Test all other targets normally.
+- A failed eye check still requires the repeated-attack test on the actual chain and on unresolved virtual joins. Only a complete check can cache a nonterminal layout.
+
 ### Survival under repeated attack
 
 A defending chain with a liberty outside the playing area survives. For any other target, simulate attacks without defensive replies.

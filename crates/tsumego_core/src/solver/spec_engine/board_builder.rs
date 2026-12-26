@@ -4,6 +4,7 @@ use super::{
         board_proofs, BoardEdge, BoardGraph, BoardIndex, BoardNodes, BoardProof, Parents,
         RootProofs,
     },
+    board_terminal::Checked,
     BoardContext, BoardMove, Child, Config, Move, Result, Side,
 };
 pub(super) struct BoardBuilder {
@@ -129,11 +130,12 @@ impl BoardBuilder {
         } else {
             let config = node.config(&self.index.layouts);
             let local = ctx.grid.terminal_area.is_some();
-            let winner = if node.checked_death() {
-                ctx.life(config, local)?
+            let checked = if node.checked_death() {
+                Checked::Death
             } else {
-                ctx.terminal(config, local)?
+                Checked::Nothing
             };
+            let winner = ctx.finish_terminal(config, local, checked)?;
             *saved = Some(winner);
             winner
         };
@@ -293,7 +295,15 @@ impl BoardBuilder {
             None
         } else {
             ctx.charge_rule()?;
-            let Some(winner) = ctx.terminal(child.config, ctx.grid.terminal_area.is_some())? else {
+            let Move::Play(q) = child.movement else {
+                unreachable!("passes are never deferred")
+            };
+            let Some(winner) = ctx.finish_terminal(
+                child.config,
+                ctx.grid.terminal_area.is_some(),
+                Checked::DefenseAt(q),
+            )?
+            else {
                 self.edges[index].mark_nonterminal();
                 return Ok(None);
             };
