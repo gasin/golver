@@ -454,7 +454,7 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
         grid.validate(board, goals).unwrap();
         let mut search = Search::new(grid.clone(), 1000, true);
         search.pending_graph = Some(Box::new(
-            BoardBuilder::new(&mut search.board, config, true).unwrap(),
+            BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap(),
         ));
         let parent = Position {
             node: Some(0),
@@ -492,11 +492,8 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
         assert!(!search.pending_graph.as_ref().unwrap().nodes[node].expanded());
 
         // Resolve board terminals separately to count only recursive reads.
-        let children = search.children(next).unwrap();
-        assert_eq!(
-            search.immediate_board_win(next.config.turn, &children),
-            Ok(None)
-        );
+        let mut children = search.children(next).unwrap();
+        assert_eq!(search.immediate_board_win(next, &mut children), Ok(None));
         let expanded = search.board.metrics.board_states;
         let evaluated = search.board.metrics.rule_states;
         assert_eq!(search.compare_position(next, &mut epoch, &q), Ok(bound));
@@ -724,7 +721,7 @@ fn registered_and_graph_free_dfpn_agree_after_a_replayed_move() {
                 let mut exact = Search::new(grid.clone(), 100_000, true);
                 let expected = exact.dfpn_value(after, &mut epoch.clone()).unwrap();
                 let mut bounded = Search::new(grid.clone(), 100_000, true);
-                let actual = bounded.solve_continuation(config, after, epoch, OutputMode::Value);
+                let actual = bounded.solve_open_position(after, epoch, OutputMode::Value);
                 assert_eq!(actual.unwrap().value, expected, "{config:?}, {movement:?}");
             }
         }
@@ -741,7 +738,7 @@ fn an_upper_bound_of_dead_is_an_exact_cached_value() {
         goals: 0,
     };
     search.pending_graph = Some(Box::new(
-        BoardBuilder::new(&mut search.board, config, true).unwrap(),
+        BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap(),
     ));
     let p = Position {
         node: Some(0),
@@ -1465,30 +1462,29 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
     };
     grid.validate(root.board, root.goals).unwrap();
     let mut search = Search::new(grid, 100, true);
-    let mut graph = BoardBuilder::new(&mut search.board, root, false).unwrap();
-    graph.enable_phase_proofs(true);
+    let mut position = Position::root(root);
+    position.resources.pass = false;
+    position.resources.ko = false;
+    position.node = Some(0);
+    let graph = BoardBuilder::on_demand(&mut search.board, &position, RootGoal::AllMoves).unwrap();
     search.pending_graph = Some(Box::new(graph));
-    let position = Position {
-        node: Some(0),
-        ..Position::root(root)
-    };
-    let children = search.children(position).unwrap();
+    let mut children = search.children(position).unwrap();
     let capture = children
         .iter()
         .find(|child| child.movement == Move::Play(8))
         .unwrap();
     assert_ne!(capture.priority, 0);
+    let id = capture.node.unwrap() as usize;
     assert_eq!(
-        search.immediate_board_win(Side::Defense, &children),
+        search.immediate_board_win(position, &mut children),
         Ok(Some(Move::Play(8)))
     );
     let graph = search.pending_graph.as_ref().unwrap();
-    let id = capture.node.unwrap() as usize;
     assert_eq!(graph.known_terminal(id), Some(Some(Side::Defense)));
     assert_eq!(graph.phase_proof(id, false).unwrap().distance, 0);
     let charged = search.board.metrics.rule_states;
     assert_eq!(
-        search.immediate_board_win(Side::Defense, &children),
+        search.immediate_board_win(position, &mut children),
         Ok(Some(Move::Play(8)))
     );
     assert_eq!(search.board.metrics.rule_states, charged);

@@ -16,6 +16,16 @@ python3 scripts/gotools_private.py --check-index
 
 [Compare the 21-position benchmark](benchmarks/README.md#reproduce-the-comparison) before measuring speed. A different optimal line can be valid when several moves tie. A changed value for any legal first move needs investigation.
 
+### Deferred registration
+
+Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that every deferred reply counts towards the proof and attaches once. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban. Compare `Value` and `ValueLine` with the optimum from `InitialValues` and replay each prefix with the original history. Tied lines may differ.
+
+### Replayed roots
+
+Run `replayed_ko_keeps_bans_resources_and_revisits_for_all_replies` to compare all three modes after trial moves. The test includes an empty prefix, two passes, four passes and ko recaptures. It compares each legal move with a separate continuation and replays the returned line to its terminal value.
+
+Run `on_demand_proofs_only_apply_in_the_starting_ko_phase` to check proof visibility for both root goals. Run `detail_budget_can_expire_after_the_value_is_known` to distinguish incomplete output from an unknown value.
+
 ### Checking all first moves
 
 Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all four ko components. On exhaustion, check that reported moves are unique and match completed results.
@@ -23,6 +33,10 @@ Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and
 To check a changed line, replay it with [`Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) in `InitialValues` mode. At each prefix, verify that the next move preserves the original value. Strip the CLI’s `*` suffix and let the replay determine threat use. Starting from a fresh SGF at each step would lose the history.
 
 For example, the [baseline](benchmarks/spec-v1-three-modes.json) line for [`6x6_black_ad`](../fixtures/benchmarks/6x6_black_ad.sgf) is `ab cb bb ae bc ac ba`. At commit `d0889db`, the solver settles life after `ab cb bb ae bc`. Record the earlier cutoff separately. The last two moves cannot be replayed after that decision.
+
+### Training pairs
+
+Training has a separate [proof-cost collector](../models/TRAINING.md#synthetic-positions). Run `proof_cost_training_skips_closed_roots_and_unfinished_proofs` to check that terminal roots and exhausted budgets yield no spurious pairs.
 
 ## Changing move restrictions or early decisions
 
@@ -32,13 +46,26 @@ Hold board, turn, trial sequence, other rules and budget fixed. Compare whole va
 
 Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset of checks. The filters below refer to the [move tests](../crates/tsumego_core/src/solver/spec_engine/tests.rs), [enclosure tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/tests.rs) and [pocket tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs).
 
+### Trapped atari
+
+[A1](SEARCH_RULES.md#trapped-atari) has a known difference from the reference search. On a 5×5 board with every point playable, place Black at `bb ac bd` and White at `aa ab bc cb db eb ec ed dd cd`. Black attacks the white chain at `aa`.
+
+Black can take the target at `ba` on move one or three. After Black `dc`, White pass and Black `cc`, A1 first applies. Golver returns death with no legal moves. The reference search permits White `bc`, which captures `cc` and `dc` and restores the initial position and turn. White lives by a pass balance of +1.
+
+- `trapped_atari_ends_play_before_a_reference_revisit` checks both results, including replay and all three output modes at the cutoff.
+- `trapped_atari_allows_a_free_capture_after_every_defense` enumerates valid 3×3 boards with three playing areas and tests for an immediate free capture after each defense, including pass.
+- `trapped_atari_is_a_board_terminal_for_both_turns` checks the terminal value, empty move list and rejection of further play.
+- `trapped_atari_keeps_the_move_that_reaches_the_terminal` checks that the preceding list still includes the move that ends play.
+
+For any [new board terminal](SEARCH_RULES.md#first-terminal-position), separate newly closed roots from changes to values or missing moves at open roots. Test trial prefixes up to the first decision.
+
 ### Multiple targets
 
 [Target semantics and rule scope](SEARCH_RULES.md#multiple-targets) apply to the surviving markers at each node.
 
 - `multi_chain_minimax` compares value-only and all-move searches against [direct minimax](../crates/tsumego_core/src/solver/spec_engine/captures_against_oracle.rs) on 3×2 boards. Enumerate all valid placements, marker sets with at least two initial chains, 64 move areas and both turns (20,736 roots). The oracle tests survival by literal attack sequences, checks recapture by restoring the board and keeps the full path within each resource stage. It shares stone placement and resource/revisit arithmetic.
 - [Continuation tests](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs) cover a merge, reoccupation after a paid recapture, and incompatible killing strategies. They also record a coverage difference. After White captures one target at `aa`, enclosure can settle death before Black’s legal `ba` recapture is displayed. Reading all replies also gives death.
-- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, enclosure (including X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1–K4, X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
 
 From the repository root, run the optional check on all valid 3×3 corner fillings with a white wall and multiple black chains. Use `--varied` for 5,000 sampled 4×3 cases in both turns, or pass one or more corner `puzzles.jsonl` paths to check all initial black chains together.
 
@@ -74,6 +101,8 @@ Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded
 Use `closed_dame::tests` for the reservation tests. Check that the solver rejects reuse of points within or across layers. For shared intermediate chains and three-layer examples, play reserved connections against every defense including pass until capture or insufficient eye potential against actual walls. Earlier revisit history is excluded.
 
 ### L1 and L2
+
+`resuming_after_generation_matches_a_fresh_board_check` enumerates 3×3 layouts with legal chains. It checks both turns, one or all target chains, the full board and one restricted move mask per layout. Compare each early decision or resumed result with a fresh board check with caching disabled.
 
 For [L1](TERMINAL.md#independent-and-shared-eyes), use `two_point_eye`, `the_other_chain` and `a_shared_pair`. Check that either chain can supply the second eye and both chains must touch both points.
 

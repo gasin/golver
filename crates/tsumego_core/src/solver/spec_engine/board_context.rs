@@ -1,4 +1,4 @@
-//! State shared by direct board checks, graph expansion and finite proofs.
+//! State shared by direct board checks and graph expansion.
 //! No path, proof threshold or move-ordering state belongs here.
 use super::{Bits, Board, Grid, Result, Side};
 use std::{cell::Cell, collections::HashMap};

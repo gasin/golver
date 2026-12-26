@@ -31,7 +31,7 @@ Choose `--mode value`, `value-line` or `initial-values`. Default `all` matches C
 
 | Metric | What it counts |
 | --- | --- |
-| `rule_states` | History-aware checks across root, line and first moves, plus finite proof queries requiring fresh work beyond cached proofs or bounds |
+| `rule_states` | History-aware checks across root, line and first moves. |
 | `attack_states` | Simulated attack-only checks during terminal evaluation |
 | `board_states` | Expanded positions distinguished by stones, survivors, turn and ban |
 | `evaluations` | Sum of the three preceding counters |
@@ -50,7 +50,7 @@ Compare timing and RSS separately for cases complete on both versions, unresolve
 
 [CI](../../.github/workflows/checks.yml) runs one timed repetition after warm-up and saves the JSON for that commit. For local timing, omit `--runs 1` to use three timed repetitions.
 
-Compare `board_states` for expansion and `rule_states` for repeated work or finite proofs at similar expansion counts. Sum counters across problems. Missing historical metrics remain unmeasured. With identical counts profile lookups and allocation costs.
+Compare `board_states` for expansion and `rule_states` for repeated work at similar expansion counts. Sum counters across problems. Missing historical metrics remain unmeasured. With identical counts profile lookups and allocation costs.
 
 ## Optional private suites
 

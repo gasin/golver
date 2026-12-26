@@ -12,7 +12,7 @@ use std::os::unix::fs::OpenOptionsExt;
 
 use clap::Parser;
 use tsumego_core::solver::tsumego_spec::{
-    self, MoveRanker, OutputMode, DEFAULT_CNN_MIN_CANDIDATES,
+    self, MoveRanker, OrderExamples, OutputMode, DEFAULT_CNN_MIN_CANDIDATES,
 };
 use tsumego_sgf::load_setup;
 
@@ -62,6 +62,16 @@ enum Cmd {
         #[arg(long)]
         refutations: bool,
     },
+    /// Collect training pairs from independent board proofs for retained placements.
+    CollectProofCosts {
+        #[command(flatten)]
+        args: SgfArgs,
+        /// Maximum evaluations per placement.
+        #[arg(long)]
+        budget: u64,
+        #[arg(long, value_name = "FILE")]
+        output: PathBuf,
+    },
     /// Validate an SGF position and its required XQ playing area.
     Validate {
         #[command(flatten)]
@@ -78,15 +88,23 @@ enum Cmd {
         #[arg(long, help_heading = "Move ordering", conflicts_with_all = ["model", "no_cnn"])]
         bundled_cnn: bool,
         /// Use the supplied model's order without heuristic correction of ordinary moves.
-        #[arg(long, help_heading = "Experimental move ordering", requires = "model", conflicts_with_all = ["finite_proof", "shared_proof"])]
+        #[arg(long, help_heading = "Experimental move ordering", requires = "model")]
         cnn_raw_order: bool,
         /// Adjust ordinary move order by the target's eye potential.
-        #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        #[arg(
+            long,
+            help_heading = "Experimental move ordering",
+            conflicts_with = "cnn_raw_order"
+        )]
         eye_order: bool,
         /// Prefer legal moves that were best on a similar board in this search.
-        #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        #[arg(
+            long,
+            help_heading = "Experimental move ordering",
+            conflicts_with = "cnn_raw_order"
+        )]
         similar_order: bool,
-        /// Disable similar-board hints in the CNN initial-move search.
+        /// Disable similar-board hints in on-demand CNN searches.
         #[arg(
             long,
             help_heading = "Experimental move ordering",
@@ -94,7 +112,11 @@ enum Cmd {
         )]
         no_similar_order: bool,
         /// Prefer points where an extra opposing move would reach a board terminal.
-        #[arg(long, help_heading = "Experimental move ordering", conflicts_with_all = ["cnn_raw_order", "finite_proof"])]
+        #[arg(
+            long,
+            help_heading = "Experimental move ordering",
+            conflicts_with = "cnn_raw_order"
+        )]
         threat_order: bool,
         /// Disable CNN move ordering.
         #[arg(long, help_heading = "Move ordering", conflicts_with_all = ["model", "cnn_min_candidates"])]
@@ -103,29 +125,26 @@ enum Cmd {
         #[arg(long, help_heading = "Move ordering",
               value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(2..))]
         cnn_min_candidates: Option<usize>,
-        /// Write up to 512 training comparisons. With --finite-proof, compare measured proof costs.
+        /// Write up to 512 training comparisons from search cutoffs.
         #[arg(long, help_heading = "Training data", value_name = "FILE")]
         collect_cnn: Option<PathBuf>,
         /// Collect whole-board comparisons for an experimental ordering model.
-        #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "finite_proof",
-              "shared_proof", "breadth_first"])]
+        #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "breadth_first"])]
         collect_board_order: Option<PathBuf>,
         /// Record exact results and minimum proof-tree sizes for individual moves.
         #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
-              "finite_proof", "shared_proof", "breadth_first"])]
+              "breadth_first"])]
         collect_move_targets: Option<PathBuf>,
         /// Record each labeled move's exact value and its before/after board.
         #[arg(long, help_heading = "Training data", value_name = "FILE", conflicts_with_all = ["collect_cnn", "collect_board_order",
-              "collect_move_targets", "finite_proof", "shared_proof", "breadth_first"])]
+              "collect_move_targets", "breadth_first"])]
         collect_move_values: Option<PathBuf>,
-        /// Experimentally look for a finite board win. May return Unknown for any other result.
-        #[arg(long, help_heading = "Experimental search")]
-        finite_proof: bool,
-        /// Interleave finite proofs and the exact solver on one board graph (experimental).
-        #[arg(long, help_heading = "Experimental search", conflicts_with_all = ["finite_proof", "collect_cnn"])]
-        shared_proof: bool,
         /// Expand the board graph first, including when requesting only the value.
-        #[arg(long, help_heading = "Experimental search", conflicts_with_all = ["finite_proof", "shared_proof", "collect_cnn"])]
+        #[arg(
+            long,
+            help_heading = "Experimental search",
+            conflicts_with = "collect_cnn"
+        )]
         breadth_first: bool,
         /// Print the work counters, exact value and solve time to stderr.
         #[arg(long)]
@@ -134,13 +153,12 @@ enum Cmd {
         #[arg(long)]
         move_budget: Option<usize>,
         /// Print the exact value and one value-preserving line without optimizing its length.
-        #[arg(long, conflicts_with_all = ["breadth_first", "finite_proof",
-              "shared_proof", "collect_cnn", "collect_board_order", "collect_move_targets",
+        #[arg(long, conflicts_with_all = ["breadth_first", "collect_cnn", "collect_board_order", "collect_move_targets",
               "collect_move_values"])]
         show_value_line: bool,
         /// Print the exact value of each legal first move without building a line.
         #[arg(long, conflicts_with_all = ["show_value_line", "breadth_first",
-              "finite_proof", "shared_proof", "collect_cnn", "collect_board_order",
+              "collect_cnn", "collect_board_order",
               "collect_move_targets", "collect_move_values"])]
         show_initial_values: bool,
     },
@@ -195,6 +213,20 @@ fn load_game(path: &Path) -> tsumego_spec::Game {
         eprintln!("ValidationError: {error}");
         std::process::exit(1);
     })
+}
+
+fn write_examples(path: &Path, examples: OrderExamples) {
+    let mut output = fs::OpenOptions::new();
+    output.write(true).create_new(true);
+    #[cfg(unix)]
+    output.mode(0o600);
+    output
+        .open(path)
+        .and_then(|file| examples.write(std::io::BufWriter::new(file)))
+        .unwrap_or_else(|error| {
+            eprintln!("TrainingDataError: {}: {error}", path.display());
+            std::process::exit(1);
+        });
 }
 
 fn main() {
@@ -260,6 +292,19 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Cmd::CollectProofCosts {
+            args,
+            budget,
+            output,
+        } => {
+            let examples = load_game(&args.sgf)
+                .collect_proof_costs(budget)
+                .unwrap_or_else(|error| {
+                    eprintln!("TrainingDataError: {error}");
+                    std::process::exit(1);
+                });
+            write_examples(&output, examples);
+        }
         Cmd::Validate { args } => {
             load_game(&args.sgf);
             println!("Ok");
@@ -279,8 +324,6 @@ fn main() {
             collect_board_order,
             collect_move_targets,
             collect_move_values,
-            finite_proof,
-            shared_proof,
             breadth_first,
             stats,
             move_budget,
@@ -292,8 +335,6 @@ fn main() {
                 if bundled_cnn
                     || no_cnn
                     || show_initial_values
-                    || finite_proof
-                    || shared_proof
                     || collect_cnn.is_some()
                     || collect_board_order.is_some()
                     || collect_move_targets.is_some()
@@ -318,12 +359,9 @@ fn main() {
                     model
                 }
             });
-            let bundled = if finite_proof || shared_proof {
-                MoveRanker::bundled_proof_cost
-            } else {
-                MoveRanker::bundled
-            };
-            let ranker = custom_ranker.as_ref().or_else(|| (!no_cnn).then(bundled));
+            let ranker = custom_ranker
+                .as_ref()
+                .or_else(|| (!no_cnn).then(MoveRanker::bundled));
             let game = if eye_order {
                 game.with_eye_order()
             } else {
@@ -355,22 +393,13 @@ fn main() {
             };
             let report = if collect_move_values.is_some() {
                 game.collect_move_values(work, ranker, minimum)
-                    .map(|(report, rows)| (report, Some(rows)))
             } else if collect_move_targets.is_some() {
                 game.collect_move_targets(work, ranker, minimum)
-                    .map(|(report, rows)| (report, Some(rows)))
             } else if collect_board_order.is_some() {
                 game.collect_board_order(work, ranker, minimum)
-                    .map(|(report, rows)| (report, Some(rows)))
-            } else if finite_proof {
-                game.prove_board_terminal(work, ranker, minimum)
-                    .map(|report| (report, None))
-            } else if shared_proof {
-                game.solve_with_shared_proof(work, ranker, minimum)
-                    .map(|report| (report, None))
             } else if breadth_first {
                 game.solve_breadth_first(work, ranker, minimum)
-                    .map(|report| (report, None))
+                    .map(|report| (report, OrderExamples::default()))
             } else {
                 game.solve_with_order(
                     work,
@@ -379,7 +408,6 @@ fn main() {
                     minimum,
                     if collect_cnn.is_some() { 512 } else { 0 },
                 )
-                .map(|(report, examples)| (report, Some(examples)))
             };
             let (report, examples) = report.unwrap_or_else(|error| {
                 eprintln!("SolveError: {error}");
@@ -410,23 +438,7 @@ fn main() {
                 .or(collect_move_targets)
                 .or(collect_move_values)
             {
-                let examples = examples.unwrap_or_else(|| {
-                    game.collect_proof_costs(work).unwrap_or_else(|error| {
-                        eprintln!("TrainingDataError: {error}");
-                        std::process::exit(1);
-                    })
-                });
-                let mut output = fs::OpenOptions::new();
-                output.write(true).create_new(true);
-                #[cfg(unix)]
-                output.mode(0o600);
-                output
-                    .open(&path)
-                    .and_then(|file| examples.write(std::io::BufWriter::new(file)))
-                    .unwrap_or_else(|error| {
-                        eprintln!("TrainingDataError: {}: {error}", path.display());
-                        std::process::exit(1);
-                    });
+                write_examples(&path, examples);
             }
             print_spec(report, output);
         }

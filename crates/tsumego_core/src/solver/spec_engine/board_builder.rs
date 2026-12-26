@@ -1,22 +1,31 @@
-//! Reachable board graph under construction, shared by finite proof and exact search.
+//! Reachable board graph under construction, used by on-demand and breadth-first search.
 use super::{
     board_graph::{
         board_proofs, BoardEdge, BoardGraph, BoardIndex, BoardNodes, BoardProof, Parents,
         RootProofs,
     },
-    BoardContext, BoardMove, Config, Move, Result, Side,
+    board_terminal::Checked,
+    BoardContext, BoardMove, Child, Config, Move, Result, Side,
 };
+
+/// Determines whether a free win can replace the other moves at node zero.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RootGoal {
+    BestValue,
+    AllMoves,
+}
+
 pub(super) struct BoardBuilder {
     index: BoardIndex,
     pub(super) nodes: BoardNodes,
     pub(super) edges: Vec<BoardEdge>,
-    value_only: bool,
-    // Limited to the dynamic all-moves search. Full graph consumers need
+    root_goal: RootGoal,
+    // All on-demand searches can defer quiet moves. Full graph consumers need
     // all child IDs for reverse edges and strongly connected components.
     defer_placements: bool,
-    next: usize,
-    root_proofs: Option<RootProofs>,
-    no_ko_proofs: Option<RootProofs>,
+    // The table covers exactly the ko availability at the search root.
+    proof_ko: bool,
+    root_proofs: RootProofs,
     moves: Vec<BoardMove>,
 }
 
@@ -24,7 +33,7 @@ pub(super) struct BoardBuilder {
 mod tests;
 
 impl BoardBuilder {
-    pub(super) fn new(ctx: &mut BoardContext, root: Config, value_only: bool) -> Result<Self> {
+    pub(super) fn new(ctx: &mut BoardContext, root: Config, root_goal: RootGoal) -> Result<Self> {
         let mut index = BoardIndex::new(&ctx.grid, root);
         let mut nodes = BoardNodes::default();
         index.node(root, &mut nodes)?;
@@ -39,42 +48,23 @@ impl BoardBuilder {
             index,
             nodes,
             edges: Vec::new(),
-            value_only,
+            root_goal,
             defer_placements: false,
-            next: 0,
-            root_proofs: value_only.then(RootProofs::default),
-            no_ko_proofs: None,
+            proof_ko: true,
+            root_proofs: RootProofs::default(),
             moves: Vec::new(),
         })
     }
 
-    pub(super) fn for_initial_values(
+    pub(super) fn on_demand(
         ctx: &mut BoardContext,
         root: &super::Position,
+        goal: RootGoal,
     ) -> Result<Self> {
-        let mut graph = Self::new(ctx, root.config, false)?;
-        graph.enable_phase_proofs(!root.resources.ko);
+        let mut graph = Self::new(ctx, root.config, goal)?;
+        graph.proof_ko = root.resources.ko;
         graph.defer_placements = true;
         Ok(graph)
-    }
-
-    pub(super) fn can_shortcut(&self, id: usize) -> bool {
-        self.defer_placements && id != 0 && !self.nodes[id].expanded()
-    }
-
-    pub(super) fn enable_phase_proofs(&mut self, include_ko_disabled: bool) {
-        self.root_proofs.get_or_insert_with(RootProofs::default);
-        self.no_ko_proofs = include_ko_disabled.then(RootProofs::default);
-    }
-
-    pub(super) fn fifo_next(&mut self) -> Option<usize> {
-        while let Some(node) = self.nodes.get(self.next) {
-            if !node.expanded() {
-                return Some(self.next);
-            }
-            self.next += 1;
-        }
-        None
     }
 
     pub(super) fn layout_count(&self) -> usize {
@@ -129,11 +119,12 @@ impl BoardBuilder {
         } else {
             let config = node.config(&self.index.layouts);
             let local = ctx.grid.terminal_area.is_some();
-            let winner = if node.checked_death() {
-                ctx.life(config, local)?
+            let checked = if node.checked_death() {
+                Checked::Death
             } else {
-                ctx.terminal(config, local)?
+                Checked::Nothing
             };
+            let winner = ctx.finish_terminal(config, local, checked)?;
             *saved = Some(winner);
             winner
         };
@@ -142,14 +133,8 @@ impl BoardBuilder {
     }
 
     pub(super) fn prove_terminal(&mut self, id: usize, winner: Side) -> Result<()> {
-        for proofs in self
-            .root_proofs
-            .iter_mut()
-            .chain(self.no_ko_proofs.iter_mut())
-        {
-            proofs.register_terminal(id as u32, winner, &self.nodes)?;
-        }
-        Ok(())
+        self.root_proofs
+            .register_terminal(id as u32, winner, &self.nodes)
     }
 
     pub(super) fn expand(&mut self, ctx: &mut BoardContext, id: usize) -> Result<()> {
@@ -176,24 +161,17 @@ impl BoardBuilder {
         let check_death = id != 0 && config.turn == Side::Attack;
         if terminal.is_none() {
             // A free winning terminal suffices in either ko phase.
-            let cut_on_win = self.value_only || id != 0;
+            let cut_on_win = self.root_goal == RootGoal::BestValue || id != 0;
             for child in ctx.graph_children(config, true, check_death) {
                 if cut_on_win
                     && child.terminal == Some(config.turn)
                     && !matches!(child.movement, Move::Play(q) if config.ban == Some(q as u8))
                 {
-                    if shortcut {
+                    if shortcut && self.defer_placements && id != 0 {
                         // A proof of rank one belongs to the parent position.
                         // Its board is not terminal and must still check revisits.
-                        debug_assert!(self.defer_placements && id != 0);
                         self.moves.clear();
-                        for proofs in self
-                            .root_proofs
-                            .iter_mut()
-                            .chain(self.no_ko_proofs.iter_mut())
-                        {
-                            proofs.win_in_one(id, config.turn, &self.nodes)?;
-                        }
+                        self.root_proofs.win_in_one(id, config.turn, &self.nodes)?;
                         return Ok(Some(child.movement));
                     }
                     self.moves.clear();
@@ -224,13 +202,12 @@ impl BoardBuilder {
                 };
             let child_id = if self.defer_placements
                 && local.board == child.config.board
-                && check_death
+                && id != 0
                 && point.is_some()
                 && child.terminal.is_none()
-                && config.board.stones(Side::Defense) == child.config.board.stones(Side::Defense)
+                && config.board.stones(config.turn.other())
+                    == child.config.board.stones(config.turn.other())
             {
-                // The attacker did not capture and cannot win on this move.
-                // Keep known transpositions visible. Test for life on first use.
                 self.index
                     .existing_ordinary(child.config)
                     .unwrap_or(BoardEdge::DEFERRED)
@@ -261,13 +238,57 @@ impl BoardBuilder {
             self.nodes[id].add_edge(paid);
         }
         ctx.metrics.board_layouts += (self.layout_count() - before_layouts) as u64;
-        if let Some(proofs) = &mut self.root_proofs {
-            proofs.expanded(id, &self.nodes, &self.edges, true)?;
-        }
-        if let Some(proofs) = &mut self.no_ko_proofs {
-            proofs.expanded(id, &self.nodes, &self.edges, false)?;
-        }
+        self.root_proofs
+            .expanded(id, &self.nodes, &self.edges, self.proof_ko)?;
         Ok(None)
+    }
+
+    fn edge_index(&self, parent: u32, movement: Move) -> usize {
+        self.nodes[parent as usize]
+            .edges()
+            .find(|&i| self.edges[i].movement() == movement)
+            .expect("generated child")
+    }
+
+    // Run the usual one-ply check in move order. Only a terminal or an
+    // existing transposition needs an ID before recursive traversal.
+    pub(super) fn inspect_deferred_defense(
+        &mut self,
+        ctx: &mut BoardContext,
+        parent: u32,
+        child: &mut Child,
+    ) -> Result<Option<Side>> {
+        debug_assert_eq!(child.config.turn, Side::Attack);
+        let index = self.edge_index(parent, child.movement);
+        if self.edges[index].checked_nonterminal() {
+            return Ok(None);
+        }
+        let terminal = if self.index.existing_ordinary(child.config).is_some() {
+            None
+        } else {
+            ctx.charge_rule()?;
+            let Move::Play(q) = child.movement else {
+                unreachable!("passes are never deferred")
+            };
+            let Some(winner) = ctx.finish_terminal(
+                child.config,
+                ctx.grid.terminal_area.is_some(),
+                Checked::DefenseAt(q),
+            )?
+            else {
+                self.edges[index].mark_nonterminal();
+                return Ok(None);
+            };
+            Some(winner)
+        };
+        let id = self.attach_edge(parent, index, child.config, &mut ctx.metrics.board_layouts)?;
+        child.node = Some(id);
+        if let Some(winner) = terminal {
+            let slot = &mut self.index.terminals[self.nodes[id as usize].board_id as usize];
+            debug_assert!(slot.is_none_or(|saved| saved == Some(winner)));
+            *slot = Some(Some(winner));
+        }
+        self.inspect_child_terminal(ctx, id as usize)
     }
 
     pub(super) fn materialize(
@@ -277,51 +298,50 @@ impl BoardBuilder {
         config: Config,
         layouts: &mut u64,
     ) -> Result<u32> {
+        self.attach_edge(parent, self.edge_index(parent, movement), config, layouts)
+    }
+
+    fn attach_edge(
+        &mut self,
+        parent: u32,
+        index: usize,
+        config: Config,
+        layouts: &mut u64,
+    ) -> Result<u32> {
         debug_assert!(self.defer_placements);
         let node = &self.nodes[parent as usize];
-        let index = node
-            .edges()
-            .find(|&i| self.edges[i].movement() == movement)
-            .expect("generated child");
         let edge = &self.edges[index];
         // A recursive visit can have resolved this edge under a different history.
         if !edge.deferred() {
             return Ok(edge.child());
         }
         let paid = edge.requires_ko(node.ban());
+        let checked_nonterminal = edge.checked_nonterminal();
         let child = self.register_position(config, layouts)?;
-        debug_assert_eq!(config.turn, Side::Defense);
-        self.nodes[child as usize].mark_death_checked();
-        self.edges[index].attach(child);
-        if let Some(proofs) = &mut self.root_proofs {
-            proofs.attach(parent, child, &self.nodes)?;
+        if config.turn == Side::Defense {
+            self.nodes[child as usize].mark_death_checked();
+        } else if checked_nonterminal {
+            let slot = &mut self.index.terminals[self.nodes[child as usize].board_id as usize];
+            debug_assert!(slot.is_none_or(|saved| saved.is_none()));
+            slot.get_or_insert(None);
         }
-        if let Some(proofs) = self.no_ko_proofs.as_mut().filter(|_| !paid) {
-            proofs.attach(parent, child, &self.nodes)?;
+        self.edges[index].attach(child);
+        if self.proof_ko || !paid {
+            self.root_proofs.attach(parent, child, &self.nodes)?;
         }
         Ok(child)
     }
 
     pub(super) fn root_winner(&self) -> Option<Side> {
-        self.proof(0).map(|proof| proof.winner)
-    }
-
-    pub(super) fn proof_revision(&self) -> usize {
-        self.root_proofs
-            .as_ref()
-            .map_or(0, |proofs| proofs.revision)
-    }
-
-    pub(super) fn proof(&self, id: usize) -> Option<BoardProof> {
-        self.root_proofs.as_ref()?.proof(id)
+        self.root_proofs.proof(0).map(|proof| proof.winner)
     }
 
     pub(super) fn phase_proof(&self, id: usize, ko: bool) -> Option<BoardProof> {
-        if ko {
-            self.proof(id)
-        } else {
-            self.no_ko_proofs.as_ref()?.proof(id)
+        // A revisit can exhaust threats. Continue with df-pn in that phase.
+        if ko != self.proof_ko {
+            return None;
         }
+        self.root_proofs.proof(id)
     }
 
     pub(super) fn finish(self) -> BoardGraph {
@@ -331,12 +351,11 @@ impl BoardBuilder {
             nodes,
             mut edges,
             root_proofs,
-            no_ko_proofs,
             moves,
             ..
         } = self;
         let layouts = std::mem::take(&mut index.layouts);
-        drop((index, root_proofs, no_ko_proofs, moves));
+        drop((index, root_proofs, moves));
         let parents = Parents::new(&nodes, &edges);
         let without_ko = board_proofs(&nodes, &parents, false);
         let with_ko = board_proofs(&nodes, &parents, true);

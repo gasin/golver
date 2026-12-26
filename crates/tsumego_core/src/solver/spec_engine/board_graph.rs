@@ -534,12 +534,11 @@ impl Parents {
     }
 }
 
-/// Track proofs for the epoch's initial, ko-enabled configuration while the
-/// graph is being expanded. Only fully generated move sets can prove a parent.
+/// Propagate proofs for the root's ko phase while expanding the graph.
+/// Only fully generated move sets can prove a parent.
 #[derive(Default)]
 pub(super) struct RootProofs {
     facts: BlockArray<RootFact>,
-    pub(super) revision: usize,
     proved: Vec<u32>,
     // Share storage across the nodes in this ko phase. A processed proof
     // releases its overflow links for use by later expansions.
@@ -600,7 +599,6 @@ impl RootProofs {
             fact.winner = Some(winner);
             fact.distance = 0;
             self.proved.push(id);
-            self.revision += 1;
         }
     }
 
@@ -616,7 +614,6 @@ impl RootProofs {
             if turn == proof.winner || fact.remaining == 0 {
                 fact.winner = Some(proof.winner);
                 self.proved.push(parent);
-                self.revision += 1;
             }
         }
     }
@@ -808,8 +805,32 @@ impl BoardEdge {
     // Node allocation checks the one-based encoding, so this cannot be a real ID.
     pub(super) const DEFERRED: u32 = u32::MAX;
 
+    // This edge can remember a negative terminal check without a layout ID.
+    const NONTERMINAL: u16 = 1 << 11;
+
+    pub(super) fn mark_nonterminal(&mut self) {
+        debug_assert!(self.deferred());
+        self.move_and_flags |= Self::NONTERMINAL;
+    }
+
+    pub(super) fn checked_nonterminal(&self) -> bool {
+        self.move_and_flags & Self::NONTERMINAL != 0
+    }
+
     pub(super) fn deferred(&self) -> bool {
         self.child == Self::DEFERRED
+    }
+
+    /// Deferred placements never capture, project the board or create a ban.
+    pub(super) fn deferred_config(&self, mut parent: Config) -> Config {
+        debug_assert!(self.deferred());
+        let Move::Play(q) = self.movement() else {
+            unreachable!()
+        };
+        parent.board.0[parent.turn as usize] |= 1 << q;
+        parent.turn = parent.turn.other();
+        parent.ban = None;
+        parent
     }
 
     pub(super) fn attach(&mut self, id: u32) {

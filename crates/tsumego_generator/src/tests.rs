@@ -24,7 +24,9 @@ fn fixture(stones: &str, turn: tsumego_core::Color) -> Shape {
 }
 
 fn candidate(shape: Shape) -> Puzzle {
-    let args = Args::parse_from(["corner4", "unused"]);
+    // Test deduplication on solved inputs independently of the screening budget.
+    let mut args = Args::parse_from(["corner4", "unused"]);
+    args.budget = args.verify_budget;
     let Decision::Keep(p) = assess(shape, &args).unwrap() else {
         panic!("expected survivor")
     };

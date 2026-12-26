@@ -506,6 +506,7 @@ fn check_enclosed_corner(width: usize) {
     let region = rect(width, 3);
     let wall = rect(width + 1, 4) ^ region;
     let mut grid = Grid::new(6, 5, region).unwrap();
+    let unanchored = grid.clone();
     let mut checked = 0;
     let mut beyond_geometry = 0;
     let mut retained = 0;
@@ -533,9 +534,20 @@ fn check_enclosed_corner(width: usize) {
             let real = grid.current_walls(board)[0];
             let area = grid.connected(target, region & !real);
             let (protected, _) = grid.reserve_suicide_bridges(board, empty, area, real);
+            let liberties = grid.adjacent(target) & empty;
+            // Omitting permanent wall stones from the pocket fill must
+            // agree with flooding through the entire attacking chain.
+            assert_eq!(
+                grid.sealed_life::<true>(board, target, liberties),
+                unanchored.sealed_life::<true>(board, target, liberties)
+            );
+            assert_eq!(
+                grid.has_two_sealed_pockets(board, target, liberties),
+                unanchored.has_two_sealed_pockets(board, target, liberties)
+            );
+
             // Independently leave each potential eye empty, fill from the
             // real target, then collect all liberties connected to any eye.
-            let liberties = grid.adjacent(target) & empty;
             let neighbors = grid.adjacent(real);
             let room = grid.on_board & !(target | real);
             let mut eyes = 0;

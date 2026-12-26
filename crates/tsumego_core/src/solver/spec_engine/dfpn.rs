@@ -507,7 +507,7 @@ impl Search<'_> {
                 }
                 f
             } else {
-                if let Some(m) = self.expand_initial_reply(p)? {
+                if let Some(m) = self.expand_demand(p, true)? {
                     *reply = Some(m);
                     self.hints.record(p, m);
                     return Ok(Some(board_result(side)));
@@ -515,7 +515,7 @@ impl Search<'_> {
                 let mut children = self.children(p)?;
                 let mut losses = [false; 129];
                 if let Some(m) = self
-                    .immediate_board_win(side, &children)?
+                    .immediate_board_win(p, &mut children)?
                     .or_else(|| self.prove_children(p, epoch, &children, &mut losses))
                 {
                     *reply = Some(m);
@@ -744,7 +744,7 @@ mod tests {
 
     #[test]
     fn a_cached_reply_loss_requires_a_history_reset_and_the_same_phase() {
-        use super::super::{Board, BoardBuilder, Config, Grid};
+        use super::super::{Board, BoardBuilder, Config, Grid, RootGoal};
         let config = Config {
             board: Board([1, 2]),
             turn: Side::Defense,
@@ -752,7 +752,7 @@ mod tests {
             goals: 2,
         };
         let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true);
-        let mut graph = BoardBuilder::new(&mut search.board, config, true).unwrap();
+        let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap();
         let mut parent = Position {
             node: Some(0),
             ..Position::root(config)

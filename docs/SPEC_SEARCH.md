@@ -4,15 +4,19 @@ The SGF supplies an explicit playing area (`XQ`). The defender owns the targets 
 
 ## Entry points
 
-[Game::solve](../crates/tsumego_core/src/solver/tsumego_spec.rs) checks the root board first. Choose one `OutputMode` per call.
+[`Game::solve` and `Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) check the initial board and stop at the [first terminal position](SEARCH_RULES.md#first-terminal-position). Trial play also checks each move and adjudicates revisits. A replay without an output request returns the legal moves at an open position without running df-pn.
+
+For an open position with a requested output, [`solve_open_position`](../crates/tsumego_core/src/solver/spec_engine.rs) starts one on-demand graph. Node zero is the position being solved. Earlier visits in the current interval get graph IDs for history checks. Resource totals carry over from the start of play.
 
 | Mode | Request | Search |
 | --- | --- | --- |
-| `Value` | CLI default or Axum | Expand positions as comparisons require them. The CLI also supports `--breadth-first` |
+| `Value` | CLI default or Axum | Resolve the optimum. A winning move suffices |
 | `ValueLine` | `--show-value-line` | Establish the value, then reconstruct one optimal line with history |
 | `InitialValues` | `--show-initial-values` or browser | If the board check leaves play open, compare all legal moves including pass and take the optimum |
 
-Dynamic value and line searches propagate terminal proofs separately with and without ko threats. With the CNN enabled they also try [finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) on the same graph and budget. Order by predicted proof cost and double the depth after trying both sides. A root proof settles the value.
+All three modes share df-pn comparisons, [deferred registration](SEARCH_DATA.md#deferred-registration), internal move ordering and [proof propagation](SEARCH_DATA.md#proofs-and-entries). Only `Value` and `ValueLine` at ply zero can end the value search immediately when a proof reaches the root. Trial play requires checking the prefix. `InitialValues` must still evaluate the other moves.
+
+The CLI also supports `--breadth-first` for value-only comparisons. This reference path expands positions in FIFO order until it proves the root or completes the graph. In the latter case df-pn uses the completed graph.
 
 ### All first moves and memory limits
 
@@ -23,7 +27,7 @@ Dynamic value and line searches propagate terminal proofs separately with and wi
 
 Both batches reuse boards and proofs. Within the first batch, the solver can also try the point that refuted a previous first move. It rechecks legality and value. Stream results in completion order. The Rust API and CLI return placements in row-major order followed by pass. The browser sorts by value for the player to move.
 
-The browser and CLI share the bundled model and first-move order. The CLI supports `--model`. Build a separate proof table excluding threat moves if threats are already disabled at the displayed root. After trial play, translate earlier positions in the interval to graph IDs and carry resource totals and previously occupied points forward. Even on interruption, reject proofs conflicting with history.
+The browser and CLI share the bundled model and first-move order by default. The CLI supports `--model`.
 
 On browser memory exhaustion, keep established moves and evaluate remaining moves in fresh Workers. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. When splitting by reply, a winning reply settles that branch immediately. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
 
@@ -91,18 +95,18 @@ Check compatible proofs and immediate terminal wins before hints or CNN scoring.
 10. Pass.
 11. Plays forming chains of three or more with one liberty.
 
-Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refuting reply at B can promote playing B first within unvisited moves of the same class 1–6. Leave suspended branches and displayed move order unchanged. Noncapturing, nonterminal attacking replies may use [deferred registration](SEARCH_DATA.md#deferred-registration).
+Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refuting reply at B can promote playing B first within unvisited moves of the same class 1–6. Leave suspended branches and displayed move order unchanged. Noncapturing replies by either side may use [deferred registration](SEARCH_DATA.md#deferred-registration).
 
 [Reply scores](../crates/tsumego_core/src/solver/spec_engine/reply_history.rs) key on side, previous point including pass and reply point. Skip missing predecessors and pass replies. Reward a favorable comparison after new expansion. Penalize outright loss only. Subtract $s/8$ rounded toward zero from score $s$, then add or subtract 128. Stably sort ordinary rank $i$ by increasing $256i - s$ using generation-time scores across suspensions. Share hints across histories, always recomputing values.
 
 - [CNN](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) options include pooling into nine regions or preserving positions with four directional scans and local 5×5 features. The bundled network scores empty area points including banned points. See [training](../models/TRAINING.md).
-- [Similar positions](../crates/tsumego_core/src/solver/spec_engine/similar_order.rs) supply winning ordinary moves for CNN all-move search. Use `--no-similar-order` or `--similar-order` where supported. Match turn, ban, survivors and flags with one or two changed intersections. Three disjoint partitions each have 4,096 slots retaining the newest match. Verify full differences and prefer closest then newest. Rank remaining moves lazily.
+- [Similar positions](../crates/tsumego_core/src/solver/spec_engine/similar_order.rs) supply winning ordinary moves in all on-demand CNN modes. Use `--no-similar-order` or `--similar-order` where supported. Match turn, ban, survivors and flags with one or two changed intersections. Three disjoint partitions each have 4,096 slots retaining the newest match. Verify full differences and prefer closest then newest. Rank remaining moves lazily.
 - [--eye-order](../crates/tsumego_core/src/solver/spec_engine/eye_order.rs) scores potential eyes after ordinary moves across the original board, including external empties and board edges. Reward enclosure by connected or connectable defenders. Penalize distance from the target and adjacent or diagonal attackers. Exclude points touching the attacking wall. Take each component's maximum and weight the second best of the top two more heavily. Defense maximizes, attack minimizes.
 - [--threat-order](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) temporarily gives the opponent another turn with the current ban cleared. Prioritize legal ordinary plays blocking complete capture, external liberties or two independent regions.
 
 ## Terminal proofs and caching
 
-A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#proof-status) preserving the value. Store separate proofs by threat availability. After board and repetition checks reject a proof if the interval contains a lower rank for the same winner. Ranks strictly decrease along proof paths. Include newly discovered proofs and check child repetition before using a child proof unless terminal or irreversible. On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
+A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#proof-status) preserving the value. Reuse a proof only when its [table](SEARCH_DATA.md#proofs-and-entries) matches the current availability of ko threats. After board and repetition checks reject a proof if the interval contains a lower rank for the same winner. Ranks strictly decrease along proof paths. Include newly discovered proofs and check child repetition before using a child proof unless terminal or irreversible. On a complete graph with both resources disabled, defense lives if attack cannot force finite death.
 
 Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Filter disabled threat moves on read. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 
@@ -113,4 +117,5 @@ Reset interval history after target growth or loss, acquiring external liberties
 - `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Recheck hints under actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record invalidations, terminal reason and, on repetition, prior ply and cycle balances.
 - `--show-initial-values` uses the inherited history for every legal `XQ` move and pass. If a [board check](TERMINAL.md#board-checks) settles the root first, the CLI prints the value without any `move` lines. This includes [early decisions](SEARCH_RULES.md#why-history-matters) where the specification would still allow play.
 - By default the CLI shares a budget of ten million evaluations between the value and any requested details. Return `Unknown` before establishing the value, otherwise keep it with `pv=Unknown` or `initial=Unknown` for incomplete detail. Use `--move-budget` and `--stats` for [accounting](benchmarks/README.md#metrics).
+- An interrupted `InitialValues` request preserves exact moves in `Report::initial_progress`. A winning move or a history-compatible proof of a win for the mover also settles the root value. Check `initial_complete` to distinguish a terminal root with no moves from an unfinished list.
 - Interactive [browser analysis](../web/README.md#browser-behavior) uses memory and time limits. Each Wasm search with memory monitoring enabled defaults to the engine ceiling of one billion evaluations. The static fixture build uses ten million per run.

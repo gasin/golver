@@ -4,8 +4,8 @@
 
 | Owner | Scope |
 | --- | --- |
-| [BoardContext](../crates/tsumego_core/src/solver/spec_engine/board_context.rs) | Geometry, life tests, statistics and the common df-pn and finite-proof budget |
-| [BoardBuilder](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Positions, moves and growing proof tables shared across first moves |
+| [BoardContext](../crates/tsumego_core/src/solver/spec_engine/board_context.rs) | Geometry, life tests, statistics and the evaluation budget |
+| [BoardBuilder](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs) | Positions, moves and a growing proof table shared across first moves |
 | [Frame and Branch](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) | Proof numbers for one comparison on one path |
 | [Epoch](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | Current revisit interval, including trial visits translated to position IDs in play order |
 | [EntryCache](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Values and bounds at the start of an interval |
@@ -39,7 +39,7 @@ A position adds turn and ko ban to a layout ID. Without a ban, index two `u32` s
 | Record | Bytes | Encoding |
 | --- | ---: | --- |
 | `BoardNode` | 12 | Four-byte layout ID. Metadata uses 40 bits for edge offset, 8 for count, 1 for threat move presence, 2 for terminal status, 8 for ban, 1 for turn and 1 for completed enclosure check |
-| `BoardEdge` | 6 | Four-byte child ID and two bytes for point (0–127 or pass 128) and flags for irreversible, conditionally irreversible and large self-atari moves |
+| `BoardEdge` | 6 | Four-byte child ID and two bytes for point (0–127 or pass 128) and flags for irreversible, conditionally irreversible, large self-atari and checked nonterminal moves |
 
 An all-ones offset denotes an unexpanded node. A move at the banned point needs a threat. Subtract its presence from the count when threats are disabled. Keep outgoing edges contiguous. Allocate positions, growing proofs, terminal statuses and ban-free ID pairs in blocks of 4,096 to avoid copying large arrays.
 
@@ -51,14 +51,15 @@ Cache unchecked, ongoing, alive or dead per layout. Share life checks across sep
 
 ### Deferred registration
 
-Only intermediate replies in shared first-move mode qualify. Evaluate all displayed moves normally.
+All on-demand modes defer eligible replies below the root. The root always registers its retained moves. Complete graph construction requires explicit child IDs throughout.
 
-- Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks.
-- Defer new noncapturing attacking placements after checking death only if R4 leaves the layout unchanged. Life can wait. Register defense, captures and passes immediately.
+- Propagate a one-ply terminal win without threats directly to the parent. The parent still needs revisit checks. If line reconstruction reaches this position, expand it again to recover the winning move.
+- Register passes, captures, known terminals and R4 layout changes immediately. Link existing positions. Other new placements on either side can wait.
+- For attacks, generation rules out immediate death. Check life on traversal. For defenses, keep the usual one-ply check in move order. Attach a terminal immediately. Otherwise remember the negative check on the edge and transfer it to the layout on traversal.
 - Keep the edge with child ID `u32::MAX`. Reconstruct by adding one stone, switching turn and clearing the ban. Count pending replies when proving all moves.
 - On traversal assign an ID and link parent and child once before reuse or revisit checks. Exclude threat moves from proofs without threats.
 
-`board_layouts` counts registered layouts only. Timing of proof propagation can change expansion counts and order.
+`board_layouts` counts registered layouts only. Two pending edges to the same layout can repeat the terminal check. Until attachment, a proof found through another parent cannot propagate along that edge. This can change search order and the amount of work before a cutoff.
 
 ## History and resources
 
@@ -81,7 +82,16 @@ Push position ID, entry totals, ply and pass count. Scan backward in the interva
 
 ## Proofs and entries
 
-Keep a winner and `u32` upper bound on terminal distance per position and threat availability. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Completion temporarily indexes parents and threat requirements by child. Keep two proof tables and irreversible flags after propagation and component analysis. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
+Each on-demand search keeps one [propagation table](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs). A paid recapture requires an available ko threat. Pass stays legal even after the pass resource runs out, so its availability needs no separate proof table.
+
+| Ko threats at the end of any trial prefix | Propagation during this search |
+| --- | --- |
+| Available | Count paid recaptures. Once threats run out on a branch, df-pn continues there without using this table's proofs |
+| Exhausted | Exclude paid recaptures from both reply counts and parent links |
+
+Sibling branches share the table and its ko setting. Board terminal checks still apply in either phase. A new search after further trial play selects its table afresh.
+
+The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links. Only the completed breadth-first reference graph retains two proof tables, one for each ko setting. It also records irreversible edges. Compare minimum ancestor rank per winner on completed graphs. During expansion also check proofs learned since entry. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
 Cache only empty-history entries by position ID or full off-graph position plus flags. Pack four two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store four reduced ko fractions relative to entry, restoring the current prefix and frozen components on lookup.
 
@@ -90,7 +100,6 @@ Cache only empty-history entries by position ID or full off-graph position plus 
 - Four hint bytes per position encode missing as 0, point plus one or pass as 255. Sibling hints last for one parent.
 - Allocate zeroed signed 16-bit reply scores lazily for $2 \times 129 \times 128$ entries (turn, previous move, reply), totaling 64.5 KiB. See [score updates](SPEC_SEARCH.md#comparisons-and-ordering).
 - [CNN features](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) encode both colors, area, targets, ban and board membership in six bits. The spatial model combines a 5×5 neighborhood and distance-decayed global features. Cache all scores by position and stage in 1,024 slots. The local model uses 32,768 individual slots.
-- [Finite proofs](../crates/tsumego_core/src/solver/spec_engine/finite_proof.rs) store smallest successful and largest failed depth limits by position and side. Resume from a stack of position, remaining depth and pending ranges in a shared child array.
 - Line steps carry move, threat use, resulting board and survivors. Attach invalidation points and terminal reason to the line. Return first moves separately and restore original coordinates.
 
 ## Memory estimates
@@ -100,7 +109,7 @@ Release build on x86-64 Linux with Rust 1.94.0. Add hash keys, bookkeeping, pare
 | Auxiliary data | Bytes |
 | --- | ---: |
 | Two ban-free IDs and terminal status | 9 per layout |
-| Growing `RootFact` | 16 per position per table |
+| Growing `RootFact` | 16 per position in the on-demand table |
 | Complete `Option<BoardProof>` | 8 per position per table, including absent proofs |
 | `Position` and `Visit` | 384 current, 144 per history value |
 | `Bound` | 160 per hash value |

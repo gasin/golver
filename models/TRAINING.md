@@ -33,15 +33,15 @@ target/release/tsumego_cli solve --sgf "$PROBLEM_SGF" --stats \
 
 ## Synthetic positions
 
-Train a proof-cost model without an external database. The script generates 3,072 training positions and 512 validation positions by default. Use `--proof-cost` to collect comparisons from finite proofs.
+Train a proof-cost model without an external database. The script generates 3,072 training positions and 512 validation positions by default. With `--proof-cost` the script calls `tsumego_cli collect-proof-costs`. At an open root, each placement retained by the [search rules](../docs/SEARCH_RULES.md#order-of-application) gets a fresh breadth-first search with the same budget and no CNN. Skip passes and unfinished proofs. Prefer wins over losses and lower evaluation counts between wins. Skip ties and pairs of losses. The cost is the number of evaluations used by this search.
 
 ```sh
 out=$(mktemp -d) &&
   OPENBLAS_NUM_THREADS=1 python3 -m scripts.training.train_bundled_cnn \
     --solver target/release/tsumego_cli --proof-cost --budget 4096 \
-    --output "$out/bundled-proof-cost.cnn" &&
-  target/release/tsumego_cli solve --finite-proof --sgf fixtures/sgf/cases/one_move_capture/problem.sgf \
-    --model "$out/bundled-proof-cost.cnn"
+    --output "$out/synthetic.cnn" &&
+  target/release/tsumego_cli solve --sgf fixtures/sgf/cases/one_move_capture/problem.sgf \
+    --model "$out/synthetic.cnn"
 ```
 
 The example should print `Dead`. The synthetic v1 weights used to initialize v3 came from an earlier cutoff collector. The current default collection run without `--proof-cost` yields no usable pairs for that training recipe.
@@ -53,12 +53,6 @@ For experiments using [private data](#private-training-data), choose fresh owner
 ### Comparing architectures
 
 Reuse the [v3 comparison data](#collect-pairs-and-train). Run `python3 -m scripts.training.train_board_order "$BOARD_CNN_DIR" --name full` for pooled board features (v2) or replace `--name full` with `--name local --local-only` for a 5×5 local model (v1). Use `--cnn-raw-order` with a custom CLI model to disable hand adjustments to ordinary CNN ordering.
-
-### Finite proofs
-
-Experimental `solve --finite-proof` seeks a bounded terminal win using the proof-cost CNN. Ko and exhausted searches return `Unknown`. Benchmark with `run --finite-proof --mode value`. With `--collect-cnn`, start each placement with empty caches and pair established proof costs, omitting exhausted candidates.
-
-Experimental `solve --shared-proof` alternates finite proofs and breadth-first expansion, handling ko and repetition on the same graph. Use `run --shared-proof --mode value`. Here `--model` changes finite ordering while history comparisons use bundled df-pn weights.
 
 ### Move values and proof sizes
 

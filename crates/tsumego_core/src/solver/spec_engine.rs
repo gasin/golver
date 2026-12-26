@@ -17,7 +17,6 @@ mod dfpn;
 mod entry_cache;
 mod epoch;
 mod eye_order;
-mod finite_proof;
 mod history;
 mod initial_values;
 mod move_generation;
@@ -27,7 +26,7 @@ mod practice;
 mod reply_history;
 mod similar_order;
 mod spatial_order;
-use board_builder::BoardBuilder;
+use board_builder::{BoardBuilder, RootGoal};
 use board_context::BoardContext;
 use board_graph::{BoardGraph, BoardProof};
 use board_order::BoardExamples;
@@ -477,16 +476,19 @@ impl Grid {
         // Each pocket is bounded entirely by the target and the board edge.
         // While the target survives, filling the last liberty in either pocket
         // leaves the attackers inside it with no liberties.
-        let inside = liberties | board.stones(Side::Attack);
-        let mut remaining = liberties;
+        let attackers = board.stones(Side::Attack);
+        let wall = self.walls[Side::Attack as usize];
+        // A permanent attacker has outside air, so its component cannot be
+        // sealed. Keep wall-adjacent liberties in the fill, but skip them as
+        // seeds. A fill from elsewhere still sees the wall on its boundary.
+        let inside = liberties | (attackers & !wall.stones);
+        let mut remaining = liberties & !wall.adjacent;
         let mut found = false;
         while let Some(point) = points(remaining).next() {
             let pocket = self.block(point, inside);
             remaining &= !pocket;
             if self.adjacent(pocket) & !(pocket | target) == 0 {
-                if found
-                    || (LOCAL_REPLIES
-                        && self.live_pocket(target, pocket, pocket & board.stones(Side::Attack)))
+                if found || (LOCAL_REPLIES && self.live_pocket(target, pocket, pocket & attackers))
                 {
                     return true;
                 }
@@ -735,12 +737,12 @@ pub(super) struct Search<'a> {
     board_graph: BoardGraph,
     pending_graph: Option<Box<BoardBuilder>>,
     solving_demand_root: bool,
-    guidance: finite_proof::Guidance<'a>,
     move_order: Option<MoveOrder<'a>>,
     board_examples: Option<BoardExamples>,
     move_targets: Option<move_targets::MoveTargets>,
 }
 
+// Bound placements per line so moments and rational comparisons fit in i128.
 pub const MAX_WORK: u64 = 1_000_000_000;
 
 impl<'a> Search<'a> {
@@ -761,7 +763,6 @@ impl<'a> Search<'a> {
             board_graph: BoardGraph::default(),
             pending_graph: None,
             solving_demand_root: false,
-            guidance: finite_proof::Guidance::default(),
             move_order: None,
             board_examples: None,
             move_targets: None,
@@ -777,10 +778,6 @@ impl<'a> Search<'a> {
         if model.is_some() || samples != 0 {
             self.move_order = Some(MoveOrder::new(&self.board.grid, model, minimum, samples));
         }
-    }
-
-    pub(super) fn configure_shared_proof(&mut self, model: Option<&'a MoveRanker>, minimum: usize) {
-        self.guidance.order = Some(MoveOrder::new(&self.board.grid, model, minimum, 0));
     }
 
     pub(super) fn enable_similar_order(&mut self) {
@@ -829,37 +826,42 @@ impl<'a> Search<'a> {
         examples
     }
 
-    pub(super) fn prove_board_terminal(&mut self, root: Config) -> Result<Option<Value>> {
-        finite_proof::prove(&mut self.board, root, self.move_order.as_mut())
-            .map(|winner| winner.map(board_result))
+    pub(super) fn collect_proof_costs(&mut self, root: Config, budget: u64) -> Result<()> {
+        let p = Position::root(root);
+        if !matches!(
+            optional_work(self.inspect(p, &Epoch::default()))?,
+            Some(Inspection::Choose)
+        ) {
+            return Ok(());
+        }
+
+        let mut measured = Vec::new();
+        for child in self.board.generate_children(root, true) {
+            let Move::Play(point) = child.movement else {
+                continue;
+            };
+            // An unfinished proof has no label. Other errors must reach the caller.
+            let mut reference = Search::new(self.board.grid.clone(), budget, true);
+            let result = reference.reference_winner(child.config);
+            if let Some(Some(winner)) = optional_work(result)? {
+                measured.push((
+                    point,
+                    (winner != root.turn, reference.metrics().evaluations()),
+                ));
+            }
+        }
+        if let Some(ranker) = &mut self.move_order {
+            ranker.record_proof_costs(p, &measured, self.board.grid.region);
+        }
+        Ok(())
     }
 
-    pub(super) fn collect_proof_costs(&mut self, root: Config, budget: u64) {
-        let measured: Vec<_> = self
-            .board
-            .generate_children(root, true)
-            .filter_map(|child| {
-                let Move::Play(point) = child.movement else {
-                    return None;
-                };
-                // Each candidate gets a fresh, unranked reference search with the
-                // same cap. Only a completed board proof supplies a label.
-                let mut reference = Search::new(self.board.grid.clone(), budget, true);
-                let winner = match reference
-                    .inspect(Position::root(child.config), &Epoch::default())
-                    .ok()?
-                {
-                    Inspection::Finish(Ending::Board(Value::Alive)) => Side::Defense,
-                    Inspection::Finish(Ending::Board(Value::Dead)) => Side::Attack,
-                    Inspection::Choose => reference.prepare_board_proofs(child.config).ok()??,
-                    _ => return None,
-                };
-                let work = reference.metrics().evaluations();
-                Some((point, (winner != root.turn, work)))
-            })
-            .collect();
-        if let Some(ranker) = &mut self.move_order {
-            ranker.record_proof_costs(Position::root(root), &measured, self.board.grid.region);
+    fn reference_winner(&mut self, root: Config) -> Result<Option<Side>> {
+        match self.inspect(Position::root(root), &Epoch::default())? {
+            Inspection::Finish(Ending::Board(Value::Alive)) => Ok(Some(Side::Defense)),
+            Inspection::Finish(Ending::Board(Value::Dead)) => Ok(Some(Side::Attack)),
+            Inspection::Choose => self.prepare_board_proofs(root),
+            _ => unreachable!("a fresh root has no previous visits"),
         }
     }
 
@@ -897,18 +899,21 @@ impl<'a> Search<'a> {
         })
     }
 
-    fn ensure_demand_edges(&mut self, id: usize) -> Result<()> {
-        let Some(graph) = self.pending_graph.as_mut() else {
-            return Ok(());
+    // Exact comparisons can return a one-move witness without storing its
+    // edges. Reconstruction expands it normally when the line reaches it.
+    fn expand_demand(&mut self, p: Position, shortcut: bool) -> Result<Option<Move>> {
+        let (Some(id), Some(graph)) = (p.node, self.pending_graph.as_mut()) else {
+            return Ok(None);
         };
-        if !graph.nodes[id].expanded() {
-            graph.expand(&mut self.board, id)?;
-            self.guidance.advance(&mut self.board, graph)?;
-            if self.solving_demand_root && self.guidance.winner(graph).is_some() {
-                return Err(DEMAND_ROOT_PROVEN);
-            }
+        let id = id as usize;
+        if graph.nodes[id].expanded() {
+            return Ok(None);
         }
-        Ok(())
+        let win = graph.expand_or_win(&mut self.board, id, shortcut)?;
+        if self.solving_demand_root && graph.root_winner().is_some() {
+            return Err(DEMAND_ROOT_PROVEN);
+        }
+        Ok(win)
     }
 
     fn prefer_threat_points(&self, config: Config, children: &mut [Child]) -> usize {
@@ -932,35 +937,16 @@ impl<'a> Search<'a> {
     }
 
     fn prepare_board_proofs(&mut self, root: Config) -> Result<Option<Side>> {
-        let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
-        let mut guide = self.guidance.order.take();
-        let mut probe = guide.as_ref().map(|_| finite_proof::Probe::new(root.turn));
-        let (mut proof_work, mut breadth_work) = (0, 0);
-        while let Some(next) = graph.fifo_next() {
-            let before = self.board.remaining;
-            // Wider roots leave proportionally more work to breadth-first
-            // coverage. Both schedules use the same actual remaining budget.
-            let root_choices = u64::from(graph.nodes[0].legal_count(true).max(1));
-            if let Some(probe) = probe
-                .as_mut()
-                .filter(|_| proof_work <= breadth_work / root_choices)
-            {
-                if let Some(winner) = probe.advance(&mut self.board, &mut graph, guide.as_mut())? {
-                    return Ok(Some(winner));
-                }
-                // A cached answer uses no evaluation budget but still yields
-                // time to breadth-first expansion under the shared schedule.
-                proof_work += (before - self.board.remaining).max(1);
-            } else {
-                graph.expand(&mut self.board, next)?;
-                breadth_work += before - self.board.remaining;
-            }
+        let mut graph = BoardBuilder::new(&mut self.board, root, RootGoal::BestValue)?;
+        // Expansion appends new positions in FIFO order.
+        let mut next = 0;
+        while next < graph.nodes.len() {
+            graph.expand(&mut self.board, next)?;
+            next += 1;
             if let Some(winner) = graph.root_winner() {
                 return Ok(Some(winner));
             }
         }
-        drop(probe);
-        drop(guide);
         self.board.life_cache = HashMap::new();
         self.board_graph = graph.finish();
         self.hints.resize(self.board_graph.nodes.len());
@@ -988,19 +974,8 @@ impl<'a> Search<'a> {
         self.proof(p).filter(|&proof| epoch.accepts(proof))
     }
 
-    // Only the shared initial-values search can discard a one-ply witness.
-    // Line reconstruction and graph completion need concrete edges.
-    fn expand_initial_reply(&mut self, p: Position) -> Result<Option<Move>> {
-        let (Some(id), Some(graph)) = (p.node, &mut self.pending_graph) else {
-            return Ok(None);
-        };
-        if !graph.can_shortcut(id as usize) {
-            return Ok(None);
-        }
-        graph.expand_or_win(&mut self.board, id as usize, true)
-    }
-
-    fn immediate_board_win(&mut self, mover: Side, children: &[Child]) -> Result<Option<Move>> {
+    fn immediate_board_win(&mut self, p: Position, children: &mut [Child]) -> Result<Option<Move>> {
+        let mover = p.config.turn;
         if let Some(child) = children.iter().find(|child| child.priority == 0) {
             return Ok(Some(child.movement));
         }
@@ -1010,12 +985,15 @@ impl<'a> Search<'a> {
         // The completed graph already has every terminal. The unfinished
         // graph can inspect an edge's board without entering its history.
         for child in children {
-            // Existing nodes still get the full early terminal check.
-            // A deferred placement has already been ruled out as a one-ply win.
-            let Some(id) = child.node.map(|node| node as usize) else {
-                continue;
+            let result = match (child.node, p.node, mover) {
+                (Some(id), _, _) => graph.inspect_child_terminal(&mut self.board, id as usize)?,
+                (None, Some(parent), Side::Defense) => {
+                    graph.inspect_deferred_defense(&mut self.board, parent, child)?
+                }
+                // Generation already ruled out an immediate win for deferred attacks.
+                _ => continue,
             };
-            let Some(winner) = graph.inspect_child_terminal(&mut self.board, id)? else {
+            let Some(winner) = result else {
                 continue;
             };
             if self.solving_demand_root && graph.root_winner().is_some() {
@@ -1477,7 +1455,21 @@ impl<'a> Search<'a> {
     }
 
     pub(super) fn solve(&mut self, root: Config, mode: OutputMode) -> Result<Output> {
-        self.solve_position(Position::root(root), mode)
+        let mut p = Position::root(root);
+        let epoch = Epoch::default();
+        if let Inspection::Finish(end) = self.inspect(p, &epoch)? {
+            return Ok(Output::terminal(end, mode));
+        }
+
+        // Only the fresh-root reference search builds a graph in advance.
+        if !self.on_demand && self.use_board_proofs && mode != OutputMode::InitialValues {
+            if let Some(winner) = self.prepare_board_proofs(root)? {
+                return Ok(Output::value_only(board_result(winner)));
+            }
+            p.node = Some(0);
+            return self.solve_best(p, epoch, mode);
+        }
+        self.solve_open_position(p, epoch, mode)
     }
 
     pub(super) fn continuation(
@@ -1506,12 +1498,7 @@ impl<'a> Search<'a> {
             .generate_legal_children_in(p.config, p.resources.ko, self.board.grid.region)
             .map(|child| child.movement)
             .collect();
-        let result = mode.map(|mode| match mode {
-            OutputMode::InitialValues => self.initial_in_history(p, epoch),
-            OutputMode::Value | OutputMode::ValueLine => {
-                self.solve_continuation(root, p, epoch, mode)
-            }
-        });
+        let result = mode.map(|mode| self.solve_open_position(p, epoch, mode));
         Ok((p.config, legal, result))
     }
 
@@ -1564,111 +1551,84 @@ impl<'a> Search<'a> {
                     return Ok((p, epoch, Some(end)));
                 }
                 Inspection::Choose => {
+                    let Some(movement) = remaining.next() else {
+                        return Ok((p, epoch, None));
+                    };
                     let children = self.board.generate_legal_children_in(
                         p.config,
                         p.resources.ko,
                         self.board.grid.region,
                     );
-                    if let Some(movement) = remaining.next() {
-                        let child = children
-                            .into_iter()
-                            .find(|child| child.movement == *movement)
-                            .ok_or("illegal continuation move")?;
-                        let child = self.board.generated_child(p.config, child, None);
-                        if child.resets_history(&epoch) {
-                            epoch = Epoch::default();
-                        } else {
-                            epoch.push(p, None);
-                        }
-                        p = p.child(&child);
+                    let child = children
+                        .into_iter()
+                        .find(|child| child.movement == *movement)
+                        .ok_or("illegal continuation move")?;
+                    let child = self.board.generated_child(p.config, child, None);
+                    if child.resets_history(&epoch) {
+                        epoch = Epoch::default();
                     } else {
-                        return Ok((p, epoch, None));
+                        epoch.push(p, None);
                     }
+                    p = p.child(&child);
                 }
             }
         }
     }
 
-    fn solve_continuation(
+    // Always anchor node zero at the position being solved. Earlier positions
+    // need graph IDs for revisit and proof checks, but are not displayed roots.
+    fn prepare_demand(
         &mut self,
-        root: Config,
+        p: &mut Position,
+        epoch: &mut Epoch,
+        goal: RootGoal,
+    ) -> Result<()> {
+        if self.use_board_proofs {
+            let mut graph = BoardBuilder::on_demand(&mut self.board, p, goal)?;
+            epoch.register_prefix(|c| {
+                graph.register_position(c, &mut self.board.metrics.board_layouts)
+            })?;
+            p.node = Some(0);
+            self.pending_graph = Some(Box::new(graph));
+        }
+        Ok(())
+    }
+
+    // Both a fresh root and the end of a replay have already passed inspection.
+    fn solve_open_position(
+        &mut self,
         mut p: Position,
         mut epoch: Epoch,
         mode: OutputMode,
     ) -> Result<Output> {
-        // The replayed positions and the continuation share IDs for revisit
-        // detection and for checking whether a board proof crosses the prefix.
-        let mut graph = BoardBuilder::new(&mut self.board, root, false)?;
-        graph.enable_phase_proofs(false);
-        epoch.register_prefix(|c| {
-            graph.register_position(c, &mut self.board.metrics.board_layouts)
-        })?;
-        p.node = Some(graph.register_position(p.config, &mut self.board.metrics.board_layouts)?);
-        self.pending_graph = Some(Box::new(graph));
-
-        let value = self.dfpn_value(p, &mut epoch)?;
-        self.report_value_in_history(p, value, mode, epoch)
+        let goal = match mode {
+            OutputMode::InitialValues => RootGoal::AllMoves,
+            OutputMode::Value | OutputMode::ValueLine => RootGoal::BestValue,
+        };
+        self.prepare_demand(&mut p, &mut epoch, goal)?;
+        match goal {
+            RootGoal::AllMoves => self.initial_in_history(p, epoch),
+            RootGoal::BestValue => self.solve_best(p, epoch, mode),
+        }
     }
 
-    fn solve_position(&mut self, mut p: Position, mode: OutputMode) -> Result<Output> {
-        // MAX_WORK bounds the number of placements on a line and keeps the
-        // moments and exact rational comparisons within i128.
-        let root = p.config;
-        if let Inspection::Finish(end) = self.inspect(p, &Epoch::default())? {
-            return Ok(Output::terminal(end, mode));
-        }
-        if mode == OutputMode::InitialValues {
-            return self.initial_in_history(p, Epoch::default());
-        }
-        if !self.use_board_proofs {
-            return self.complete(p, mode);
-        }
-
-        if self.on_demand {
-            let mut graph = BoardBuilder::new(&mut self.board, root, true)?;
-            graph.enable_phase_proofs(true);
-            self.pending_graph = Some(Box::new(graph));
-            p.node = Some(0);
+    fn solve_best(&mut self, p: Position, mut epoch: Epoch, mode: OutputMode) -> Result<Output> {
+        // Only a fresh root can accept a proof without checking the prefix.
+        // Keep its empty epoch intact for reconstruction on an early return.
+        let value = if self.on_demand && self.use_board_proofs && p.history.ply == 0 {
             self.solving_demand_root = true;
-            self.guidance.start(root.turn);
             let value = self.dfpn_value(p, &mut Epoch::default());
             self.solving_demand_root = false;
-            let value = match value {
+            match value {
                 Err(DEMAND_ROOT_PROVEN) => {
                     let graph = self.pending_graph.as_ref().expect("on-demand graph");
-                    Ok(board_result(
-                        self.guidance.winner(graph).expect("on-demand root proof"),
-                    ))
+                    board_result(graph.root_winner().expect("on-demand root proof"))
                 }
-                other => other,
-            };
-            self.guidance.stop();
-            return self.report_value(p, value?, mode);
-        }
-
-        if let Some(winner) = self.prepare_board_proofs(root)? {
-            return Ok(Output::value_only(board_result(winner)));
-        }
-        p.node = Some(0);
-        self.complete(p, mode)
-    }
-
-    fn complete(&mut self, p: Position, mode: OutputMode) -> Result<Output> {
-        let value = self.dfpn_value(p, &mut Epoch::default())?;
-        self.report_value(p, value, mode)
-    }
-
-    fn report_value(&mut self, p: Position, value: Value, mode: OutputMode) -> Result<Output> {
-        self.report_value_in_history(p, value, mode, Epoch::default())
-    }
-
-    fn report_value_in_history(
-        &mut self,
-        p: Position,
-        value: Value,
-        mode: OutputMode,
-        epoch: Epoch,
-    ) -> Result<Output> {
+                other => other?,
+            }
+        } else {
+            self.dfpn_value(p, &mut epoch)?
+        };
         let mut output = Output::value_only(value);
         if mode == OutputMode::ValueLine {
             output.line = optional_work(self.line_in_history(p, value, epoch))?;

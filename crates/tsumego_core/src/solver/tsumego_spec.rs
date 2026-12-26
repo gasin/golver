@@ -135,7 +135,6 @@ pub struct Game {
 #[derive(Clone, Copy)]
 enum SearchMode {
     BreadthFirst,
-    SharedProof,
     OnDemand,
     CollectBoardOrder,
     CollectMoveTargets,
@@ -257,7 +256,7 @@ impl Game {
         self
     }
 
-    /// Disable similar-board ordering, including the default in initial-value searches.
+    /// Disable similar-board ordering, enabled by default in on-demand CNN searches.
     pub fn without_similar_order(mut self) -> Self {
         self.similar_order = Some(false);
         self
@@ -346,19 +345,12 @@ impl Game {
         }
         let moves = self.engine_moves(prefix)?;
         let run = || {
-            let mut search = self.new_search(work);
-            search.configure_on_demand();
-            search.configure_order(Some(MoveRanker::bundled()), DEFAULT_CNN_MIN_CANDIDATES, 0);
-            search.configure_shared_proof(
-                Some(MoveRanker::bundled_proof_cost()),
-                DEFAULT_CNN_MIN_CANDIDATES,
-            );
-            if self
-                .similar_order
-                .unwrap_or(output == Some(OutputMode::InitialValues))
-            {
-                search.enable_similar_order();
-            }
+            // Legal replay alone needs no ranking tables.
+            let mut search = if output.is_some() {
+                self.default_search(work)?
+            } else {
+                self.new_search(work)
+            };
             let mut revisits = Vec::new();
             let (position, legal, result) =
                 search.continuation_with_revisits(self.root, &moves, output, &mut revisits)?;
@@ -432,24 +424,6 @@ impl Game {
             minimum,
             0,
             SearchMode::BreadthFirst,
-        )
-        .map(|(report, _)| report)
-    }
-
-    /// Interleave finite proofs and exact value search on the same board graph.
-    pub fn solve_with_shared_proof(
-        &self,
-        work: u64,
-        proof_model: Option<&MoveRanker>,
-        minimum: usize,
-    ) -> Result<Report, &'static str> {
-        self.solve_configured(
-            work,
-            OutputMode::Value,
-            proof_model,
-            minimum,
-            0,
-            SearchMode::SharedProof,
         )
         .map(|(report, _)| report)
     }
@@ -530,39 +504,15 @@ impl Game {
         })
     }
 
-    /// Experimental value-only search for a strategy reaching a board terminal.
-    pub fn prove_board_terminal(
-        &self,
-        work: u64,
-        model: Option<&MoveRanker>,
-        minimum: usize,
-    ) -> Result<Report, &'static str> {
-        if work == 0 || work > MAX_WORK {
-            return Err("invalid work limit");
-        }
-        let mut search = self.new_search(work);
-        search.configure_order(model, minimum, 0);
-        let solution = match search.prove_board_terminal(self.root) {
-            Ok(Some(value)) => Some(Solution {
-                value,
-                initial: Vec::new(),
-                initial_complete: false,
-                line: None,
-            }),
-            Ok(None) | Err("work limit reached") => None,
-            Err(error) => return Err(error),
-        };
-        Ok(Report::from_search(&search, solution, Vec::new()))
-    }
-
-    /// Collect candidate comparisons using a fresh proof search per move.
+    /// Collect training pairs from retained placements at an open root.
+    /// Each placement gets an independent breadth-first proof budget.
     pub fn collect_proof_costs(&self, work: u64) -> Result<OrderExamples, &'static str> {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
         let mut search = self.new_search(work);
         search.configure_order(None, DEFAULT_CNN_MIN_CANDIDATES, 512);
-        search.collect_proof_costs(self.root, work);
+        search.collect_proof_costs(self.root, work)?;
         Ok(search.take_order_examples())
     }
 
@@ -610,53 +560,45 @@ impl Game {
         sample_limit: usize,
         mode: SearchMode,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        let mut search =
-            self.configured_search(work, output_mode, model, minimum, sample_limit, mode)?;
+        let mut search = self.configured_search(work, model, minimum, sample_limit, mode)?;
         let output = search.solve(self.root, output_mode);
         Ok((self.report(&search, output)?, search.take_order_examples()))
+    }
+
+    fn default_search(&self, work: u64) -> Result<engine::Search<'_>, &'static str> {
+        self.configured_search(
+            work,
+            Some(MoveRanker::bundled()),
+            DEFAULT_CNN_MIN_CANDIDATES,
+            0,
+            SearchMode::OnDemand,
+        )
     }
 
     fn configured_search<'a>(
         &'a self,
         work: u64,
-        output_mode: OutputMode,
         model: Option<&'a MoveRanker>,
         minimum: usize,
         sample_limit: usize,
         mode: SearchMode,
     ) -> Result<engine::Search<'a>, &'static str> {
         let mut search = self.new_search(work);
-        let order_model = match mode {
-            SearchMode::BreadthFirst => model,
-            SearchMode::SharedProof => {
-                search.configure_shared_proof(model, minimum);
-                model.map(|_| MoveRanker::bundled())
-            }
-            SearchMode::OnDemand
-            | SearchMode::CollectBoardOrder
-            | SearchMode::CollectMoveTargets
-            | SearchMode::CollectMoveValues => {
-                search.configure_on_demand();
-                if model.is_some() {
-                    search.configure_shared_proof(Some(MoveRanker::bundled_proof_cost()), minimum);
-                }
-                model
-            }
-        };
+        if !matches!(mode, SearchMode::BreadthFirst) {
+            search.configure_on_demand();
+        }
         if self.eye_order {
             search.enable_eye_order(
                 [usize::from(self.origin.x), usize::from(self.origin.y)],
                 usize::from(self.size),
             );
         }
-        let default_similar_order = matches!(mode, SearchMode::OnDemand)
-            && output_mode == OutputMode::InitialValues
-            && order_model.is_some();
+        let default_similar_order = matches!(mode, SearchMode::OnDemand) && model.is_some();
         if self.similar_order.unwrap_or(default_similar_order) {
             search.enable_similar_order();
         }
         search.threat_order = self.threat_order;
-        search.configure_order(order_model, minimum, sample_limit);
+        search.configure_order(model, minimum, sample_limit);
         if matches!(mode, SearchMode::CollectBoardOrder) {
             search.enable_board_examples();
         }
@@ -924,6 +866,23 @@ mod tests {
             if !branch.legal_moves.is_empty() {
                 assert!(report.board_states > 0);
             }
+            for mode in [OutputMode::Value, OutputMode::ValueLine] {
+                let other = game
+                    .continue_after(prefix, 100_000, Some(mode))
+                    .unwrap()
+                    .report
+                    .unwrap()
+                    .solution
+                    .unwrap();
+                assert_eq!(other.value, result.value, "{prefix:?}");
+                if mode == OutputMode::ValueLine {
+                    let mut moves = prefix.to_vec();
+                    moves.extend(other.line.unwrap().steps.iter().map(|step| step.point));
+                    let end = game.continue_after(&moves, 100_000, None).unwrap();
+                    assert!(end.legal_moves.is_empty());
+                    assert_eq!(end.report.unwrap().solution.unwrap().value, result.value);
+                }
+            }
             for &(movement, value) in &result.initial {
                 let mut next = prefix.to_vec();
                 next.push(movement);
@@ -935,7 +894,14 @@ mod tests {
             result
         };
 
-        analyse(&[]);
+        let fresh = game
+            .solve(100_000, OutputMode::InitialValues)
+            .unwrap()
+            .solution
+            .unwrap();
+        assert_eq!(analyse(&[]).initial, fresh.initial);
+        analyse(&[None; 2]);
+        analyse(&[None; 4]);
         analyse(&[ba]);
         let active = analyse(&[ba, ca]);
         assert_eq!(active.value.to_string(), "Ko(0,1/2,0,1/4)");
