@@ -2,7 +2,7 @@
 
 use super::{
     board_result, dfpn::Question, move_slot, optional_work, Child, Config, Epoch, Inspection, Move,
-    Output, Position, Result, Search, Side, Value,
+    Output, Position, Result, Search, Side, Stop, Value,
 };
 
 impl Search<'_> {
@@ -100,7 +100,7 @@ impl Search<'_> {
             return if has_win || proved == Some(p.config.turn) {
                 Ok(Output::value_only(win))
             } else {
-                Err("work limit reached")
+                Err(Stop::Limit)
             };
         }
         // Notifications and partial reports follow discovery order. Only a

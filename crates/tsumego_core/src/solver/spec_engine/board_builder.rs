@@ -5,7 +5,7 @@ use super::{
         RootProofs,
     },
     board_terminal::Checked,
-    BoardContext, BoardMove, Child, Config, Move, Result, Side,
+    BoardContext, BoardMove, Child, Config, Move, Result, Side, Stop,
 };
 
 /// Determines whether a free win can replace the other moves at node zero.
@@ -185,7 +185,7 @@ impl BoardBuilder {
         // expansion must not leave a partial list of replies.
         self.edges
             .try_reserve(self.moves.len())
-            .map_err(|_| "work limit reached")?;
+            .map_err(|_| Stop::Limit)?;
         self.nodes.reserve(self.moves.len())?;
         self.nodes[id].start_edges(self.edges.len());
         for child in self.moves.drain(..) {
@@ -336,6 +336,15 @@ impl BoardBuilder {
             self.root_proofs.attach(parent, child, &self.nodes)?;
         }
         Ok(child)
+    }
+
+    pub(super) fn check_root_proof(&self, stop_on_proof: bool) -> Result<()> {
+        if stop_on_proof {
+            if let Some(winner) = self.root_winner() {
+                return Err(Stop::RootProven(winner));
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn root_winner(&self) -> Option<Side> {

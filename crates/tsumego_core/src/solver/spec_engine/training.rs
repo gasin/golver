@@ -2,7 +2,7 @@
 use super::{
     board_order, board_result, dfpn, history::Visit, move_targets, optional_work, BoardExamples,
     Child, Config, Ending, Epoch, Inspection, Move, MoveOrder, OrderExamples, Position, ProofMode,
-    Result, Search, Side, Value,
+    Result, Search, Side, Stop, Value,
 };
 use smallvec::SmallVec;
 use std::collections::HashMap;
@@ -171,7 +171,9 @@ impl Search<'_> {
             }
             let size = if value == win {
                 if parent_value.is_some_and(|parent| parent != win) {
-                    return Err("winning move contradicts the reference parent value");
+                    return Err(Stop::Error(
+                        "winning move contradicts the reference parent value",
+                    ));
                 }
                 parent_value = Some(win);
                 let mut proof = Self::new(self.board.grid.clone(), PROOF_WORK, ProofMode::Disabled);
@@ -182,7 +184,7 @@ impl Search<'_> {
                     p.config.turn,
                 ))? {
                     Some(Some(size)) => Some(size),
-                    Some(None) => return Err("winning reference result has no proof"),
+                    Some(None) => return Err(Stop::Error("winning reference result has no proof")),
                     None => None,
                 }
             } else {

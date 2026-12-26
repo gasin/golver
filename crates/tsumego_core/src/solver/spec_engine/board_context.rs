@@ -1,6 +1,6 @@
 //! State shared by direct board checks and graph expansion.
 //! No path, proof threshold or move-ordering state belongs here.
-use super::{Bits, Board, Grid, Result, Side};
+use super::{Bits, Board, Grid, Result, Side, Stop};
 use std::{cell::Cell, collections::HashMap};
 
 #[derive(Default)]
@@ -41,10 +41,10 @@ impl BoardContext {
         {
             let stop = super::MEMORY_STOP_PAGES.get();
             if stop != 0 && core::arch::wasm32::memory_size::<0>() >= stop {
-                return Err("work limit reached");
+                return Err(Stop::Limit);
             }
         }
-        self.remaining = self.remaining.checked_sub(1).ok_or("work limit reached")?;
+        self.remaining = self.remaining.checked_sub(1).ok_or(Stop::Limit)?;
         Ok(())
     }
 
@@ -77,9 +77,9 @@ mod tests {
         ctx.charge_rule().unwrap();
         ctx.charge_expansion().unwrap();
         ctx.charge_attack().unwrap();
-        assert_eq!(ctx.charge_rule(), Err("work limit reached"));
-        assert_eq!(ctx.charge_expansion(), Err("work limit reached"));
-        assert_eq!(ctx.charge_attack(), Err("work limit reached"));
+        assert_eq!(ctx.charge_rule(), Err(Stop::Limit));
+        assert_eq!(ctx.charge_expansion(), Err(Stop::Limit));
+        assert_eq!(ctx.charge_attack(), Err(Stop::Limit));
         assert_eq!(ctx.metrics.evaluations(), 3);
         assert_eq!(ctx.metrics.rule_states, 1);
         assert_eq!(ctx.metrics.board_states, 1);

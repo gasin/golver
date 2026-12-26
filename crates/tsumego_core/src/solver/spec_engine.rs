@@ -40,7 +40,26 @@ pub use history::{Rat, Value};
 use move_hints::MoveHints;
 
 pub(super) type Bits = u128;
-type Result<T> = std::result::Result<T, &'static str>;
+pub(super) type Result<T> = std::result::Result<T, Stop>;
+
+/// Only the fresh-root value search may consume a propagated root proof.
+/// Limits can yield partial results. All other failures must reach the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Stop {
+    Limit,
+    RootProven(Side),
+    Error(&'static str),
+}
+
+impl Stop {
+    pub(super) fn message(self) -> &'static str {
+        match self {
+            Self::Limit => "work limit reached",
+            Self::RootProven(_) => "unexpected on-demand root proof",
+            Self::Error(message) => message,
+        }
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
 thread_local! {
@@ -58,10 +77,10 @@ pub fn wasm_memory_stop_enabled() -> bool {
     MEMORY_STOP_PAGES.get() != 0
 }
 
-fn optional_work<T>(result: Result<T>) -> Result<Option<T>> {
+pub(super) fn optional_work<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err("work limit reached") => Ok(None),
+        Err(Stop::Limit) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -199,7 +218,11 @@ impl Grid {
         point < Bits::BITS as usize && self.region & (1 << point) != 0
     }
 
-    pub(super) fn new(width: usize, height: usize, region: Bits) -> Result<Self> {
+    pub(super) fn new(
+        width: usize,
+        height: usize,
+        region: Bits,
+    ) -> std::result::Result<Self, &'static str> {
         let size = width.checked_mul(height).ok_or("invalid size")?;
         if size == 0 || size > 128 || width > 26 || height > 26 {
             return Err("reference grid needs 1–128 intersections and SGF coordinates");
@@ -595,7 +618,11 @@ impl Grid {
         board
     }
 
-    pub(super) fn validate(&self, b: Board, targets: Bits) -> Result<()> {
+    pub(super) fn validate(
+        &self,
+        b: Board,
+        targets: Bits,
+    ) -> std::result::Result<(), &'static str> {
         let size = self.edges.len();
         if b.0[0] & b.0[1] != 0 || (size < 128 && b.occupied() >> size != 0) {
             return Err("invalid stone placement");
@@ -708,7 +735,6 @@ fn board_result(winner: Side) -> Value {
     }
 }
 
-const DEMAND_ROOT_PROVEN: &str = "on-demand root proven";
 /// Detail to compute in addition to the minimax value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OutputMode {
@@ -816,9 +842,7 @@ impl<'a> Search<'a> {
                     let winner = graph.terminal(&mut self.board, id as usize)?;
                     if let Some(winner) = winner {
                         graph.prove_terminal(id as usize, winner)?;
-                        if self.solving_demand_root && graph.root_winner().is_some() {
-                            return Err(DEMAND_ROOT_PROVEN);
-                        }
+                        graph.check_root_proof(self.solving_demand_root)?;
                     }
                     winner
                 }
@@ -846,9 +870,7 @@ impl<'a> Search<'a> {
             return Ok(None);
         }
         let win = graph.expand_or_win(&mut self.board, id, shortcut)?;
-        if self.solving_demand_root && graph.root_winner().is_some() {
-            return Err(DEMAND_ROOT_PROVEN);
-        }
+        graph.check_root_proof(self.solving_demand_root)?;
         Ok(win)
     }
 
@@ -932,9 +954,7 @@ impl<'a> Search<'a> {
             let Some(winner) = result else {
                 continue;
             };
-            if self.solving_demand_root && graph.root_winner().is_some() {
-                return Err(DEMAND_ROOT_PROVEN);
-            }
+            graph.check_root_proof(self.solving_demand_root)?;
             if winner == mover {
                 return Ok(Some(child.movement));
             }
@@ -1214,10 +1234,7 @@ impl<'a> Search<'a> {
             let value = self.dfpn_value(p, &mut Epoch::default());
             self.solving_demand_root = false;
             match value {
-                Err(DEMAND_ROOT_PROVEN) => {
-                    let graph = self.pending_graph.as_ref().expect("on-demand graph");
-                    board_result(graph.root_winner().expect("on-demand root proof"))
-                }
+                Err(Stop::RootProven(winner)) => board_result(winner),
                 other => other?,
             }
         } else {

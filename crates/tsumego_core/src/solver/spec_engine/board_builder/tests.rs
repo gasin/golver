@@ -684,7 +684,7 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
     search.board.remaining = 0;
     assert_eq!(
         graph.inspect_deferred_defense(&mut search.board, parent, child),
-        Err("work limit reached")
+        Err(Stop::Limit)
     );
     search.board.remaining = 100;
     assert_eq!(search.immediate_board_win(p, &mut children), Ok(None));

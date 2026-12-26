@@ -1,7 +1,7 @@
 //! Count consecutive unique decisions in the solution or after a wrong move.
 //! After a mistake, a reply counts only if every other reply gives back
 //! at least the original value to the player who made the mistake.
-use super::{engine, Game, OutputMode, Value, MAX_WORK};
+use super::{engine, Game, OutputMode, Stop, Value, MAX_WORK};
 use crate::Point;
 
 pub struct ForcedStep {
@@ -57,9 +57,9 @@ fn walk(
     target: Value,
     moves: Vec<(engine::Move, Value)>,
     original: Option<Value>,
-    read: &mut impl FnMut(&[engine::Move]) -> Result<(Value, Vec<(engine::Move, Value)>), &'static str>,
+    read: &mut impl FnMut(&[engine::Move]) -> engine::Result<(Value, Vec<(engine::Move, Value)>)>,
     point: &impl Fn(engine::Move) -> Option<Point>,
-) -> Result<Path, &'static str> {
+) -> engine::Result<Path> {
     let counted = prefix.len() % 2 == usize::from(original.is_some());
     let legal = moves.len();
     // The loss can point either way in Dead < Ko < Alive. A second
@@ -79,7 +79,7 @@ fn walk(
         engine::Move::Pass => usize::MAX,
     });
     if legal != 0 && candidates.is_empty() {
-        return Err("no move preserves the reported value");
+        return Err(Stop::Error("no move preserves the reported value"));
     }
     if legal == 0 || (counted && candidates.len() != 1) {
         return Ok(Path {
@@ -97,7 +97,7 @@ fn walk(
         prefix.push(m);
         let (v, next) = read(prefix)?;
         if v != target {
-            return Err("continuation value changed");
+            return Err(Stop::Error("continuation value changed"));
         }
         let mut path = walk(prefix, target, next, original, read, point)?;
         prefix.pop();
@@ -140,18 +140,26 @@ impl Game {
             return Err("invalid work limit");
         }
         let Some((q, value)) = self
-            .default_search(work)?
-            .unique_placement(self.root)
-            .map_err(|e| {
-                if e == "work limit reached" {
-                    "screen budget"
-                } else {
-                    e
-                }
+            .default_search(work)
+            .and_then(|mut search| search.unique_placement(self.root))
+            .map_err(|e| match e {
+                Stop::Limit => "screen budget",
+                other => other.message(),
             })?
         else {
             return Ok(None);
         };
+        self.verify_opening(q, value, verification)
+            .map(Some)
+            .map_err(Stop::message)
+    }
+
+    fn verify_opening(
+        &self,
+        q: usize,
+        value: Value,
+        verification: u64,
+    ) -> engine::Result<PuzzleOpening> {
         let answer = engine::Move::Play(q);
         let mut preview = self.new_search(verification, engine::ProofMode::Disabled);
         let (_, moves, _) = preview.continuation(self.root, &[], None)?;
@@ -167,7 +175,7 @@ impl Game {
             let (_, replies, _) = preview.continuation(self.root, &[m], None)?;
             let left = verification
                 .checked_sub(used + preview.metrics().evaluations())
-                .ok_or("work limit reached")?;
+                .ok_or(Stop::Limit)?;
             if replies.is_empty() {
                 continue;
             }
@@ -178,7 +186,7 @@ impl Game {
             // Uniqueness already establishes a loss on this move. Test just
             // the reply at the answer, preserving the actual two-ply history.
             if left == 0 {
-                return Err("work limit reached");
+                return Err(Stop::Limit);
             }
             let mut probe = self.default_search(left)?;
             let (_, _, result) =
@@ -194,11 +202,11 @@ impl Game {
             }
         }
         mistakes.sort_by_key(|(p, _)| (p.y, p.x));
-        Ok(Some(PuzzleOpening {
+        Ok(PuzzleOpening {
             answer: self.point(q),
             value,
             mistakes,
-        }))
+        })
     }
 
     /// A shared work limit covers all prefixes. A partial maximum is not a score.
@@ -215,7 +223,7 @@ impl Game {
         if !(1..=MAX_WORK).contains(&work) {
             return Err("invalid work limit");
         }
-        let run = || {
+        let run = || -> engine::Result<ForcedLine> {
             let mut left = work;
             let mut read = |prefix: &[engine::Move]| {
                 let mut search = self.default_search(left)?;
@@ -223,13 +231,13 @@ impl Game {
                     search.continuation(self.root, prefix, Some(OutputMode::InitialValues))?;
                 left = left
                     .checked_sub(search.metrics().evaluations())
-                    .ok_or("work limit reached")?;
+                    .ok_or(Stop::Limit)?;
                 let solution = output.unwrap()?;
-                let moves = solution.initial.ok_or("work limit reached")?;
+                let moves = solution.initial.ok_or(Stop::Limit)?;
                 if moves.len() != legal.len()
                     || !legal.iter().all(|m| moves.iter().any(|(x, _)| x == m))
                 {
-                    return Err("incomplete legal moves");
+                    return Err(Stop::Error("incomplete legal moves"));
                 }
                 Ok((solution.value, moves))
             };
@@ -254,7 +262,7 @@ impl Game {
                     let mut prefix = vec![m];
                     let (actual, replies) = read(&prefix)?;
                     if actual != loss {
-                        return Err("continuation value changed");
+                        return Err(Stop::Error("continuation value changed"));
                     }
                     let mut branch = walk(
                         &mut prefix,
@@ -292,15 +300,11 @@ impl Game {
                 .spawn_scoped(scope, run)
                 .map_err(|_| "could not start forced search")?
                 .join()
-                .map_err(|_| "forced search panicked")?
-        });
+                .map_err(|_| "forced search panicked")
+        })?;
         #[cfg(target_arch = "wasm32")]
         let result = run();
-        match result {
-            Ok(line) => Ok(Some(line)),
-            Err("work limit reached") => Ok(None),
-            Err(e) => Err(e),
-        }
+        engine::optional_work(result).map_err(Stop::message)
     }
 }
 
@@ -401,7 +405,7 @@ mod tests {
     fn unresolved_reply_is_not_a_shorter_reply() {
         let mut read = |prefix: &[engine::Move]| match prefix.last() {
             Some(Play(1)) => Ok((Dead, vec![])),
-            _ => Err("work limit reached"),
+            _ => Err(Stop::Limit),
         };
         let result = walk(
             &mut vec![Play(0)],
@@ -411,6 +415,6 @@ mod tests {
             &mut read,
             &|_| None,
         );
-        assert!(matches!(result, Err("work limit reached")));
+        assert!(matches!(result, Err(Stop::Limit)));
     }
 }

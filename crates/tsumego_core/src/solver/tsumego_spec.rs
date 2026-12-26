@@ -4,7 +4,7 @@ mod forced_line;
 /// Default evaluation limit for a solve without an explicit budget.
 pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;
 
-use super::spec_engine::{self as engine, ProofMode};
+use super::spec_engine::{self as engine, ProofMode, Stop};
 use crate::{Board, Color, Point, Stone};
 pub use forced_line::{ForcedLine, ForcedStep, PuzzleOpening, Refutation};
 
@@ -327,13 +327,14 @@ impl Game {
         let run = || {
             // Legal replay alone needs no ranking tables.
             let mut search = if output.is_some() {
-                self.default_search(work)?
+                self.default_search(work).map_err(Stop::message)?
             } else {
                 self.new_search(work, ProofMode::Disabled)
             };
             let mut revisits = Vec::new();
-            let (position, legal, result) =
-                search.continuation_with_revisits(self.root, &moves, output, &mut revisits)?;
+            let (position, legal, result) = search
+                .continuation_with_revisits(self.root, &moves, output, &mut revisits)
+                .map_err(Stop::message)?;
             Ok(Continuation {
                 revisits,
                 board: self.restore(position.board),
@@ -492,7 +493,9 @@ impl Game {
         }
         let mut search = self.new_search(work, ProofMode::BreadthFirst);
         search.configure_order(None, DEFAULT_CNN_MIN_CANDIDATES, 512);
-        search.collect_proof_costs(self.root, work)?;
+        search
+            .collect_proof_costs(self.root, work)
+            .map_err(Stop::message)?;
         Ok(search.take_order_examples())
     }
 
@@ -540,12 +543,14 @@ impl Game {
         sample_limit: usize,
         mode: SearchMode,
     ) -> Result<(Report, OrderExamples), &'static str> {
-        let mut search = self.configured_search(work, model, minimum, sample_limit, mode)?;
+        let mut search = self
+            .configured_search(work, model, minimum, sample_limit, mode)
+            .map_err(Stop::message)?;
         let output = search.solve(self.root, output_mode);
         Ok((self.report(&search, output)?, search.take_order_examples()))
     }
 
-    fn default_search(&self, work: u64) -> Result<engine::Search<'_>, &'static str> {
+    fn default_search(&self, work: u64) -> engine::Result<engine::Search<'_>> {
         self.configured_search(
             work,
             Some(MoveRanker::bundled()),
@@ -562,7 +567,7 @@ impl Game {
         minimum: usize,
         sample_limit: usize,
         mode: SearchMode,
-    ) -> Result<engine::Search<'a>, &'static str> {
+    ) -> engine::Result<engine::Search<'a>> {
         let proofs = match mode {
             SearchMode::BreadthFirst => ProofMode::BreadthFirst,
             _ => ProofMode::OnDemand,
@@ -595,7 +600,7 @@ impl Game {
     fn report(
         &self,
         search: &engine::Search<'_>,
-        output: Result<engine::Output, &'static str>,
+        output: engine::Result<engine::Output>,
     ) -> Result<Report, &'static str> {
         let solution = match output {
             Ok(output) => Some(Solution {
@@ -632,8 +637,8 @@ impl Game {
                     },
                 }),
             }),
-            Err("work limit reached") => None,
-            Err(error) => return Err(error),
+            Err(Stop::Limit) => None,
+            Err(error) => return Err(error.message()),
         };
         let initial_progress = if solution
             .as_ref()

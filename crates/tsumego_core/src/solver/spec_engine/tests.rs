@@ -1706,3 +1706,15 @@ fn joining_a_target_with_two_isolated_eyes_certifies_life() {
     assert_eq!(child.terminal, Some(Side::Defense));
     assert_eq!(ctx.terminal(child.config, false), Ok(Some(Side::Defense)));
 }
+
+#[test]
+fn only_a_limit_can_leave_optional_work_unfinished() {
+    assert_eq!(optional_work(Ok(7)), Ok(Some(7)));
+    assert_eq!(optional_work::<()>(Err(Stop::Limit)), Ok(None));
+    for stop in [
+        Stop::Error("work limit reached"),
+        Stop::RootProven(Side::Defense),
+    ] {
+        assert_eq!(optional_work::<()>(Err(stop)), Err(stop));
+    }
+}

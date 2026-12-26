@@ -1,7 +1,7 @@
 //! Reconstruct one optimal line or follow a user-supplied legal prefix.
 use super::{
     board_result, dfpn, Board, Child, Config, Ending, Epoch, Grid, Inspection, Line, Move, Output,
-    OutputMode, Position, Result, Search, Side, Step, Value,
+    OutputMode, Position, Result, Search, Side, Step, Stop, Value,
 };
 use crate::solver::tsumego_spec::{Resource, Revisit, RevisitReason};
 
@@ -139,7 +139,7 @@ impl Search<'_> {
                 }
                 Inspection::Finish(end) => {
                     if remaining.next().is_some() {
-                        return Err("move after the end of the game");
+                        return Err(Stop::Error("move after the end of the game"));
                     }
                     if let Ending::Cycle(value, first_seen_at, [pass, ko]) = end {
                         let reason = match (pass, ko) {
@@ -166,7 +166,7 @@ impl Search<'_> {
                     let child = self
                         .board
                         .legal_child(p.config, p.resources.ko, *movement)
-                        .ok_or("illegal continuation move")?;
+                        .ok_or(Stop::Error("illegal continuation move"))?;
                     if child.resets_history(&epoch) {
                         epoch = Epoch::default();
                     } else {
@@ -192,7 +192,7 @@ impl Step {
             Move::Pass => display,
             Move::Play(q) => grid
                 .place(display, parent.turn, q)
-                .ok_or("illegal move in solution line")?,
+                .ok_or(Stop::Error("illegal move in solution line"))?,
         };
         Ok(Self {
             movement,

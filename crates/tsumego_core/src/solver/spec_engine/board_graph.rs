@@ -8,7 +8,7 @@ use std::{
 
 use hashbrown::{hash_table::Entry, HashTable};
 
-use super::{Bits, Board, Config, Grid, Move, Result, Side, MAX_WORK};
+use super::{Bits, Board, Config, Grid, Move, Result, Side, Stop, MAX_WORK};
 mod packed_layout;
 use packed_layout::PackedLayout;
 
@@ -225,10 +225,8 @@ impl<T> BlockArray<T> {
             let mut block = Vec::new();
             block
                 .try_reserve_exact(Self::BLOCK_LEN)
-                .map_err(|_| "work limit reached")?;
-            self.blocks
-                .try_reserve(1)
-                .map_err(|_| "work limit reached")?;
+                .map_err(|_| Stop::Limit)?;
+            self.blocks.try_reserve(1).map_err(|_| Stop::Limit)?;
             self.blocks.push(block);
         }
         Ok(())
@@ -392,7 +390,8 @@ impl BoardIndex {
         match index.entry(hash(key), |id| existing(id) == key, |id| hash(existing(id))) {
             Entry::Occupied(entry) => Ok(*entry.get()),
             Entry::Vacant(entry) => {
-                let id = u32::try_from(keys.len()).map_err(|_| "too many board configurations")?;
+                let id = u32::try_from(keys.len())
+                    .map_err(|_| Stop::Error("too many board configurations"))?;
                 entry.insert(id);
                 keys.push(key);
                 Ok(id)
@@ -425,7 +424,7 @@ impl BoardIndex {
                 Entry::Occupied(entry) => Ok(*entry.get()),
                 Entry::Vacant(entry) => {
                     let id = u32::try_from(nodes.len() + 1)
-                        .map_err(|_| "too many board configurations")?
+                        .map_err(|_| Stop::Error("too many board configurations"))?
                         - 1;
                     nodes.push(BoardNode::new(config, board))?;
                     entry.insert(id);
@@ -438,7 +437,8 @@ impl BoardIndex {
         if let Some(id) = slot {
             return Ok(id.get() - 1);
         }
-        let id = u32::try_from(nodes.len() + 1).map_err(|_| "too many board configurations")?;
+        let id = u32::try_from(nodes.len() + 1)
+            .map_err(|_| Stop::Error("too many board configurations"))?;
         nodes.push(BoardNode::new(config, board))?;
         *slot = NonZeroU32::new(id);
         Ok(id - 1)
@@ -710,8 +710,8 @@ impl RootProofs {
             *slot = link;
             Ok(Some(free))
         } else {
-            let index =
-                u32::try_from(self.links.len() + 1).map_err(|_| "too many pending proof links")?;
+            let index = u32::try_from(self.links.len() + 1)
+                .map_err(|_| Stop::Error("too many pending proof links"))?;
             self.links.push(link);
             Ok(NonZeroU32::new(index))
         }
