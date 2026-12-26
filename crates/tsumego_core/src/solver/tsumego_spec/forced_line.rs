@@ -153,7 +153,7 @@ impl Game {
             return Ok(None);
         };
         let answer = engine::Move::Play(q);
-        let mut preview = self.new_search(verification);
+        let mut preview = self.new_search(verification, engine::ProofMode::Disabled);
         let (_, moves, _) = preview.continuation(self.root, &[], None)?;
         let mut mistakes = vec![];
         let mut used = 0;

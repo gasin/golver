@@ -1,6 +1,6 @@
 use super::super::board_graph::BoardNode;
 use super::*;
-use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position, Search, Step};
+use crate::solver::spec_engine::{Board, Child, Epoch, Grid, Position, ProofMode, Search, Step};
 
 #[test]
 fn on_demand_proofs_only_apply_in_the_starting_ko_phase() {
@@ -102,7 +102,11 @@ fn check_deferred_attachment(ko: bool) {
         turn: Side::Defense,
         ban: None,
     };
-    let mut search = Search::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 10_000, true);
+    let mut search = Search::new(
+        Grid::new(5, 5, (1 << 25) - 1).unwrap(),
+        10_000,
+        ProofMode::BreadthFirst,
+    );
     let ctx = &mut search.board;
     let mut position = Position::root(root);
     position.resources.pass = ko;
@@ -187,7 +191,7 @@ fn deferred_and_eager_initial_values_match_on_small_boards() {
                 continue;
             }
             let run = |defer| {
-                let mut s = Search::new(grid.clone(), 100000, true);
+                let mut s = Search::new(grid.clone(), 100000, ProofMode::BreadthFirst);
                 let mut graph = BoardBuilder::new(&mut s.board, root, RootGoal::AllMoves).unwrap();
                 graph.defer_placements = defer;
                 s.pending_graph = Some(Box::new(graph));
@@ -292,7 +296,7 @@ fn a_late_proof_cannot_cross_an_active_ancestor() {
         ban: None,
         goals: 2,
     };
-    let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true);
+    let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, ProofMode::BreadthFirst);
     let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap();
     let defender = Config {
         turn: Side::Defense,
@@ -398,7 +402,7 @@ fn search_metrics_count_pass_candidates_and_share_the_same_board_layout() {
         goals: 1,
         ban: None,
     };
-    let mut search = Search::new(grid, 100, true);
+    let mut search = Search::new(grid, 100, ProofMode::BreadthFirst);
     let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::AllMoves).unwrap();
     graph.index.terminals[0] = Some(None);
     graph.expand(&mut search.board, 0).unwrap();
@@ -638,7 +642,11 @@ fn new_defenses_defer_registration_but_keep_the_nonterminal_check() {
         turn: Side::Defense,
         ..root
     };
-    let mut search = Search::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 10000, true);
+    let mut search = Search::new(
+        Grid::new(5, 5, (1 << 25) - 1).unwrap(),
+        10000,
+        ProofMode::BreadthFirst,
+    );
     let ctx = &mut search.board;
     let mut graph =
         BoardBuilder::on_demand(ctx, &Position::root(root), RootGoal::AllMoves).unwrap();

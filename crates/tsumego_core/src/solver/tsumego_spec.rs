@@ -4,7 +4,7 @@ mod forced_line;
 /// Default evaluation limit for a solve without an explicit budget.
 pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;
 
-use super::spec_engine as engine;
+use super::spec_engine::{self as engine, ProofMode};
 use crate::{Board, Color, Point, Stone};
 pub use forced_line::{ForcedLine, ForcedStep, PuzzleOpening, Refutation};
 
@@ -275,8 +275,8 @@ impl Game {
         self
     }
 
-    fn new_search(&self, work: u64) -> engine::Search<'_> {
-        let search = engine::Search::new(self.grid.clone(), work, true);
+    fn new_search(&self, work: u64, proof_mode: ProofMode) -> engine::Search<'_> {
+        let search = engine::Search::new(self.grid.clone(), work, proof_mode);
         #[cfg(target_arch = "wasm32")]
         {
             let mut search = search;
@@ -329,7 +329,7 @@ impl Game {
             let mut search = if output.is_some() {
                 self.default_search(work)?
             } else {
-                self.new_search(work)
+                self.new_search(work, ProofMode::Disabled)
             };
             let mut revisits = Vec::new();
             let (position, legal, result) =
@@ -490,7 +490,7 @@ impl Game {
         if work == 0 || work > MAX_WORK {
             return Err("invalid work limit");
         }
-        let mut search = self.new_search(work);
+        let mut search = self.new_search(work, ProofMode::BreadthFirst);
         search.configure_order(None, DEFAULT_CNN_MIN_CANDIDATES, 512);
         search.collect_proof_costs(self.root, work)?;
         Ok(search.take_order_examples())
@@ -563,10 +563,11 @@ impl Game {
         sample_limit: usize,
         mode: SearchMode,
     ) -> Result<engine::Search<'a>, &'static str> {
-        let mut search = self.new_search(work);
-        if !matches!(mode, SearchMode::BreadthFirst) {
-            search.configure_on_demand();
-        }
+        let proofs = match mode {
+            SearchMode::BreadthFirst => ProofMode::BreadthFirst,
+            _ => ProofMode::OnDemand,
+        };
+        let mut search = self.new_search(work, proofs);
         if self.eye_order {
             search.enable_eye_order(
                 [usize::from(self.origin.x), usize::from(self.origin.y)],

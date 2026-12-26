@@ -740,14 +740,14 @@ mod tests {
 
     #[test]
     fn a_cached_reply_loss_requires_a_history_reset_and_the_same_phase() {
-        use super::super::{Board, BoardBuilder, Config, Grid, RootGoal};
+        use super::super::{Board, BoardBuilder, Config, Grid, ProofMode, RootGoal};
         let config = Config {
             board: Board([1, 2]),
             turn: Side::Defense,
             ban: None,
             goals: 2,
         };
-        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, true);
+        let mut search = Search::new(Grid::new(2, 2, 15).unwrap(), 100, ProofMode::BreadthFirst);
         let mut graph = BoardBuilder::new(&mut search.board, config, RootGoal::BestValue).unwrap();
         let mut parent = Position {
             node: Some(0),

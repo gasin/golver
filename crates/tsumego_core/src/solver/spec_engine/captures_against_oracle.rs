@@ -215,8 +215,7 @@ fn multi_chain_minimax() {
                         &mut expected,
                         true,
                     );
-                    let mut actual = Search::new(anchored.clone(), 1_000_000, true);
-                    actual.configure_on_demand();
+                    let mut actual = Search::new(anchored.clone(), 1_000_000, ProofMode::OnDemand);
                     let output = actual
                         .continuation(c, &[], Some(OutputMode::InitialValues))
                         .unwrap()
@@ -225,8 +224,7 @@ fn multi_chain_minimax() {
                         .unwrap();
                     assert_eq!(output.value, value, "{c:?} region={region}");
                     assert_eq!(output.initial.unwrap(), expected, "{c:?} region={region}");
-                    let mut direct = Search::new(anchored.clone(), 1_000_000, true);
-                    direct.configure_on_demand();
+                    let mut direct = Search::new(anchored.clone(), 1_000_000, ProofMode::OnDemand);
                     let direct = direct
                         .continuation(c, &[], Some(OutputMode::Value))
                         .unwrap()
