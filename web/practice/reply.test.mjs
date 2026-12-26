@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { bestMoves, chooseReply, historyKey } from '../browser/practice-reply.js';
 
 import { analysisLine, replayLine } from './analysis.js';
+import { evaluatedMoves } from '../browser/practice-evaluation.js';
 import { moveEvaluation } from '../browser/move-evaluation.js';
 import { checkBook, loadBooks, serializeBooks } from './books.mjs';
 import { planReplies, practiceOrder, shortestLine } from './plan.mjs';
@@ -211,4 +212,29 @@ test('analysis links restore one position per move without playing automatic rep
   const read = moves => ({best:['aa'],legal:['aa',null],moves});
   const {line} = replayLine([null,'aa',null],true,read,()=>assert.fail('automatic reply'));
   assert.deepEqual(line.map(s=>s.moves),[[],[null],[null,'aa'],[null,'aa',null]]);
+});
+
+test('only analysis accepts partial scores and orders them for the player to move', () => {
+  const state = {
+    turn: 'W', result: 'Unknown', initial: null, legal_moves: ['aa', 'ab', 'ac', null],
+    initial_progress: [['aa', {result:'Alive'}], ['pass', {result:'Ko', ko:['0','1','0','0']}],
+      ['ab', {result:'Dead'}]],
+  };
+  const partial = evaluatedMoves(state, 'B', true);
+  assert.equal(partial.incomplete, true);
+  assert.deepEqual(partial.initial, [['ab','Dead'], ['pass','Ko(0,1,0,0)'], ['aa','Alive']]);
+  assert.deepEqual([...partial.marks], [['ab','best'], ['pass','ko'], ['aa','loss']]);
+  assert.equal(partial.best, undefined);
+  assert.throws(() => evaluatedMoves(state, 'B', false), /Incomplete move evaluation/);
+});
+
+test('a search with no scored moves differs from a settled position', () => {
+  const state = {turn:'B', result:'Alive', legal_moves:[null], initial:null};
+  const partial = evaluatedMoves(state, 'B', true);
+  assert.equal(partial.incomplete, true);
+  assert.deepEqual(partial.initial, []);
+  assert.throws(() => evaluatedMoves(state, 'B', false), /Incomplete move evaluation/);
+  const settled = {...state, legal_moves:[], initial:[]};
+  assert.equal(evaluatedMoves(settled, 'B', true).incomplete, false);
+  assert.deepEqual(evaluatedMoves(settled, 'B', false).best, []);
 });

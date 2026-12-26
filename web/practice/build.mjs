@@ -64,7 +64,9 @@ function buildSite(wasm, root) {
   const cards = [];
   mkdirSync(out,{recursive:true});
   for (const name of ['worker.js','practice.css','analysis.js']) copyFileSync(new URL(name,import.meta.url),join(out,name));
-  copyFileSync(new URL('../browser/practice-reply.js',import.meta.url),join(root,'practice-reply.js'));
+  for (const name of ['practice-reply.js','practice-evaluation.js']) {
+    copyFileSync(new URL('../browser/'+name,import.meta.url),join(root,name));
+  }
   mkdirSync(join(out,'play'),{recursive:true});
   writeFileSync(join(out,'play/index.html'),page({
     title:{ja:'練習', en:'Practice'}, width:0,
@@ -87,7 +89,7 @@ function buildReview(wasm, binary, dir, target) {
   const worker = [
     read('../dist-static/wasm/tsumego_wasm.js').split('async function __wbg_init(')[0],
     read('../browser/initial-values.js'),read('../browser/practice-reply.js'),
-    read('../browser/move-evaluation.js'),read('analysis.js'),read('worker.js'),
+    read('../browser/move-evaluation.js'),read('analysis.js'),read('../browser/practice-evaluation.js'),read('worker.js'),
   ].join('\n').replace(/^import .* from .*;$/gm,'').replace(/^export /gm,'')
     .replace('init({memory})',()=>`initSync({module:Uint8Array.from(atob('${binary.toString('base64')}'),c=>c.charCodeAt(0)),memory})`);
   const notices = read('../dist-static/third-party-licenses.html').split('<main')[1].split('</main>')[0];

@@ -34,14 +34,39 @@ function showKoDetails(value) {
 
 function select(n, shared) {
   announce('');
-  worker?.terminate();
+  stopWorker();
   analysis = null;
   index = (n + puzzles.length) % puzzles.length;
   puzzle = puzzles[index];
   el('pick').selectedIndex = index;
   editingReply = false;
+  history = [{moves:[], board:Array.from(puzzle.stones, c => c==='.' ? null : {color:c})}];
+  if (!shared && !custom && location.protocol.startsWith('http')) {
+    window.history.replaceState(null,'','#'+puzzle.id);
+  }
+  busy = true;
+  failed = false;
+  render();
+  const restore = shared && (shared.analysis ? 'analysis' : 'practice');
+  requestPosition({moves:shared?.moves ?? [], restore});
+}
+
+function stopWorker() {
+  worker?.terminate();
+  worker = null;
+}
+
+function requestPosition(request) {
+  if (!worker) {
+    worker = createWorker();
+    request = {...request, sgf:puzzle.sgf, setup:puzzle.setup, plan:puzzle.plan,
+      initialValue:history[0].current?.value};
+  }
+  worker.postMessage(request);
+}
+
+function createWorker() {
   const w = new Worker('../worker.js', {type:'module'});
-  worker = w;
   w.onerror = () => { if (worker === w) error(); };
   let replyReady;
   w.onmessage = async ({data}) => {
@@ -50,8 +75,7 @@ function select(n, shared) {
     if (data.error) return error();
     if (data.restored) {
       const restored = data.restored;
-      if (shared.analysis) {
-        history = [restored.line[0]];
+      if (data.restore === 'analysis') {
         analysis = {id: ++nextAnalysisId, line: restored.line, editingReply: false};
       } else {
         history = restored.line;
@@ -79,17 +103,12 @@ function select(n, shared) {
     }
     busy = false;
     state.current = data.current;
+    // Wasm linear memory cannot shrink below its stop threshold. Keep the
+    // result and start the next request with a fresh instance.
+    if (state.current.incomplete) stopWorker();
     render();
   };
-  history = [{moves:[], board:Array.from(puzzle.stones, c => c==='.' ? null : {color:c})}];
-  if (!shared && !custom && location.protocol.startsWith('http')) {
-    window.history.replaceState(null,'','#'+puzzle.id);
-  }
-  busy = true;
-  failed = false;
-  render();
-  const restore = shared && (shared.analysis ? 'analysis' : 'practice');
-  w.postMessage({sgf:puzzle.sgf, setup:puzzle.setup, plan:puzzle.plan, moves:shared?.moves ?? [], restore});
+  return w;
 }
 
 function error() {
@@ -102,7 +121,7 @@ function error() {
 function play(move) {
   const state = line().at(-1);
   const current = editingReply ? state.beforeReply : state.current;
-  if (busy || failed || !current?.best.length || !current.legal.includes(move)) return;
+  if (busy || failed || !current?.legal.includes(move)) return;
   let next;
   if (editingReply) {
     editingReply = false;
@@ -120,7 +139,7 @@ function play(move) {
   }
   busy = true;
   render();
-  worker.postMessage({moves:next,afterMistake:line().at(-1).wrong,analysis:analysis?.id});
+  requestPosition({moves:next,afterMistake:line().at(-1).wrong,analysis:analysis?.id});
 }
 
 function verdict(current, solved, variation) {
@@ -150,7 +169,7 @@ function renderStatus(current, moves, white) {
   const status = analysis && current?.initial ? current.value[0] : null;
   const marks = status ? current.marks : null;
   const note = el('solve-note');
-  const settled = !!status && !current.initial.length;
+  const settled = !!status && !current.legal.length;
   el('play').classList.toggle('analyzing', !!analysis);
   el('practice-count').hidden = !!analysis;
   if (analysis) {
@@ -163,14 +182,18 @@ function renderStatus(current, moves, white) {
   renderResult(analysis && busy ? 'Analyzing' : status);
   const settledKo = settled && status === 'Ko' ? current.value.slice(1) : null;
   renderValues(size, status ? current.initial : [], marks, settledKo);
-  note.hidden = !settled || !!settledKo;
+  const incomplete = status && current.incomplete;
+  note.hidden = !incomplete && (!settled || !!settledKo);
   note.classList.toggle('settled', settled);
-  note.textContent = note.hidden ? '' : settledMessage();
+  note.textContent = incomplete
+    ? t('探索上限に達したため、一部の手の評価は未確定です。', 'Search limit reached. Some moves remain unevaluated.')
+    : note.hidden ? '' : settledMessage();
   return marks;
 }
 
 let answerVisible = false;
 function render(showAnswer=false) {
+  showAnswer = showAnswer && !analysis;
   answerVisible = showAnswer;
   const state = line().at(-1);
   const {wrong,board} = state;
@@ -188,7 +211,7 @@ function render(showAnswer=false) {
   (analysis ? analysisTab : practiceTab).setAttribute('aria-current','page');
   (analysis ? practiceTab : analysisTab).removeAttribute('aria-current');
   el('play').classList.toggle('editing', editingReply);
-  const ended = !!current && !current.best.length;
+  const ended = !!current && !current.legal.length;
   const variation = !analysis && ended && history.some(s => s.beforeReply && s.moves.at(-1) !== s.autoReply);
   const graded = !analysis && ended && moves.length > 0 && !failed && !variation;
   const solved = graded && !wrong;
@@ -259,7 +282,7 @@ function showPosition() {
   const state = line().at(-1);
   if (analysis && !state.current.initial) {
     busy = true;
-    worker.postMessage({moves: state.moves, analysis: analysis.id});
+    requestPosition({moves: state.moves, analysis: analysis.id});
   }
   render();
 }
@@ -272,6 +295,9 @@ el('open-analysis').onclick=()=>{
 };
 el('active-practice').onclick=()=>{
   announce('');
+  // Analysis links have no graded history. Start practice at the root.
+  if (!history[0].current) return select(index);
+  if (busy) stopWorker();
   editingReply = analysis.editingReply;
   analysis = null;
   busy = failed = false;
@@ -280,6 +306,7 @@ el('active-practice').onclick=()=>{
 el('reset').onclick=()=>{
   if (!analysis) return select(index);
   announce('');
+  if (busy) stopWorker();
   analysis.id = ++nextAnalysisId;
   analysis.line.length = 1;
   busy = failed = false;

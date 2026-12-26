@@ -39,6 +39,16 @@ for (const {id: collection} of catalog()) {
   assert.deepEqual(result.current.value, root.current.value);
   assert.equal(result.current.initial.length, result.current.legal.length);
   assert.equal(result.current.marks.size, result.current.legal.length);
+  // Analysis links validate the line without requiring scores for prior
+  // positions. The final position has no legal moves and a complete table.
+  const moves = plans[first.id].shortest;
+  await self.onmessage({data: {sgf: first.sgf, plan: first.plan, moves, restore: 'analysis'}});
+  assert.equal(response.restored.line.length, moves.length + 1);
+  assert(response.restored.line.every(state => state.current.initial === undefined));
+  const end = await send({moves, analysis: 2}, first.id);
+  assert.deepEqual(end.current.legal, []);
+  assert.deepEqual(end.current.initial, []);
+  assert.equal(end.current.incomplete, false);
   for (const {id, sgf, plan} of puzzles) {
     const line = plans[id].shortest;
     let {current} = await send({sgf, plan, moves: []}, id);

@@ -1,7 +1,7 @@
 import init, { preview_sgf, preview_continuation, set_memory_stop } from '../wasm/tsumego_wasm.js';
-import { bestMoves, chooseReply, historyKey } from '../practice-reply.js';
+import { chooseReply, historyKey } from '../practice-reply.js';
 import { replayLine } from './analysis.js';
-import { moveEvaluation } from '../move-evaluation.js';
+import { evaluatedMoves } from '../practice-evaluation.js';
 import { compareValues, initialValueText } from '../initial-values.js';
 
 const memory = new WebAssembly.Memory({ initial: 544, maximum: 4096 });
@@ -16,24 +16,18 @@ function position(moves, played, analyze = false) {
   // every legal move, including moves outside the reply table.
   const stored = analyze ? undefined : plan?.book[historyKey(moves)];
   const state = stored ? played ?? replay(moves) : replay(moves, 'initial-values');
-  const best = stored ?? bestMoves(state);
+  const movesInfo = stored ? {best: stored} : evaluatedMoves(state, defender, analyze);
   const result = stored ? plan.value : state;
-  if (stored && (best.some(m => !state.legal_moves.includes(m)) ||
-      (!best.length !== !state.legal_moves.length) ||
+  if (stored && (stored.some(m => !state.legal_moves.includes(m)) ||
+      (!stored.length !== !state.legal_moves.length) ||
       (state.result && initialValueText(state) !== initialValueText(result)))) {
     throw new Error('Inconsistent practice plan');
   }
   const value = result.result === 'Ko' ? ['Ko', ...result.ko] : [result.result];
-  if (!moves.length) initialKo = result.result === 'Ko' ? {...result, turn: state.turn} : null;
-  const betterKo = !best.length && result.result === 'Ko' && !!initialKo &&
+  if (!analyze && !moves.length) initialKo = result.result === 'Ko' ? {...result, turn: state.turn} : null;
+  const betterKo = !state.legal_moves.length && result.result === 'Ko' && !!initialKo &&
     compareValues(initialKo, result) * (initialKo.turn === defender ? 1 : -1) > 0;
-  const current = { best, turn: state.turn, board: state.board, value, legal: state.legal_moves, revisits: state.revisits, betterKo };
-  if (!stored) {
-    current.initial = state.initial;
-    current.marks = new Map(state.initial.map(([point, score]) =>
-      [point, moveEvaluation(state, score, state.turn === defender)]));
-  }
-  return current;
+  return { ...movesInfo, turn: state.turn, board: state.board, value, legal: state.legal_moves, revisits: state.revisits, betterKo };
 }
 
 function respond(moves, current, afterMistake) {
@@ -55,12 +49,22 @@ self.onmessage = async ({data}) => {
       defender = board[y*size+x].color;
       setup = JSON.stringify({board, size, targets, turn, move_points});
       plan = data.plan;
+      // A fresh worker may resume practice after an interrupted analysis.
+      initialKo = data.initialValue?.[0] === 'Ko'
+        ? {result: 'Ko', ko: data.initialValue.slice(1), turn} : null;
     }
     const {moves, analysis} = data;
     if (data.restore) {
       if (moves.length) replay(moves);
-      const restored = replayLine(moves, data.restore === 'analysis', path => position(path), respond);
-      self.postMessage({restored});
+      // A shared analysis has no grades. Replay its history without solving
+      // each prefix, then let the UI request the displayed position.
+      const analyze = data.restore === 'analysis';
+      const read = analyze ? path => {
+        const {board, legal_moves, revisits} = replay(path);
+        return {board, legal: legal_moves, revisits};
+      } : path => position(path);
+      const restored = replayLine(moves, analyze, read, respond);
+      self.postMessage({restored, restore: data.restore});
       return;
     }
     let played;
