@@ -58,21 +58,22 @@ main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px}
     display: grid;
     grid-template-columns: minmax(0, 1.45fr) minmax(20rem, 1fr);
     align-items: center;
-    grid-template-rows: auto auto auto auto 1fr auto;
+    grid-template-rows: auto auto 1fr auto;
     gap: .75rem 1.75rem;
     margin-block: 2rem;
   }
   .practice-page .collection-heading, #practice-modes, .practice-page .pager { margin: 0; }
-  .practice-page .pager { grid-column: 2; grid-row: 3; }
+  .practice-page .pager { flex: 1; max-width: 20rem; min-width: 0; }
   .pager button { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; padding: 0; }
   .practice-page > section { display: contents; }
-  #play .board-scroll { grid-column: 1; grid-row: 3 / 6; }
-  #play #board-top { display: block; grid-column: 2; grid-row: 4; min-width: 0; }
+  #play .board-scroll { grid-column: 1; grid-row: 2 / 4; }
+  #play #board-top { display: block; grid-column: 2; grid-row: 2; min-width: 0; }
   #play-bar { margin-bottom: .75rem; }
-  .practice-actions { grid-column: 2; grid-row: 5; align-self: start; }
-  .practice-page #continuation-controls { grid-row: 6; }
+  .practice-actions { grid-column: 2; grid-row: 3; align-self: start; }
+  .practice-page #continuation-controls { grid-row: 4; }
 }
 @media (min-width:48rem) and (max-width:54rem) {
+  .pager select { padding-inline: .375rem 1.625rem; }
   .board-tools-row { column-gap: .35rem; }
   .move-choice { min-width: 4.75rem; }
   #controls button:not([hidden]) { flex-direction: column; gap: .15rem; font-size: .8rem; }
