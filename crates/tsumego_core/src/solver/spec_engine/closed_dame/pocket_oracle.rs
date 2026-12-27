@@ -562,7 +562,26 @@ fn check_enclosed_corner(width: usize) {
                 grid.eye_region_liberties(target, room, liberties, neighbors),
                 shared
             );
-            assert_eq!(defensive_dame(&grid, board, real, region) & shared, 0);
+            // Only complete dame components are disjoint from eye-bearing
+            // regions. A point omitted by the move filter may share a
+            // component with an eye, but cannot be that eye itself.
+            let whole = defensive_dame(&grid, board, real, 0, region);
+            assert_eq!(whole & shared, 0);
+            let mut expected_dame = whole;
+            for p in points(liberties & region) {
+                if grid.edges[p] & real != 0
+                    && points(grid.edges[p] & !(target | real)).all(|q| {
+                        (1 << q) & empty & region != 0
+                            && grid.edges[q] & target != 0
+                            && grid.edges[q] & real != 0
+                    })
+                {
+                    expected_dame |= 1 << p;
+                }
+            }
+            let omitted = defensive_dame(&grid, board, real, goal, region);
+            assert_eq!(omitted, expected_dame);
+            assert_eq!(omitted & eyes, 0);
             let joined = grid.virtual_target(board, target, liberties, real, neighbors);
             let mut expected = target;
             let mut others = board.stones(Side::Defense) & !target;

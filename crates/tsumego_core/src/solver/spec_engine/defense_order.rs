@@ -1,39 +1,66 @@
 //! Dame for both sides, defensive move restrictions and ordering.
 use super::{points, Bits, Board, Child, Grid, Move, Side};
 
-/// Defense cannot fill dame in the reduced search, even on unmarked chains.
-pub(super) fn defensive_dame(grid: &Grid, board: Board, wall: Bits, region: Bits) -> Bits {
-    let mut dame = 0;
-    for_each_dame_region(grid, board, wall, region, |_, area| dame |= area);
-    dame
+/// Evaluate the full move area before intersecting with the search candidates.
+/// A point is shared when it touches both this chain and the attacking wall.
+fn for_each_dame_chain(
+    grid: &Grid,
+    board: Board,
+    wall: Bits,
+    goals: Bits,
+    candidates: Bits,
+    mut visit: impl FnMut(Bits, Bits),
+) {
+    let available = grid.region & !board.occupied() & grid.adjacent(wall);
+    let defenders = board.stones(Side::Defense);
+    let mut remaining = grid.adjacent(available & candidates) & defenders;
+    while let Some(point) = points(remaining).next() {
+        let chain = grid.block(point, defenders);
+        remaining &= !chain;
+        let shared = available & grid.adjacent(chain);
+        let outside = grid.on_board & !(chain | wall | shared);
+        let exposed = shared & grid.adjacent(outside);
+        // All chains qualify for whole-region dame. Only the sole target
+        // gets the point test. Merged chains can carry several markers.
+        let sole_target = goals != 0 && goals & !chain == 0;
+        let excluded = if exposed != 0 && !sole_target {
+            grid.connected(exposed, shared)
+        } else {
+            exposed
+        };
+        let dame = shared & candidates & !excluded;
+        if dame != 0 {
+            visit(dame, shared & candidates & excluded);
+        }
+    }
 }
 
-/// Keep one dame per defending chain unless the attacker can fill
-/// another liberty of that chain from the external wall.
-pub(super) fn redundant_attack_dame(grid: &Grid, board: Board, wall: Bits, region: Bits) -> Bits {
-    let mut chains = 0;
-    let mut first = 0;
-    let mut dame = 0;
-    for_each_dame_region(grid, board, wall, region, |chain, area| {
-        if chains & chain == 0 {
-            chains |= chain;
-            first |= area & area.wrapping_neg();
-        }
-        dame |= area;
-    });
-    if first == 0 {
-        return 0;
-    }
+/// Defense cannot fill dame in the reduced search, even on unmarked chains.
+pub(super) fn defensive_dame(
+    grid: &Grid,
+    board: Board,
+    wall: Bits,
+    goals: Bits,
+    region: Bits,
+) -> Bits {
+    let mut omitted = 0;
+    for_each_dame_chain(grid, board, wall, goals, region, |dame, _| omitted |= dame);
+    omitted
+}
 
-    // Exclude every dame region before looking for alternatives. A point
-    // on the wall is legal and cannot be the point of a ko recapture.
-    let other = grid.adjacent(wall) & region & !board.occupied() & !dame;
-    let touched = grid.adjacent(other) & chains;
-    if touched != 0 {
-        let covered = grid.connected(touched, chains);
-        first &= !grid.adjacent(covered);
-    }
-    dame & !first
+/// Keep the first dame only when no other wall liberty of this chain survives.
+pub(super) fn redundant_attack_dame(
+    grid: &Grid,
+    board: Board,
+    wall: Bits,
+    goals: Bits,
+    region: Bits,
+) -> Bits {
+    let mut omitted = 0;
+    for_each_dame_chain(grid, board, wall, goals, region, |dame, other| {
+        omitted |= if other == 0 { dame & (dame - 1) } else { dame };
+    });
+    omitted
 }
 
 /// Empty plays in a one- or two-point pocket of a single target chain.
@@ -72,39 +99,6 @@ pub(super) fn small_target_eyes(grid: &Grid, board: Board, goals: Bits) -> Bits 
         }
     }
     eyes
-}
-
-fn for_each_dame_region(
-    grid: &Grid,
-    board: Board,
-    wall: Bits,
-    candidates: Bits,
-    mut visit: impl FnMut(Bits, Bits),
-) {
-    let empty = grid.on_board & !board.occupied();
-    let wall_neighbors = grid.adjacent(wall);
-    let defenders = board.stones(Side::Defense);
-    let available = empty & grid.region;
-    // Visit by first candidate in row-major order. Test the whole component
-    // in XQ so a reduced search area cannot create a new dame region.
-    let mut remaining = available & wall_neighbors & candidates;
-    while let Some(point) = points(remaining).next() {
-        let area = grid.block(point, available);
-        remaining &= !area;
-        if area & !wall_neighbors != 0 {
-            continue;
-        }
-        let boundary = grid.adjacent(area) & !area;
-        let surrounding_defenders = boundary & defenders;
-        if surrounding_defenders == 0 || boundary & !(defenders | wall) != 0 {
-            continue;
-        }
-        let first = surrounding_defenders.trailing_zeros() as usize;
-        let chain = grid.block(first, defenders);
-        if surrounding_defenders & !chain == 0 && area & !grid.adjacent(chain) == 0 {
-            visit(chain, area & candidates);
-        }
-    }
 }
 
 pub(super) fn prefer_defensive_progress(grid: &Grid, children: &mut [Child]) {
@@ -176,7 +170,7 @@ mod tests {
 
     fn dame_regions(grid: &Grid, board: Board) -> Bits {
         let wall = grid.current_walls(board)[Side::Attack as usize];
-        defensive_dame(grid, board, wall, grid.region)
+        defensive_dame(grid, board, wall, 0, grid.region)
     }
 
     #[test]

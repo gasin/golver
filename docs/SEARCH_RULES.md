@@ -43,12 +43,12 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 
 ## Proof status
 
-**Assumed** means the solver relies on preservation. **Open** means there is local evidence but the full argument with history is missing. Both categories have outstanding proof obligations.
+**Assumed** means the solver relies on preservation. **Open** means there is local evidence but the full argument with history is missing. **Experimental** marks rules enabled by default with specific unresolved concerns about preservation.
 
 | ID | Rule | Status | Open question |
 | --- | --- | --- | --- |
-| D1 | [Skip defensive dame](#defensive-dame) | Assumed | Does a preserving strategy exist after fixing each first move? |
-| D2 | [Keep at most one attacking dame per defending chain](#attacking-dame) | Assumed | Can a wall play or a fixed order change revisits or ko values? |
+| D1 | [Skip defensive dame](#defensive-dame) | Experimental | Does a preserving strategy exist after fixing each first move? |
+| D2 | [Keep at most one attacking dame per defending chain](#attacking-dame) | Experimental | Can a wall play or a fixed order change revisits or ko values? |
 | D3 | [Skip defensive fills in small pockets](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
 | R1 | [Skip disconnected regions](#external-walls-and-search-area) | Open | Remote play may affect board equality and pass consumption |
 | R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
@@ -103,8 +103,8 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
 | A1, K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
 | L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
-| D1 | Skip all defensive dame, including those on unmarked chains |
-| D2 | Group dame by current defending chain, regardless of markers. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
+| D1 | Skip whole-region dame for any chain and point dame for the sole target |
+| D2 | Use the same two scopes as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
 | D3 | Exactly one marker must remain, even if several markers now share a chain |
 | R1 | Flood from all surviving markers. Distinct components can both contain targets |
 | R2 | Keep a play reachable from any current marker after the proposed cut |
@@ -194,6 +194,11 @@ Assume that replacing the successor by this layout preserves its value under the
 
 ### Dame regions
 
+The default search applies D1 on defense and D2 on attack. Both use the following tests on the current board.
+
+- **Any chain.** Apply the whole-region test to every defending chain, including unmarked chains.
+- **Sole target.** Apply the additional point test only to a chain $C$ containing all surviving markers, $\varnothing \ne G \subseteq C$. While targets are separate, no chain qualifies. After they merge or only one survives, that chain qualifies.
+
 A maximal component $R$ of $E \cap M$ is a **dame region** if every point touches both the attacking wall and the same defending chain $C$, and these stones account for its entire on-board boundary.
 
 ```math
@@ -201,9 +206,17 @@ R \subseteq N(W_A) \cap N(C),
 \qquad \partial R \subseteq W_A \cup C
 ```
 
-All points in $R$ are dame. They are **target dame** if $C \cap G \ne \varnothing$. The same test applies at board edges. See [walls](../crates/tsumego_core/src/solver/spec_engine.rs) and [dame](../crates/tsumego_core/src/solver/spec_engine/defense_order.rs).
+Write $\mathrm{Comp}(D)$ for the current defending chains. For the sole target chain $C$, test **target dame** point by point. Let $P_C$ contain its empty liberties in the move area adjacent to the attacking wall.
 
-Write $\mathrm{Comp}(D)$ for all current defending chains. For each such chain $C$, let $D_C$ be the union of its dame regions intersected with the reduced search area. Test the whole component in $E \cap M$ before intersecting it with the search area. Markers do not affect this test.
+```math
+P_C = E \cap M \cap N(C) \cap N(W_A),\qquad
+D_C = M_{\mathrm{search}} \cap
+\lbrace p \in P_C \mid N(\lbrace p\rbrace) \subseteq C \cup W_A \cup P_C \rbrace
+```
+
+Use all of $P_C$ when checking neighbors, even if a neighbor fails the final test. Only on-board neighbors count. For every other chain, $D_C$ is the union of its dame regions intersected with the search area. In both cases apply the search area restriction last.
+
+D1 and D2 are experimental for both whole regions and individual points. A point omitted by the additional test can share a component with an eye candidate. Never discard the entire component in a terminal test on that basis.
 
 ### Small pockets
 
@@ -238,9 +251,9 @@ For each defending chain $C$, including unmarked chains, find its non-dame liber
 F_C = (E \cap M_{\mathrm{search}} \cap N(C) \cap N(W_A)) \setminus D_C
 ```
 
-If $F_C$ is nonempty, D2 skips all of $D_C$ and passes every move in $F_C$ to R2. Otherwise it keeps the first point of $D_C$ in row-major order from the upper left, if any. Two disjoint dame regions touching the same chain cannot substitute for one another in $F_C$. A liberty shared by several chains can qualify for each of them.
+If $F_C$ is nonempty, D2 skips all of $D_C$ and passes every move in $F_C$ to R2. Otherwise it keeps the first point of $D_C$ in row-major order from the upper left, if any. No point in $D_C$ can count as an alternative in $F_C$. A liberty shared by several chains can qualify for each of them.
 
-Recompute the groups after each move. Separate dame regions on the same chain share one choice. When two chains connect, apply the test to the merged chain.
+Recompute the groups after each move. All dame points on the same chain share one choice. When two chains connect, apply the test to the merged chain.
 
 Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every point in $D_C$ or $F_C$ connects to the attacking wall and retains an external liberty. These plays are legal regardless of ko resource availability.
 

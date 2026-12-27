@@ -80,6 +80,7 @@ GOLVER_MULTI_CASES=/tmp/golver-multi.txt cargo test --release --locked -p tsumeg
 | --- | --- | --- |
 | D1 | `defending_dame` | Exclude dame on marked and unmarked chains. Keep every legal first move, including after trial play |
 | D2 | `attack_dame` | Keep one dame per chain unless a non-dame liberty of that chain touches the attacking wall inside the search area. Test disconnected dame, unmarked chains and merges. Report every legal first move and preserve separate ko recaptures |
+| D1, D2 | `point_dame` | Check both sides before and after target chains merge. Keep moves next to potential eyes and report all legal first moves even when the search omits them |
 | D3 | `small_target_eyes` | Keep fills and captures with multiple surviving markers, including after a merge. Resume pruning at one marker. Trial moves and first moves remain legal |
 | R1 | `outside_the_search_region` | First moves include legal placements outside the reduced area |
 | R2 | `wall_cut` | Check chains absorbed by a wall extension, competing cuts, multiple markers, all first moves and trial play |
