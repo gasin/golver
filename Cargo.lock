@@ -774,6 +774,7 @@ name = "tsumego_core"
 version = "0.1.0"
 dependencies = [
  "hashbrown",
+ "serde_json",
  "smallvec",
  "thiserror",
 ]

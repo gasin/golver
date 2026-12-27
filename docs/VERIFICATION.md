@@ -22,6 +22,17 @@ Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that e
 
 ### Replayed roots
 
+Run `cargo test --release -p tsumego_core wall_replies_preserve_exact_values_after_replay`
+with default features to compare D4 and D5 disabled, D4 alone and both enabled.
+The four [wall fixtures](../fixtures/tsumego-spec.json) cover a capture, a single
+dame, a connected area and a distant wall connection. Each starts from the
+diagram and replays `prefix` (`null` means pass). The pair `wall_reply` gives the
+defensive move and the wall extension. Check that the intended rule removes the
+move from search while its exact value remains available in the legal move list.
+The expected root and all move values were recorded with D4 and D5 disabled.
+These comparisons test agreement on the selected histories and do not prove
+dominance for arbitrary histories.
+
 Run `replayed_ko_keeps_bans_resources_and_revisits_for_all_replies` to compare all three modes after trial moves. The test includes an empty prefix, two passes, four passes and ko recaptures. It compares each legal move with a separate continuation and replays the returned line to its terminal value.
 
 Compare dynamic expansion with direct df-pn using `registered_and_graph_free_dfpn_agree_after_a_replayed_move`. Run `a_late_proof_cannot_cross_an_active_ancestor` and `child_proofs_respect_revisits_resets_and_the_active_ko_phase` to check proof reuse. Run `detail_budget_can_expire_after_the_value_is_known` to distinguish incomplete output from an unknown value.

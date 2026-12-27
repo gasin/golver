@@ -5,6 +5,10 @@ use engine::Bypass;
 
 const REFERENCE: Bypass = Bypass {
     moves: true,
+    #[cfg(feature = "wall-dame")]
+    wall_dame: true,
+    #[cfg(feature = "wall-dame-areas")]
+    wall_dame_areas: true,
     regions: true,
     enclosure: true,
     bent_four: true,
@@ -62,6 +66,138 @@ fn values(game: &mut Game, prefix: &[Option<Point>], bypass: Bypass) -> Option<S
     legal.sort_by_key(|p| p.map(|q| (q.y, q.x)));
     assert!(result.initial.iter().map(|(p, _)| *p).eq(legal));
     Some(result)
+}
+
+#[test]
+fn wall_replies_preserve_exact_values_after_replay() {
+    use serde_json::{json, Value as Json};
+
+    fn exact(v: Value) -> Json {
+        match v {
+            Value::Ko(parts) => json!(parts.map(|r| r.to_string())),
+            _ => json!(v.status_name()),
+        }
+    }
+
+    let fixtures: Vec<Json> =
+        serde_json::from_str(include_str!("../../../../../fixtures/tsumego-spec.json")).unwrap();
+    for id in ["wall-capture", "wall-single", "wall-area", "wall-distant"] {
+        let f = fixtures.iter().find(|f| f["id"] == id).unwrap();
+        let rows = f["board"].as_array().unwrap();
+        let mut board = Board::new(rows.len() as u8);
+        for (y, row) in rows.iter().enumerate() {
+            for (x, cell) in row.as_str().unwrap().bytes().enumerate() {
+                let color = match cell {
+                    b'B' => Color::Black,
+                    b'W' => Color::White,
+                    b'.' => continue,
+                    _ => panic!("invalid board in {id}"),
+                };
+                board.set(
+                    Point::new(x as u8, y as u8),
+                    Some(Stone {
+                        color,
+                        fixed: false,
+                    }),
+                );
+            }
+        }
+        let turn = match f["turn"].as_str().unwrap() {
+            "B" => Color::Black,
+            "W" => Color::White,
+            _ => panic!("invalid turn in {id}"),
+        };
+        let point = |q: &Json| {
+            let [p]: [Point; 1] = points(q.as_str().unwrap()).try_into().unwrap();
+            p
+        };
+        let list = |key: &str| {
+            f[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(point)
+                .collect::<Vec<_>>()
+        };
+        let mut game = Game::new(&board, turn, &list("targets"), &list("move_points")).unwrap();
+        let prefix: Vec<_> = f["prefix"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|q| (!q.is_null()).then(|| point(q)))
+            .collect();
+        let [x, y]: [Point; 2] = list("wall_reply").try_into().unwrap();
+        let mut exchange = prefix.clone();
+        exchange.extend([Some(x), Some(y)]);
+        let after = game.continue_after(&exchange, 100_000, None).unwrap();
+        assert_eq!(
+            after.board.cell(x).unwrap().is_none(),
+            id == "wall-capture",
+            "{id}"
+        );
+        assert_eq!(
+            x.x.abs_diff(y.x) + x.y.abs_diff(y.y) > 1,
+            id == "wall-distant",
+            "{id}"
+        );
+
+        // Only change the wall rules. Omission from the search must not remove
+        // a legal move from InitialValues or alter its history-dependent value.
+        let off = Bypass {
+            #[cfg(feature = "wall-dame")]
+            wall_dame: true,
+            ..Bypass::default()
+        };
+        let modes = [
+            ("off", off, true),
+            #[cfg(feature = "wall-dame")]
+            (
+                "D4",
+                Bypass {
+                    #[cfg(feature = "wall-dame-areas")]
+                    wall_dame_areas: true,
+                    ..Bypass::default()
+                },
+                matches!(id, "wall-area" | "wall-distant"),
+            ),
+            #[cfg(feature = "wall-dame-areas")]
+            ("D4+D5", Bypass::default(), false),
+        ];
+        for (mode, bypass, keep) in modes {
+            game.grid.bypass = bypass;
+            let candidates = game
+                .new_search(100_000, ProofMode::Disabled)
+                .candidates_after(game.root, &game.engine_moves(&prefix).unwrap());
+            assert_eq!(
+                candidates.into_iter().any(|m| game.movement(m) == Some(x)),
+                keep,
+                "{id} {mode}"
+            );
+            let result = values(&mut game, &prefix, bypass).expect("complete initial values");
+            assert!(
+                result.initial.iter().any(|(q, _)| *q == Some(x)),
+                "{id} {mode}"
+            );
+            assert_eq!(exact(result.value), f["value"], "{id} {mode}");
+            let mut initial = json!({});
+            for (q, v) in result.initial {
+                let key = q.map_or_else(
+                    || "pass".to_owned(),
+                    |p| format!("{}{}", char::from(b'a' + p.x), char::from(b'a' + p.y)),
+                );
+                initial[key] = exact(v);
+            }
+            assert_eq!(initial, f["initial"], "{id} {mode}");
+            let root = game
+                .continue_after(&prefix, 100_000, Some(OutputMode::Value))
+                .unwrap()
+                .report
+                .unwrap()
+                .solution
+                .unwrap();
+            assert_eq!(root.value, result.value, "{id} {mode}");
+        }
+    }
 }
 
 const FOUR_CHAINS: &str =

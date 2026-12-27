@@ -114,10 +114,14 @@ impl BoardContext {
         #[cfg(feature = "wall-dame")]
         if c.turn == Side::Defense {
             #[cfg(test)]
-            if self.grid.bypass.moves {
+            if self.grid.bypass.moves || self.grid.bypass.wall_dame {
                 return kept;
             }
             let kept = kept & !self.wall_dame_omissions(c, walls[0], kept, region);
+            #[cfg(all(test, feature = "wall-dame-areas"))]
+            if self.grid.bypass.wall_dame_areas {
+                return kept;
+            }
             #[cfg(feature = "wall-dame-areas")]
             let kept = kept & !defense_order::new_wall_dame(&self.grid, c, walls[0], kept, region);
             return kept;
