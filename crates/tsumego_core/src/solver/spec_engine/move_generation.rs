@@ -110,7 +110,81 @@ impl BoardContext {
             Side::Attack => candidates,
             Side::Defense => region,
         };
-        candidates & !self.behind_wall_cut(c, walls, candidates, extensions)
+        let kept = candidates & !self.behind_wall_cut(c, walls, candidates, extensions);
+        #[cfg(feature = "wall-dame")]
+        if c.turn == Side::Defense {
+            #[cfg(test)]
+            if self.grid.bypass.moves {
+                return kept;
+            }
+            let kept = kept & !self.wall_dame_omissions(c, walls[0], kept, region);
+            #[cfg(feature = "wall-dame-areas")]
+            let kept = kept & !defense_order::new_wall_dame(&self.grid, c, walls[0], kept, region);
+            return kept;
+        }
+        kept
+    }
+
+    /// Experimental only. With no current ban, look for a permanent attack
+    /// reply that erases the play or leaves just a defensive dame fill.
+    /// This is a board test, not a proof of dominance under revisit scoring.
+    #[cfg(feature = "wall-dame")]
+    fn wall_dame_omissions(&self, c: Config, wall: Bits, kept: Bits, region: Bits) -> Bits {
+        debug_assert!(c.turn == Side::Defense && c.ban.is_none());
+        let grid = &self.grid;
+        let b = c.board;
+        let empty = grid.on_board & !b.occupied();
+        let replies = region & empty & grid.adjacent(wall);
+        let defense = b.stones(Side::Defense);
+        let attack = b.stones(Side::Attack);
+        let mut omitted = 0;
+        for x in points(kept & empty & grid.adjacent(replies)) {
+            // Restrict the trial to a single exit. Check the whole board,
+            // including outside liberties, not just the pruned move domain.
+            let neighbors = grid.edges[x];
+            let exit = neighbors & empty;
+            if !exit.is_power_of_two() {
+                continue;
+            }
+            let y = exit.trailing_zeros() as usize;
+            let point = 1 << x;
+            // Do not allow y to capture any pre-existing defender.
+            if grid.edges[y] & defense != 0
+                && grid
+                    .place(b, Side::Attack, y)
+                    .map(|a| a.stones(Side::Defense))
+                    != Some(defense)
+            {
+                continue;
+            }
+            let friends = neighbors & defense;
+            let mutable = neighbors & attack & !wall;
+            if friends == 0 {
+                // x has only y as a liberty unless it captures an attacker.
+                if mutable == 0
+                    || grid
+                        .place(b, Side::Defense, x)
+                        .map(|a| a.stones(Side::Attack))
+                        == Some(attack)
+                {
+                    omitted |= point;
+                }
+                continue;
+            }
+            // Single-point defensive_dame after y. Any adjacent mutable
+            // attacker must join y, so it has liberty y when x is played.
+            if mutable != 0 && mutable & !grid.connected(exit, attack & !wall) != 0 {
+                continue;
+            }
+            let chain = grid.block(friends.trailing_zeros() as usize, defense);
+            if friends & !chain == 0
+                && chain & c.goals == 0
+                && grid.adjacent(chain) & empty & !(point | exit) != 0
+            {
+                omitted |= point;
+            }
+        }
+        omitted
     }
 
     /// Skip moves cut off from every target by a different attacking wall play.
@@ -360,5 +434,153 @@ impl BoardContext {
                 _ => None,
             })
             .fold(0, |threats, point| threats | point)
+    }
+}
+
+#[cfg(all(test, feature = "wall-dame"))]
+mod wall_dame_tests {
+    use super::super::{Board, Grid};
+    use super::*;
+
+    fn each_layout(mut check: impl FnMut(&BoardContext, Config)) {
+        // All 3x3 layouts with an additional open row above the move domain.
+        let region = 0x1ff << 3;
+        let mut ctx = BoardContext::new(Grid::new(3, 4, region).unwrap(), 100);
+        for layout in 0..3u32.pow(9) {
+            let mut code = layout;
+            let mut board = Board([0, 0]);
+            for p in points(region) {
+                if code % 3 != 0 {
+                    board.0[(code % 3 - 1) as usize] |= 1 << p;
+                }
+                code /= 3;
+            }
+            let grid = &ctx.grid;
+            let empty = grid.on_board & !board.occupied();
+            if board.0.iter().any(|&stones| {
+                points(stones).any(|p| grid.adjacent(grid.block(p, stones)) & empty == 0)
+            }) {
+                continue;
+            }
+            let white = board.stones(Side::Defense);
+            let Some(goal) = points(white).next() else {
+                continue;
+            };
+            let c = Config {
+                board,
+                turn: Side::Defense,
+                goals: 1 << goal,
+                ban: None,
+            };
+            ctx.grid.anchor_walls(board, c.goals);
+            check(&ctx, c);
+        }
+    }
+
+    #[test]
+    fn wall_dame_matches_replaying_both_orders() {
+        let mut found = [0; 2];
+        each_layout(|ctx, c| {
+            let board = c.board;
+            let white = board.stones(Side::Defense);
+            let region = ctx.grid.region;
+            let empty = ctx.grid.on_board & !board.occupied();
+            let grid = &ctx.grid;
+            let wall = grid.current_walls(board)[0];
+            let mut expected = 0;
+            for x in points(region & empty) {
+                let exit = grid.edges[x] & empty;
+                if !exit.is_power_of_two() || exit & region & grid.adjacent(wall) == 0 {
+                    continue;
+                }
+                let y = exit.trailing_zeros() as usize;
+                let Some(w) = grid.place(board, Side::Defense, x) else {
+                    continue;
+                };
+                let Some(b) = grid.place(board, Side::Attack, y) else {
+                    continue;
+                };
+                if w.0[0] != board.0[0] || b.0[1] != white || grid.block(x, w.0[1]) & c.goals != 0 {
+                    continue;
+                }
+                let after = grid.place(w, Side::Attack, y).unwrap();
+                if after == b {
+                    found[0] += 1;
+                    expected |= 1 << x;
+                } else if grid.place(b, Side::Defense, x) == Some(after)
+                    && defense_order::defensive_dame(
+                        grid,
+                        b,
+                        grid.current_walls(b)[0],
+                        c.goals,
+                        1 << x,
+                    ) != 0
+                {
+                    found[1] += 1;
+                    expected |= 1 << x;
+                }
+            }
+            assert_eq!(
+                ctx.wall_dame_omissions(c, wall, region, region),
+                expected,
+                "{c:?}"
+            );
+            let with_ban = Config { ban: Some(3), ..c };
+            let walls = grid.current_walls(board);
+            let domain = grid.region_with_walls(with_ban, walls);
+            assert_eq!(
+                ctx.candidate_region(with_ban, walls),
+                domain & !ctx.dame_and_eye_omissions(with_ban, domain, wall)
+            );
+        });
+        assert!(found.iter().all(|&n| n > 0));
+    }
+
+    #[cfg(feature = "wall-dame-areas")]
+    #[test]
+    fn area_omissions_match_simulating_all_wall_replies() {
+        let mut extra = 0;
+        each_layout(|ctx, c| {
+            let board = c.board;
+            let white = board.stones(Side::Defense);
+            let region = ctx.grid.region;
+            let empty = ctx.grid.on_board & !board.occupied();
+            let g = &ctx.grid;
+            let walls = g.current_walls(board);
+            let domain = g.region_with_walls(c, walls);
+            let kept = domain
+                & empty
+                & !ctx.dame_and_eye_omissions(c, domain, walls[0])
+                & !ctx.behind_wall_cut(c, walls, domain, domain);
+            let mut expected = 0;
+            for y in points(domain & empty & g.adjacent(walls[0])) {
+                let Some(b) = g.place(board, Side::Attack, y) else {
+                    continue;
+                };
+                if b.stones(Side::Defense) != white {
+                    continue;
+                }
+                let dame =
+                    defense_order::defensive_dame(g, b, g.current_walls(b)[0], c.goals, region);
+                for x in points(kept & !(1 << y)) {
+                    let Some(w) = g.place(board, Side::Defense, x) else {
+                        continue;
+                    };
+                    if w.0[0] != board.0[0] || g.block(x, w.0[1]) & c.goals != 0 {
+                        continue;
+                    }
+                    let after = g.place(w, Side::Attack, y).unwrap();
+                    if after == b
+                        || (dame & (1 << x) != 0 && g.place(b, Side::Defense, x) == Some(after))
+                    {
+                        expected |= 1 << x;
+                    }
+                }
+            }
+            let result = ctx.candidate_region(c, walls) & empty;
+            assert_eq!(result, kept & !expected, "{c:?}");
+            extra += (expected & !ctx.wall_dame_omissions(c, walls[0], kept, domain)).count_ones();
+        });
+        assert!(extra > 0);
     }
 }

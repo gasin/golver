@@ -9,7 +9,7 @@ fn for_each_dame_chain(
     wall: Bits,
     goals: Bits,
     candidates: Bits,
-    mut visit: impl FnMut(Bits, Bits),
+    mut visit: impl FnMut(Bits, Bits, Bits),
 ) {
     let available = grid.region & !board.occupied() & grid.adjacent(wall);
     let defenders = board.stones(Side::Defense);
@@ -28,9 +28,10 @@ fn for_each_dame_chain(
         } else {
             exposed
         };
-        let dame = shared & candidates & !excluded;
-        if dame != 0 {
-            visit(dame, shared & candidates & excluded);
+        let dame = shared & !excluded;
+        if dame & candidates != 0 {
+            // A wall reply may also affect points beyond the adjacent seeds.
+            visit(dame, shared & excluded, chain);
         }
     }
 }
@@ -44,7 +45,9 @@ pub(super) fn defensive_dame(
     region: Bits,
 ) -> Bits {
     let mut omitted = 0;
-    for_each_dame_chain(grid, board, wall, goals, region, |dame, _| omitted |= dame);
+    for_each_dame_chain(grid, board, wall, goals, region, |dame, _, _| {
+        omitted |= dame & region
+    });
     omitted
 }
 
@@ -57,9 +60,77 @@ pub(super) fn redundant_attack_dame(
     region: Bits,
 ) -> Bits {
     let mut omitted = 0;
-    for_each_dame_chain(grid, board, wall, goals, region, |dame, other| {
+    for_each_dame_chain(grid, board, wall, goals, region, |dame, other, _| {
+        let dame = dame & region;
+        let other = other & region;
         omitted |= if other == 0 { dame & (dame - 1) } else { dame };
     });
+    omitted
+}
+
+/// Additional defensive omissions after the single-exit cases. Candidates
+/// already exclude all current dame. The reply itself need not be a candidate.
+#[cfg(feature = "wall-dame-areas")]
+pub(super) fn new_wall_dame(
+    grid: &Grid,
+    c: super::Config,
+    wall: Bits,
+    kept: Bits,
+    region: Bits,
+) -> Bits {
+    debug_assert!(c.turn == Side::Defense && c.ban.is_none());
+    let board = c.board;
+    let white = board.stones(Side::Defense);
+    let mutable = board.stones(Side::Attack) & !wall;
+    let empty = grid.region & !board.occupied();
+    let near = empty & grid.adjacent(white);
+    let mut pending = kept & near;
+    if pending == 0 {
+        return 0;
+    }
+    // A new component touches y or an attacker newly connected to y.
+    // A singleton touching y was already tested by wall_dame_omissions.
+    let pairs = near & grid.adjacent(near);
+    let replies = region & empty & grid.adjacent(wall) & grid.adjacent(pairs | mutable);
+    let mut omitted = 0;
+    for y in points(replies) {
+        let bit = 1 << y;
+        let joined = grid.connected(bit, mutable) & mutable;
+        let seeds = (grid.edges[y] & pairs | grid.adjacent(joined) & near) & !bit;
+        if seeds == 0 {
+            continue;
+        }
+        let mut first = board;
+        first.0[Side::Attack as usize] |= bit;
+        let mut found = 0;
+        // Expand complete shared regions from the affected chains. Retain D1's
+        // full-region test for unmarked chains, never the sole-target shortcut.
+        for_each_dame_chain(
+            grid,
+            first,
+            wall | bit | joined,
+            c.goals,
+            seeds,
+            |dame, _, chain| {
+                if chain & c.goals == 0 {
+                    let liberties = grid.adjacent(chain) & !first.occupied();
+                    if !liberties.is_power_of_two() {
+                        found |= dame & pending;
+                    }
+                }
+            },
+        );
+        // Reject replies capturing old defenders. Any mutable attacker
+        // bordering a found area has liberty y before the reply, so x
+        // captures nothing and both orders leave identical stones.
+        if found != 0 && grid.place(board, Side::Attack, y) == Some(first) {
+            omitted |= found;
+            pending &= !found;
+            if pending == 0 {
+                break;
+            }
+        }
+    }
     omitted
 }
 
@@ -126,6 +197,40 @@ pub(super) fn prefer_defensive_progress(grid: &Grid, children: &mut [Child]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "wall-dame-areas")]
+    #[test]
+    fn a_distant_dame_can_appear_when_an_attacker_joins_the_wall() {
+        // The top row is outside. y connects all three B stones to #.
+        // ....
+        // #...
+        // yBBB
+        // Q.Wx
+        let mut grid = Grid::new(4, 4, 0xfff0).unwrap();
+        let board = Board([(1 << 4) | (7 << 9), (1 << 12) | (1 << 14)]);
+        let c = super::super::Config {
+            board,
+            turn: Side::Defense,
+            goals: 1 << 12,
+            ban: None,
+        };
+        grid.anchor_walls(board, c.goals);
+        let wall = grid.current_walls(board)[0];
+        let x = 1 << 15;
+        assert_eq!(wall, 1 << 4);
+        assert_eq!(defensive_dame(&grid, board, wall, c.goals, x), 0);
+        assert_eq!(new_wall_dame(&grid, c, wall, x, 1 << 8), x);
+        let after = grid.place(board, Side::Attack, 8).unwrap();
+        assert_eq!(
+            defensive_dame(&grid, after, grid.current_walls(after)[0], c.goals, x),
+            x
+        );
+        let w = grid.place(board, Side::Defense, 15).unwrap();
+        assert_eq!(
+            grid.place(w, Side::Attack, 8),
+            grid.place(after, Side::Defense, 15)
+        );
+    }
 
     #[test]
     fn small_eyes_match_full_non_defender_components() {

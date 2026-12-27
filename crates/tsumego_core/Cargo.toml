@@ -7,6 +7,10 @@ publish.workspace = true
 license.workspace = true
 description = "Board representation and tsumego-spec search"
 
+[features]
+wall-dame = []
+wall-dame-areas = ["wall-dame"]
+
 [dependencies]
 hashbrown = { version = "0.16", default-features = false }
 smallvec = "1.15"

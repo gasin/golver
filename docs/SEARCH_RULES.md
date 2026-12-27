@@ -87,6 +87,8 @@ At an open node these rules reduce the candidates for the optimum. The [order of
 | D1 | [Skip defensive dame](#defensive-dame) | Experimental | Does a preserving strategy exist after fixing each first move? |
 | D2 | [Keep at most one attacking dame per defending chain](#attacking-dame) | Experimental | Can a wall play or a fixed order change revisits or ko values? |
 | D3 | [Skip defensive fills in small pockets only with one surviving marker](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
+| D4 | [Single-exit wall replies](#hypothetical-wall-replies) | Experimental | Can an erased stone or dame fill improve the value through a revisit? |
+| D5 | [Regional and distant wall replies](#hypothetical-wall-replies) | Experimental | Does the same argument hold when an attacking chain joins the wall? |
 | R1 | [Skip disconnected regions](#external-walls-and-search-area) | Assumed | Remote play may affect board equality and pass consumption |
 | R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
 | R3 | [Skip defenses behind a possible wall extension](#defensive-wall-cuts) | Assumed | Can a move behind the cut change a later capture or repetition? |
@@ -145,6 +147,7 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | Move pruning | D1 | Skip whole-region dame for any chain and point dame for the sole target |
 | Move pruning | D2 | Use the same two scopes as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
 | Move pruning | D3 | Exactly one marker must remain. Merging chains preserves all their markers |
+| Move pruning | D4, D5 | Skip the exchange if the defense joins any marked chain |
 | Move pruning | R1 | Flood from all surviving markers. Distinct components can both contain targets |
 | Move pruning | R2 | Keep a play reachable from any current marker after the proposed cut |
 | Move pruning | R3 | A single hypothetical wall extension must separate the defense from every surviving marker |
@@ -276,6 +279,30 @@ Let $B = S \setminus \lbrace\mathrm{D1}\rbrace$. From $L_B(h)$, D1 removes defen
 This applies with or without a ko threat. Pass remains available.
 
 Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least $V_B(h_0)$ against every legal attack without ever playing dame. Under this assumption the restricted value equals $V_B(h_0)$ because the strategy survives and fewer defensive choices cannot improve the optimum. This argument concerns the initial optimum. A target dame can be the sole best move at an intermediate history. For a displayed first move or a fixed trial sequence, check the guarantee again from that exact history, including its resource balance. Listing every legal move alone cannot guarantee its reported value.
+
+### Hypothetical wall replies
+
+These optional restrictions run after R3 only on defense with an empty ko ban.
+Both keep pass, legal replay and displayed first moves. Both are off by default.
+
+For a defensive play x, consider an attacking reply y in the R1 domain
+touching the existing attacking wall. Require that x captures nothing and
+joins no marked chain. The reply must preserve all original defenders.
+
+- **D4** (`tsumego_core/wall-dame`) requires y to be the only empty neighbor
+  of x. The reply either removes x alone or leaves a stone that would be
+  a defensive dame fill if the attacker played y first.
+- **D5** (`tsumego_core/wall-dame-areas`, includes D4) also considers connected
+  areas and places far from y. Extend the wall through every attacker joined
+  by y. Test the affected unmarked chains using D1's whole-region criterion.
+  Require a surviving liberty after the fill.
+
+In the dame case, swapping x and y preserves the stones. An adjacent attacker
+that becomes permanent through y still has y as a liberty when x is played.
+This board comparison does not establish that another defensive move preserves
+the optimum at the original history. The exchange can change future repetition,
+ko and pass outcomes. Compare exact values with the features disabled, including
+all legal first moves and fixed prefixes.
 
 ### Attacking dame
 
