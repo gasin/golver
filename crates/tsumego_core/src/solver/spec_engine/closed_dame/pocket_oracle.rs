@@ -88,10 +88,10 @@ fn certified_pockets_allow_forced_capture_on_actual_boards() {
                         }
                         grid.anchor_walls(board, goal);
 
-                        let x2 = !grid.enclosed_eye_is_dead(area, intruders)
+                        let table_only = !grid.matches_simple_pocket(area, intruders)
                             && grid.pocket_lookup(area, intruders);
                         let dead = grid.enclosed_target_is_dead(board, goal);
-                        if x2 {
+                        if table_only {
                             assert!(dead);
                             counts[size][k] += 1;
                         }
@@ -109,10 +109,12 @@ fn certified_pockets_allow_forced_capture_on_actual_boards() {
             }
         }
     }
-    eprintln!("X2 real-board counts per size/dame: {counts:?}");
+    eprintln!("Table-only real-board counts per size/dame: {counts:?}");
     // A few corner placements leave no target liberty without dame,
     // so they are rejected by input validation before the lookup.
-    assert_eq!(counts[4..], [[146; 3], [675, 677, 677], [983, 986, 986]]);
+    // Of the 14 middle-pair paths at four offsets, four corner cases
+    // disconnect the target. The other 52 count as table-only matches.
+    assert_eq!(counts[4..], [[198; 3], [675, 677, 677], [983, 986, 986]]);
 }
 
 fn polyominoes(template: &Grid) -> Vec<HashSet<Bits>> {
@@ -145,7 +147,7 @@ fn polyominoes(template: &Grid) -> Vec<HashSet<Bits>> {
     all
 }
 
-// The previous X2 recurrence on the original board. Keep this independent
+// The pocket recurrence on the original board. Keep this independent
 // of the compact graph and of the build-time representation.
 fn read_defense(grid: &Grid, area: Bits, a: Bits, border: Bits, dame: bool) -> bool {
     let empty = area & !a;
@@ -196,7 +198,7 @@ fn lookup_matches_both_central_reads_for_every_shape() {
                 let with_dame = read_defense(&grid, area, a, border, true);
                 let found = grid.pocket_lookup(area, a);
                 assert_eq!(found, no_dame && with_dame, "area={area:x} a={a:x}");
-                if !grid.enclosed_eye_is_dead(area, a) {
+                if !grid.matches_simple_pocket(area, a) {
                     added[area.count_ones() as usize] += usize::from(found);
                     removed += usize::from(no_dame && !with_dame);
                 }
@@ -207,10 +209,10 @@ fn lookup_matches_both_central_reads_for_every_shape() {
             }
         }
     }
-    assert_eq!(added, [0, 0, 0, 0, 40, 191, 286]);
+    assert_eq!(added, [0, 0, 0, 0, 54, 191, 286]);
     assert_eq!(removed, 126);
     eprintln!(
-        "X2: {added:?}, {removed} excluded, {} table entries",
+        "Table-only counts: {added:?}, {removed} excluded, {} table entries",
         POCKET_TABLE.len()
     );
 }
@@ -241,14 +243,34 @@ fn corner_defense_can_be_captured_without_a_ko() {
 }
 
 #[test]
+fn four_point_paths_with_middle_attackers_use_the_table() {
+    let grid = Grid::new(10, 10, 0).unwrap();
+    let mut paths = 0;
+    for &area in &polyominoes(&grid)[3] {
+        let middle = points(area)
+            .filter(|&q| (grid.edges[q] & area).count_ones() == 2)
+            .fold(0u128, |mask, q| mask | (1 << q));
+        if middle.count_ones() == 2 {
+            paths += 1;
+            assert!(!grid.matches_simple_pocket(area, middle));
+            assert!(grid.at_most_one_eye(area, middle));
+        }
+    }
+    assert_eq!(paths, 14);
+}
+
+#[test]
 fn a_room_spanning_opposite_sides_is_not_an_ordinary_corner() {
     let grid = Grid::new(4, 4, 0).unwrap();
+    // A path with two middle attackers must pass the table's edge check.
+    assert!(!grid.at_most_one_eye(0xf, 0x6));
+    assert!(!grid.at_most_one_eye(0x1111, 0x110));
     assert!(!grid.pocket_lookup(0xf, 0x7));
     assert!(!grid.pocket_lookup(0x1111, 0x111));
 }
 
 #[test]
-fn a_room_open_to_the_attack_wall_does_not_use_x2() {
+fn a_room_open_to_the_attack_wall_does_not_use_the_pocket_table() {
     // . A A . W
     // D D D D W
     // W W . . W
@@ -263,7 +285,7 @@ fn a_room_open_to_the_attack_wall_does_not_use_x2() {
 }
 
 #[test]
-fn x2_uses_the_same_exterior_eye_test_as_smaller_pockets() {
+fn table_and_direct_shapes_use_the_same_exterior_eye_test() {
     // The inner four (A8, B8, A7, A6) contain three attacking stones.
     // E8 is detached. Leaving D8 empty isolates E8 unless E7 is open.
     let rows = [
@@ -295,7 +317,7 @@ fn x2_uses_the_same_exterior_eye_test_as_smaller_pockets() {
         grid.validate(board, goal).unwrap();
         grid.anchor_walls(board, goal);
         let intruders = pocket & board.stones(Side::Attack);
-        assert!(!grid.enclosed_eye_is_dead(pocket, intruders));
+        assert!(!grid.matches_simple_pocket(pocket, intruders));
         assert!(grid.pocket_lookup(pocket, intruders));
         let target = grid.block(11, board.stones(Side::Defense));
         let empty = grid.on_board & !board.occupied();
@@ -326,9 +348,9 @@ fn x2_uses_the_same_exterior_eye_test_as_smaller_pockets() {
     }
 }
 
-// Verify the corner shortcut without board terminals, X2, graph proofs
+// Verify the corner shortcut without board terminals, graph proofs
 // or move omissions. Require actual capture against every legal defense.
-// With ko active X2 only needs passes or target captures. For K4 also
+// With ko active, try only passes or target captures. For K4 also
 // allow attack to connect to the actual wall. No virtual wall is used.
 fn corner_capture<const CONNECT: bool>(
     search: &Search<'_>,
@@ -374,7 +396,7 @@ fn corner_capture<const CONNECT: bool>(
 }
 
 #[test]
-fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
+fn corner_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
     // Exhaust all nonempty vacancy masks. In particular we reject the
     // four-stone throw-ins (C, D), the empty four (E) and A without its corner.
     let rooms: &[(&[usize], bool)] = &[
@@ -414,13 +436,13 @@ fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
                         goals,
                         ban: None,
                     };
-                    assert_eq!(grid.x2_bent_four_dead(c), expected);
+                    assert_eq!(grid.corner_bent_four_dead(c), expected);
                     if !expected {
                         continue;
                     }
                     grid.validate(board, goals).unwrap();
                     grid.anchor_walls(board, goals);
-                    assert!(!grid.x2_bent_four_dead(Config {
+                    assert!(!grid.corner_bent_four_dead(Config {
                         ban: Some(free.trailing_zeros() as u8),
                         ..c
                     }));
@@ -442,7 +464,7 @@ fn x2_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
 }
 
 #[test]
-fn x2_bent_four_does_not_override_a_pass_revisit() {
+fn corner_bent_four_does_not_override_a_pass_revisit() {
     // Same bent four with all resources off. Attack has just passed:
     // a defending pass now wins instead of starting a fresh ko fight.
     let area = 0x4f;
@@ -475,7 +497,7 @@ fn x2_bent_four_does_not_override_a_pass_revisit() {
 }
 
 #[test]
-fn x2_bent_four_excludes_other_liberties_and_other_plays() {
+fn corner_bent_four_excludes_other_liberties_and_other_plays() {
     let area = 0x4f;
     let extra = 1 << 28;
     let grid = Grid::new(6, 6, area | extra).unwrap();
@@ -486,9 +508,9 @@ fn x2_bent_four_excludes_other_liberties_and_other_plays() {
         turn: Side::Attack,
         ban: None,
     };
-    assert!(!grid.x2_bent_four_dead(c));
+    assert!(!grid.corner_bent_four_dead(c));
     let grid = Grid::new(6, 6, area).unwrap();
-    assert!(!grid.x2_bent_four_dead(c));
+    assert!(!grid.corner_bent_four_dead(c));
 }
 
 // Each point of a 3x3 or 4x3 corner can be empty, attacking or

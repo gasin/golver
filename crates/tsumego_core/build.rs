@@ -1,4 +1,4 @@
-//! Precompute dead (X2) and live (L2) pockets of at most six intersections.
+//! Precompute at-most-one-eye (X) and live (L2) pockets of at most six intersections.
 //! Select shapes that pass the central-board read both with and without
 //! outside dame. The resulting key only needs internal adjacency.
 use std::collections::{BTreeMap, BTreeSet};
