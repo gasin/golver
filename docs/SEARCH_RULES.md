@@ -1,6 +1,15 @@
 # Search rules and assumptions
 
-These rules restrict moves or decide a value early. See [Search](SPEC_SEARCH.md) for ordering, revisits and value comparisons.
+Classify a rule by what it changes. Its [proof status](#proof-status) is a separate question.
+
+| Role | Question | Effect on a request for all first moves |
+| --- | --- | --- |
+| [Board terminal](#board-terminals) | Does play end here? | Return life or death and an empty list |
+| [Move pruning](#move-pruning) | Which moves can the solver skip at an open node? | List every legal move and apply pruning inside the continuations |
+| [Value shortcut](#value-shortcuts) | Can the solver determine the value while play remains open? | Still evaluate each legal move |
+| [State reduction](#state-reduction) | Which information can the solver discard or share? | Preserve the result of each legal move |
+
+[Repetition](SPEC_SEARCH.md#repetition) uses the history and can end play or disable a resource. [Move ordering](SPEC_SEARCH.md#comparisons-and-ordering) changes which candidate search tries first.
 
 ## What must be preserved
 
@@ -12,19 +21,75 @@ Let $h$ denote a legal history and its state, including ko ban, resources, revis
 | --- | --- |
 | Whole problem | $V_S(h_0) = V(h_0)$ for every initial state |
 | First moves at an open root, including after trial play | Enumerate all of $L(h)$, including pass. Apply each move without pruning and require $V_S(h \cdot a) = V(h \cdot a)$ for every established result |
-| Early decision | At every first cutoff, return $V(h)$, even if the cutoff precedes revisit adjudication |
+| Board terminal | At the first terminal position, return $V(h)$ even when the board check precedes revisit adjudication |
 
-These are verification goals. [A1](#trapped-atari) has a known exception to value preservation for fixed histories.
+These are verification goals. [A1](#trapped-atari) fails the board-terminal obligation for at least one fixed history.
 
-### First terminal position
+## Proof status
+
+Each status applies to a specific claim about a rule. It describes the evidence for that claim. It does not enable or disable the rule.
+
+| Status | Meaning |
+| --- | --- |
+| **Proven** | A linked proof covers the stated inputs, histories and outputs. |
+| **Assumed** | A concrete argument supports the claim and the solver relies on it. A complete proof is missing. |
+| **Experimental** | A specific gap casts doubt on the claim. No counterexample is known within its stated scope. |
+
+When a counterexample refutes a claim, record the failing history and both outcomes alongside the rule. Rate only the narrower claim that remains. The [A1 example](VERIFICATION.md#trapped-atari) illustrates this distinction. No shortcut in the tables below currently has a complete proof.
+
+### Board terminals
+
+The specification covers capture and unconditional life. Golver also declares early death with A1 or K1 and early life with L1 or L2. K2 and K4 extend the attacking wall for K1. X checks whether an internal pocket can supply at most one eye. K1 combines this with the exterior eye test.
+
+| ID | Rule | Status | Remaining question or limitation |
+| --- | --- | --- | --- |
+| A1 | [Trapped atari](#trapped-atari) under optimal play from the initial position | Assumed | [Fixed trial prefix](VERIFICATION.md#trapped-atari) gives death where the reference gives life. |
+| K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
+| K2 | [Two-point connections](TERMINAL.md#two-point-connections) in one or more layers | Assumed | Can life, a revisit or a resource change intervene before all connections are played? Does K1 hold afterwards? |
+| K4 | [Reserve an unplayable bridge](TERMINAL.md#virtual-walls) and spare liberties in a closed region | Assumed | Check life and revisits before connecting, including interactions with K1 and K2 |
+| X | [At most one eye](TERMINAL.md#at-most-one-eye) in a pocket of up to six points | Assumed | Can edge play, passes, false eyes or exterior ko invalidate the local responses? |
+| L1 | [Life after virtual connection](TERMINAL.md#independent-and-shared-eyes) through a shared two-point eye | Assumed | Can the defender answer every attack under alternating play? |
+| L2 | [Local life in a four- to six-point pocket](TERMINAL.md#local-life) | Assumed | Check revisits while waiting outside and competing cutoffs |
+
+#### First terminal position
 
 Apply the same [board checks](TERMINAL.md#board-checks) at the initial position, after each trial move and inside search. Within a problem they depend only on the stones and surviving markers. Check them before adjudicating a revisit.
 
 - Stop at the **first** terminal position. Return its value and a complete, empty first-move list, even at move zero. A trial prefix may end there. Reject any further move, including pass.
 - When first moves are requested at an open position, evaluate all legal moves including pass. A move reaching a terminal child still appears with that child's value. Record [budget exhaustion](SPEC_SEARCH.md#output-and-budget) separately.
-- A search shortcut that proves a value without declaring the board terminal leaves the displayed move list open. A win for either turn alone does not make every move optimal.
 
 A board already terminal on first arrival cannot recur later on a valid path. A continuation that requires playing past that cutoff is outside the solver's contract. For a new rule, check the value at the **first** cutoff against the reference rules. Include histories through earlier open positions, especially when a hypothetical reply in the reference game could return to a *different* earlier position. See the [trapped atari counterexample](VERIFICATION.md#trapped-atari).
+
+#### Trapped atari
+
+**A1** declares death on the first board satisfying the [shape conditions](TERMINAL.md#trapped-atari). The rule applies to either turn regardless of ko ban, resources or history. It runs before revisit adjudication and ends trial play as well as search.
+
+**Assumed for the initial optimum.** If the attacker could have taken the target earlier, optimal play can choose that capture. We assume A1 preserves the value when both players are free to choose their moves from the initial position.
+
+**Fixed histories.** The stronger claim that A1 preserves every continuation is false. In the [5×5 example](VERIFICATION.md#trapped-atari), a trial prefix fixes two missed captures. A1 ends play just before White can return to the initial position and live. The solver applies A1 even on this prefix.
+
+#### Why history matters
+
+Black attacks the marked white stone. Only the top left two points are playable.
+
+```sgf
+(;SZ[3]PL[B]AB[ca][ab][bb][cb]AW[aa]TR[aa]XQ[aa][ba])
+```
+
+Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. In a comparison that disables the early decision and continues under the specification, repeated passes invalidate the pass resource on move two and the ko resource on move four. After Black passes on move five, White can pass to repeat and live. The same stones can therefore have different values under different histories.
+
+### Move pruning
+
+At an open node these rules reduce the candidates for the optimum. The [order of application](#order-of-application) matters because a later rule can remove a witness retained by an earlier one.
+
+| ID | Rule | Status | Remaining question or limitation |
+| --- | --- | --- | --- |
+| D1 | [Skip defensive dame](#defensive-dame) | Experimental | Does a preserving strategy exist after fixing each first move? |
+| D2 | [Keep at most one attacking dame per defending chain](#attacking-dame) | Experimental | Can a wall play or a fixed order change revisits or ko values? |
+| D3 | [Skip defensive fills in small pockets only with one surviving marker](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
+| R1 | [Skip disconnected regions](#external-walls-and-search-area) | Assumed | Remote play may affect board equality and pass consumption |
+| R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
+| R3 | [Skip defenses behind a possible wall extension](#defensive-wall-cuts) | Assumed | Can a move behind the cut change a later capture or repetition? |
 
 With downstream values fixed to the specification, restricting the original moves $M_0(h)$ to a nonempty subset $M_1(h)$ preserves the local optimum exactly when at least one best move remains.
 
@@ -41,48 +106,21 @@ V(h \cdot a) \le V(h \cdot b) & \text{attacker to play}
 
 If this and the cutoff condition hold everywhere reached, backward induction on the finite tree suffices, assuming correct legality and revisit handling. Check combined restrictions against the actual sets at each step.
 
-## Proof status
+### Value shortcuts
 
-**Assumed** means the solver relies on preservation. **Open** means there is local evidence but the full argument with history is missing. **Experimental** marks rules enabled by default with specific unresolved concerns about preservation.
+[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, with an empty revisit interval and no ko ban. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md#corner-bent-four).
 
-| ID | Rule | Status | Open question |
+A compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a winning child can also settle a value. The position stays open for trial play and first-move comparison. Individual moves can have different values.
+
+A [comparison](SPEC_SEARCH.md#comparisons-and-ordering) can also stop with just a bound. For example, a paid reply that restores the preceding position can settle the current threshold. [Proof-number search](SPEC_SEARCH.md#proof-number-search) can suspend a branch for later work. Neither event declares a board terminal.
+
+### State reduction
+
+| ID | Rule | Status | Remaining question or limitation |
 | --- | --- | --- | --- |
-| D1 | [Skip defensive dame](#defensive-dame) | Experimental | Does a preserving strategy exist after fixing each first move? |
-| D2 | [Keep at most one attacking dame per defending chain](#attacking-dame) | Experimental | Can a wall play or a fixed order change revisits or ko values? |
-| D3 | [Skip defensive fills in small pockets](#small-pockets) | Assumed | Can filling an eye or taking one stone affect ko or revisits? |
-| R1 | [Skip disconnected regions](#external-walls-and-search-area) | Open | Remote play may affect board equality and pass consumption |
-| R2 | [Skip attacks behind a possible wall extension](#one-move-wall-cuts) | Assumed | Can a play behind the cut give a better ko or revisit outcome? |
-| R3 | [Skip defenses behind a possible wall extension](#defensive-wall-cuts) | Assumed | Can a move behind the cut change a later capture or repetition? |
 | R4 | [Merge layouts behind a sealed wall](#sealed-layouts) | Assumed | Can changing hidden stones affect terminal checks or later ko comparisons under R1? |
-| A1 | [Trapped atari](#trapped-atari) | Assumed | Does ending play here preserve the optimal value from an unrestricted initial position? Fixed histories can give different values. |
-| K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
-| K2 | [One layer of two-point connections](TERMINAL.md#virtual-walls) | Open | Check revisits before connection and K1 afterwards |
-| K3 | [Multiple layers](TERMINAL.md#virtual-walls) in closed regions with distinct connection points | Open | Check intermediate life, revisits and resources as well as K1 and K2 |
-| K4 | [Reserve an unplayable bridge](TERMINAL.md#virtual-walls) and spare liberties in a closed region | Open | Check life and revisits before connecting, including interactions with K1 and K3 |
-| L1 | [Life after virtual connection](TERMINAL.md#independent-and-shared-eyes) through a shared two-point eye | Open | Can the defender answer every attack under alternating play? |
-| L2 | [Local life in a four- to six-point pocket](TERMINAL.md#local-life) | Open | Check revisits while waiting outside and competing cutoffs |
-| X1 | A [four-point path](TERMINAL.md#eye-potential) with attackers on both middle points gives at most one eye | Open | Verify K1 with end plays and passes |
-| X2 | [Pocket table](TERMINAL.md#pocket-table) for up to six points plus K1 outside | Open | Check board edges, false eyes and exterior ko interfering with local replies |
 
-[Corner bent four](TERMINAL.md#corner-bent-four) is a separate value shortcut at the start of a revisit interval. It leaves first moves available for comparison. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md#x2-and-corner-bent-four).
-
-### Trapped atari
-
-**A1** declares death on the first board satisfying the [shape conditions](TERMINAL.md#trapped-atari). The rule applies to either turn regardless of ko ban, resources or history. It runs before revisit adjudication and ends trial play as well as search.
-
-**Unproved assumption.** An attacker who could have taken the target on an earlier visit can choose that capture instead of entering a losing cycle. We assume that cutting off trapped atari preserves the optimal value when both players are free to choose their moves from the initial position.
-
-**Known limitation.** An individual first move or a trial prefix can fix a missed capture. In the [5×5 example](VERIFICATION.md#trapped-atari), A1 gives death where the reference search allows a winning revisit to a different, earlier position. The assumption does not guarantee agreement for every continuation.
-
-### Why history matters
-
-Black attacks the marked white stone. Only the top left two points are playable.
-
-```sgf
-(;SZ[3]PL[B]AB[ca][ab][bb][cb]AW[aa]TR[aa]XQ[aa][ba])
-```
-
-Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. In a comparison that disables the early decision and continues under the specification, repeated passes invalidate the pass resource on move two and the ko resource on move four. After Black passes on move five, White can pass to repeat and live. The same stones can therefore have different values under different histories.
+[History truncation](SPEC_SEARCH.md#terminal-proofs-and-caching) discards earlier visits when a return is impossible. R4 changes the stored layout after an irreversible attack. Each reduction needs its own argument for preserving future revisits and values.
 
 ## Geometry
 
@@ -98,20 +136,23 @@ Mark one stone per selected initial chain. After each move intersect the old mar
 
 The defender needs **any** survivor. The attacker must eliminate **all** markers in one game. A strategy for each separate target can require incompatible replies to the same move. In the [four-chain regression](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs), White can kill each target separately after `bc`, but the joint value is ko.
 
-| Check | Scope with multiple markers |
-| --- | --- |
-| Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
-| A1, K1–K4, X1–X2 and corner bent four | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
-| L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
-| D1 | Skip whole-region dame for any chain and point dame for the sole target |
-| D2 | Use the same two scopes as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
-| D3 | Exactly one marker must remain, even if several markers now share a chain |
-| R1 | Flood from all surviving markers. Distinct components can both contain targets |
-| R2 | Keep a play reachable from any current marker after the proposed cut |
-| R3 | A single hypothetical wall extension must separate the defense from every surviving marker |
-| R4 | Retain every component containing a surviving marker or the current ko ban |
+| Role | Check | Scope with multiple markers |
+| --- | --- | --- |
+| Board terminal | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
+| Board terminal | A1, K1, K2, K4, X | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
+| Board terminal | L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
+| Value shortcut | Corner bent four | All surviving markers must share the enclosing chain |
+| Move pruning | D1 | Skip whole-region dame for any chain and point dame for the sole target |
+| Move pruning | D2 | Use the same two scopes as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
+| Move pruning | D3 | Exactly one marker must remain. Merging chains preserves all their markers |
+| Move pruning | R1 | Flood from all surviving markers. Distinct components can both contain targets |
+| Move pruning | R2 | Keep a play reachable from any current marker after the proposed cut |
+| Move pruning | R3 | A single hypothetical wall extension must separate the defense from every surviving marker |
+| State reduction | R4 | Retain every component containing a surviving marker or the current ko ban |
 
 Losing a marker rules out returning to the previous state. Extending a marked chain also prevents return. Removing the new stone would require capturing that whole chain and losing a marker. This argument concerns history truncation only. It does not justify dropping a legal move. See [joint-target checks](VERIFICATION.md#multiple-targets) for the remaining limits.
+
+## Move pruning rules
 
 ### External walls and search area
 
@@ -134,6 +175,8 @@ M_{\mathrm{search}} &= M \cap \mathrm{Reach}(U,G)
 ```
 
 Otherwise use all of $M$. First-move enumeration always uses all of $M$ when the board is open for play.
+
+The wall keeps moves in a disconnected region from directly affecting the target. R1 assumes that omitting those moves preserves the optimal value even when they change the timing of a revisit or pass consumption.
 
 ### Order of application
 
@@ -174,24 +217,6 @@ Q &= E \cap M_{\mathrm{search}} \cap N(W_A \cup (E \setminus M)) \\[0pt]
 
 Each defense is tested independently. If two points cut each other off, both defenses can be omitted. R3 assumes the defender retains an optimal choice, possibly pass. The test does not establish that the defender can afford to pass in every history. Trial play and displayed first moves retain all legal placements.
 
-### Sealed layouts
-
-**R4** applies when the graph registers an irreversible attack with surviving markers, external empty points and no immediate terminal result. The move must reset the revisit interval unconditionally. Use the actual successor, with $K$ the singleton ko ban or the empty set.
-
-```math
-\begin{aligned}
-O &= E \setminus M \\[0pt]
-T &= P \setminus (W_A \cup O) \\[0pt]
-J &= G \cup K \cup (T \setminus M) \cup N(O) \\[0pt]
-Z &= T \setminus \mathrm{Reach}(T,J) \\[0pt]
-(A',D') &= (A \cup Z,D \setminus Z)
-\end{aligned}
-```
-
-Keep the turn, ban, markers and resource history unchanged. Unlike R1, the flood can cross defending walls. It protects both the target side and access to external air. Every component of $Z$ borders the attacking wall. Filling it makes different wall thicknesses share a [graph layout](SEARCH_DATA.md#layout-projection-after-a-wall-cut).
-
-Assume that replacing the successor by this layout preserves its value under the remaining search rules, including terminal decisions and future revisits. Starting a fresh interval prevents a false match with an earlier board. It does not establish the assumption for later play. Never project the input or trial prefix.
-
 ### Dame regions
 
 The default search applies D1 on defense and D2 on attack. Both use the following tests on the current board.
@@ -220,7 +245,16 @@ D1 and D2 are experimental for both whole regions and individual points. A point
 
 ### Small pockets
 
-D3 applies only when $\lvert G\rvert = 1$. With multiple surviving markers the defender may fill a pocket or capture its intruder, even after the marked chains merge. Recheck the marker count after each capture.
+On the defender’s turn, **D3 requires exactly one surviving target marker** ($\lvert G\rvert = 1$). Each initial target chain carries one marker. Joining chains preserves their markers.
+
+| Position | Surviving markers | Apply D3 if the pocket qualifies? |
+| --- | --- | --- |
+| One initial target chain, still present | 1 | Yes |
+| Two or more marked chains remain separate | 2 or more | No |
+| All remaining marked chains have joined into one chain | 2 or more | No |
+| Captures have left just one marker | 1 | Yes |
+
+Trial play and the first-move list always allow legal fills and captures, including after a trial sequence. Recheck D3 when searching the continuation.
 
 For a single surviving marker, D3 skips defensive plays in $R \cap E$ for a maximal component $R$ of $P \setminus D$ satisfying the following conditions for one target chain $C$.
 
@@ -241,7 +275,7 @@ Let $B = S \setminus \lbrace\mathrm{D1}\rbrace$. From $L_B(h)$, D1 removes defen
 
 This applies with or without a ko threat. Pass remains available.
 
-Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least $V_B(h_0)$ against every legal attack without ever playing dame. Under this assumption the restricted value equals $V_B(h_0)$ because the strategy survives and fewer defensive choices cannot improve the optimum. At intermediate histories a target dame can be the sole best move. Preservation at the initial state alone does not justify using the rule after a fixed first move or trial prefix. Each such continuation needs the same guarantee.
+Assume that for each initial state the defender has a history-dependent strategy guaranteeing at least $V_B(h_0)$ against every legal attack without ever playing dame. Under this assumption the restricted value equals $V_B(h_0)$ because the strategy survives and fewer defensive choices cannot improve the optimum. This argument concerns the initial optimum. A target dame can be the sole best move at an intermediate history. For a displayed first move or a fixed trial sequence, check the guarantee again from that exact history, including its resource balance. Listing every legal move alone cannot guarantee its reported value.
 
 ### Attacking dame
 
@@ -257,13 +291,24 @@ Recompute the groups after each move. All dame points on the same chain share on
 
 Starting without a ko ban, the banned point after a defensive capture cannot touch another attacker. Such a stone would have belonged to the captured chain and been taken too, contradicting a single-stone capture. Every point in $D_C$ or $F_C$ connects to the attacking wall and retains an external liberty. These plays are legal regardless of ko resource availability.
 
-For $B = S \setminus \lbrace\mathrm{D2}\rbrace$, assume the attacker can guarantee at most $V_B(h_0)$ under both restrictions. This includes exact ko values and must also hold after a fixed first move or trial prefix. It does not require each wall play to be strictly better than each dame.
+For $B = S \setminus \lbrace\mathrm{D2}\rbrace$, require the search with D2 followed by R2 to return $V_B(h_0)$ exactly at the initial position. After a fixed first move or trial sequence, compare both searches from that same history. Removing a dame can also remove a wall extension that R2 would use to exclude a different move. Compare the resulting values in both directions, including all ko components. The claim does not require every wall play to outrank every dame.
 
 D1–D3 apply from the root in value and line modes. Trial moves and enumerated first moves use normal legality. Restrictions resume after each such move.
 
-## Other stopping conditions
+## Sealed layouts
 
-- Check capture, trapped atari, external liberties, survival under repeated attack, independent eyes, virtual connections and enclosed death as described in [board tests](TERMINAL.md). Repetition can decide a value or disable a resource.
-- One immediate best terminal move suffices unless other outputs are required. After terminal and revisit checks, use a compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a proven child.
-- On defense, one move meeting the threshold proves the comparison. On attack, one move refuting it suffices. After a paid recapture, an immediate paid reply restoring the previous position can settle the comparison before candidate generation. If the displayed root is still open after board checks, evaluate each legal move separately.
-- [Proof-number thresholds](SPEC_SEARCH.md#proof-number-search) suspend work on the same history and comparison. Only coincident bounds establish an exact value. Empty-history entries reuse compatible bounds and compose the resource prefix for ko.
+**R4** applies when the graph registers an irreversible attack with surviving markers, external empty points and no immediate terminal result. The move must reset the revisit interval unconditionally. Use the actual successor, with $K$ the singleton ko ban or the empty set.
+
+```math
+\begin{aligned}
+O &= E \setminus M \\[0pt]
+T &= P \setminus (W_A \cup O) \\[0pt]
+J &= G \cup K \cup (T \setminus M) \cup N(O) \\[0pt]
+Z &= T \setminus \mathrm{Reach}(T,J) \\[0pt]
+(A',D') &= (A \cup Z,D \setminus Z)
+\end{aligned}
+```
+
+Keep the turn, ban, markers and resource history unchanged. Unlike R1, the flood can cross defending walls. It protects both the target side and access to external air. Every component of $Z$ borders the attacking wall. Filling it makes different wall thicknesses share a [graph layout](SEARCH_DATA.md#layout-projection-after-a-wall-cut).
+
+Assume that replacing the successor by this layout preserves its value under the remaining search rules, including terminal decisions and future revisits. Starting a fresh interval prevents a false match with an earlier board. It does not establish the assumption for later play. Never project the input or trial prefix.

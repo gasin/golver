@@ -2,7 +2,7 @@
 
 [Search](SPEC_SEARCH.md#board-and-history-checks) checks the board before adjudicating a revisit. At the displayed root a board decision ends the search with an empty move list. The [corner bent four shortcut](#corner-bent-four) runs after revisit handling and preserves first-move enumeration.
 
-The [rule inventory](SEARCH_RULES.md#proof-status) records the assumptions behind early decisions. See [verification](VERIFICATION.md#changing-move-restrictions-or-early-decisions) for the tests and their limits.
+The [board terminal inventory](SEARCH_RULES.md#board-terminals) records the assumptions behind early decisions. See [verification](VERIFICATION.md#changing-move-restrictions-or-early-decisions) for the tests and their limits.
 
 ## Board checks
 
@@ -143,15 +143,31 @@ Q = \{\,p &\in R \setminus N(W) \mid \\[0pt]
 
 With one pocket require $Q = \varnothing$ for death. With none require no nonadjacent pair in $Q$. Each exterior component containing removable attackers must remain eyeless after their removal. The area condition excludes routes to external defenders since they touch an external liberty.
 
-$\mathrm{AtMostOneEye}(C,C \cap I)$ accepts [X2](#pocket-table) or the following shapes. Degree counts neighbors inside $C$.
+### At most one eye
+
+**X** is the predicate $\mathrm{AtMostOneEye}(C,C \cap I)$ used by [K1](#eye-potential). Count both vacancies and attackers in the size of the pocket $C$. A match bounds this pocket at one eye. K1 still requires the exterior test and the other enclosure conditions. A miss leaves this bound unknown.
+
+Check the following shapes first. Degree counts neighbors inside $C$.
 
 | Shape | Condition |
 | --- | --- |
 | One or two points | Always |
 | Three points | Attacker at degree two |
 | Four-cycle | Except exactly two opposite attackers |
-| Four-point path (X1) | Exactly both middle points occupied by attackers |
 | Degree sequence 1,1,1,3 | Attacker at the junction with at least two empty neighbors |
+
+For every other configuration of up to six points, consult the [pocket table](#pocket-table). Skip the lookup if the pocket touches both top and bottom edges or both left and right edges. This restriction applies only to the lookup.
+
+For example, a four-point path with attackers on the two middle points matches the table in all 14 orientations of the straight, L and zigzag shapes. When the path spans opposite edges, X leaves it undecided.
+
+#### Pocket table
+
+[Rule X](#at-most-one-eye) uses the same table for central, edge and corner placements. [Build-time enumeration](../crates/tsumego_core/build.rs) groups connected shapes by translation, numbers points in row-major order and keys rows by internal adjacency. Bit $i$ of a `u64` records the attacker mask $i$. Count a point as touching the target on the central board when $d(p) \lt 4$, where $d(p)$ counts neighbors inside the pocket. Require success both with and without outside dame.
+
+1. Defense moves first. Every vacancy must touch the target. Remove each defensive play from the pocket. Skip empty remainders and reject splits. Remove captured attackers and require the attack test for every reply. Also require it on the same pocket after filling outside dame.
+2. With one vacancy, attack succeeds without outside dame. With dame, test defense with dame on the same pocket. Otherwise require a play leaving a liberty and passing the next defense test.
+
+Defensive moves shrink the pocket and attacks reduce vacancies. Aggregating passes and outside fills, applying the central table at edges where defense may fail to connect, and preserving history remain open. See [oracle tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs).
 
 ### Virtual walls
 
@@ -172,7 +188,15 @@ The region is closed at layer $i$ if $N(U_i) \subseteq M \cup T \cup W_i$. Apply
 
 With the spares free, playing at $p$ first would be suicide for defense. Filling a spare allows attack to connect at $p$.
 
-**K2 and K3** scan remaining reachable attacking chains by index. Reserve the first two unused empty points touching both chain and current wall in $U_i \cap M$, skipping chains without a pair. For added chains $J_i$ and reserved points $L_i$, update the wall, reservations and reachable region together.
+#### Two-point connections
+
+**K2** applies the same connection test in every layer. If K4 added chains, take its updated wall, reservations and reachable region as the starting sets for K2. The initial closure test determines how many layers are allowed.
+
+1. Scan reachable attacking chains outside the wall in row-major order of their first reachable point. Use the wall as it stood at the start of the layer.
+2. For each chain, reserve the first two unused empty points in row-major order within $U_i \cap M$ touching both the chain and the wall. Skip the chain if fewer than two exist. Reservations take effect immediately and persist across layers.
+3. Add all qualifying chains to the wall together. Only the next layer can use them as part of the wall.
+
+For added chains $J_i$ and newly reserved points $L_i$, update the sets as follows.
 
 ```math
 \begin{aligned}
@@ -182,7 +206,9 @@ U_{i+1} &= \mathrm{Reach}(U_i \setminus J_i,T)
 \end{aligned}
 ```
 
-In an initially closed region, repeat until no addition is possible. In an initially open region, try only one layer. For death, require closure after that layer, no nonadjacent pair of eye candidates and all of the following for $R_1 = U_1 \setminus T$.
+**Initially closed region.** Repeat until no further chain can join. If the wall grew through K4 or K2, check the final region once for a pair of nonadjacent eye candidates. Absence of such a pair gives death under K1.
+
+**Initially open region.** Try only one layer, even if it closes the region. For death, require closure after that layer, no nonadjacent pair of eye candidates and all of the following for $R_1 = U_1 \setminus T$.
 
 ```math
 \begin{aligned}
@@ -194,18 +220,11 @@ L_0 &\subseteq R_1 \subseteq N(T) \\[0pt]
 
 Answer an invaded pair at its partner, prioritize K4 responses, otherwise connect any outstanding pair. Reservations never overlap and connections depend on earlier layers only. This local argument leaves [history and K1 open](SEARCH_RULES.md#proof-status).
 
-### Pocket table
-
-**X2** accepts listed pockets up to six points including attackers, excluding pockets touching opposite edges. Apply the same exterior test $Q$. [Build-time enumeration](../crates/tsumego_core/build.rs) groups connected shapes by translation, numbers points in row-major order and keys rows by internal adjacency. Bit $i$ of a `u64` records the attacker mask $i$. Count a point as touching the target on the central board when $d(p) \lt 4$, where $d(p)$ counts neighbors inside the pocket. Require success both with and without outside dame. Beyond the direct shapes this adds 18 shapes and 78 configurations up to symmetry, or 517 oriented configurations.
-
-1. Defense moves first. Every vacancy must touch the target. Remove each defensive play from the pocket. Skip empty remainders and reject splits. Remove captured attackers and require the attack test for every reply. Also require it on the same pocket after filling outside dame.
-2. With one vacancy, attack succeeds without outside dame. With dame, test defense with dame on the same pocket. Otherwise require a play leaving a liberty and passing the next defense test.
-
-Defensive moves shrink the pocket and attacks reduce vacancies. Aggregating passes and outside fills, applying the central table at edges where defense may fail to connect, and preserving history remain open. See [oracle tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs).
+## Value shortcut
 
 ### Corner bent four
 
-After revisit handling, with empty interval history and no ban, the solver assumes death for these five-point corner forms and their symmetries for either turn and any resource stage. Keep all first moves. The shortcut does not mark a terminal board. All targets share one enclosing chain. The L lies entirely inside the area, stops short of other corners and leaves no external target liberties or other playable vacancies.
+After revisit handling, with empty interval history and no ban, the solver assumes death for these five-point corner forms and their symmetries for either turn and any resource stage. Keep all first moves. The board remains open for trial play. All targets share one enclosing chain. The L lies entirely inside the area, stops short of other corners and leaves no external target liberties or other playable vacancies.
 
 ![Upper-left corner forms A, B and B′. A has unequal arms, B has equal arms and B′ leaves the corner empty.](images/corner-bent-four.svg)
 

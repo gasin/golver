@@ -40,24 +40,18 @@ Training has a separate [proof-cost collector](../models/TRAINING.md#synthetic-p
 
 ## Changing move restrictions or early decisions
 
-Record the ID, conditions, dependencies, preserved values and [proof status](SEARCH_RULES.md#proof-status). A proof needs a link and explicit coverage of histories and outputs. Tests alone leave the obligation open.
+Record the role, ID, conditions, dependencies, preserved values and [proof status](SEARCH_RULES.md#proof-status). Use **Proven** only with a linked proof covering that scope. For **Assumed**, give the supporting argument. For **Experimental**, identify the gap and the cases that could expose it.
 
-Hold board, turn, trial sequence, other rules and budget fixed. Compare whole values and each legal move including pass separately. Distinguish early termination preventing enumeration, mismatches and unresolved values. Supply reproduction steps and the violated condition for counterexamples.
+Hold board, turn, trial sequence, other rules and budget fixed. Compare whole values and each legal move including pass separately. Distinguish early termination preventing enumeration, mismatches and unresolved values. For each counterexample, give the input, fixed moves, solver and reference outcomes, and the precise claim that fails. Keep the case as a regression test.
+
+| Role | What to compare with the rule disabled |
+| --- | --- |
+| [Board terminal](SEARCH_RULES.md#board-terminals) | Compare the first cutoff with the reference continuation, including possible returns to earlier positions. Check the empty list and rejection of further trial moves |
+| [Move pruning](SEARCH_RULES.md#move-pruning) | At open nodes check that the retained candidates include a reference optimum after all restrictions. Check every legal first move and fixed trial prefix separately |
+| [Value shortcut](SEARCH_RULES.md#value-shortcuts) | Check the value under the same history and confirm that first moves and trial play remain available |
+| [State reduction](SEARCH_RULES.md#state-reduction) | Compare continuations from merged layouts, including ko bans, surviving markers and later revisits |
 
 Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset of checks. The filters below refer to the [move tests](../crates/tsumego_core/src/solver/spec_engine/tests.rs), [enclosure tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/tests.rs) and [pocket tests](../crates/tsumego_core/src/solver/spec_engine/closed_dame/pocket_oracle.rs).
-
-### Trapped atari
-
-[A1](SEARCH_RULES.md#trapped-atari) has a known difference from the reference search. On a 5×5 board with every point playable, place Black at `bb ac bd` and White at `aa ab bc cb db eb ec ed dd cd`. Black attacks the white chain at `aa`.
-
-Black can take the target at `ba` on move one or three. After Black `dc`, White pass and Black `cc`, A1 first applies. Golver returns death with no legal moves. The reference search permits White `bc`, which captures `cc` and `dc` and restores the initial position and turn. White lives by a pass balance of +1.
-
-- `trapped_atari_ends_play_before_a_reference_revisit` checks both results, including replay and all three output modes at the cutoff.
-- `trapped_atari_allows_a_free_capture_after_every_defense` enumerates valid 3×3 boards with three playing areas and tests for an immediate free capture after each defense, including pass.
-- `trapped_atari_is_a_board_terminal_for_both_turns` checks the terminal value, empty move list and rejection of further play.
-- `trapped_atari_keeps_the_move_that_reaches_the_terminal` checks that the preceding list still includes the move that ends play.
-
-For any [new board terminal](SEARCH_RULES.md#first-terminal-position), separate newly closed roots from changes to values or missing moves at open roots. Test trial prefixes up to the first decision.
 
 ### Multiple targets
 
@@ -65,7 +59,7 @@ For any [new board terminal](SEARCH_RULES.md#first-terminal-position), separate 
 
 - `multi_chain_minimax` compares value-only and all-move searches against [direct minimax](../crates/tsumego_core/src/solver/spec_engine/captures_against_oracle.rs) on 3×2 boards. Enumerate all valid placements, marker sets with at least two initial chains, 64 move areas and both turns (20,736 roots). The oracle tests survival by literal attack sequences, checks recapture by restoring the board and keeps the full path within each resource stage. It shares stone placement and resource/revisit arithmetic.
 - [Continuation tests](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs) cover a merge, reoccupation after a paid recapture, and incompatible killing strategies. They also record a coverage difference. After White captures one target at `aa`, enclosure can settle death before Black’s legal `ba` recapture is displayed. Reading all replies also gives death.
-- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1–K4, X1–X2), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1, K2, K4, X), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
 
 From the repository root, run the optional check on all valid 3×3 corner fillings with a white wall and multiple black chains. Use `--varied` for 5,000 sampled 4×3 cases in both turns, or pass one or more corner `puzzles.jsonl` paths to check all initial black chains together.
 
@@ -74,32 +68,43 @@ python3 -m scripts.generation.multi_cases > /tmp/golver-multi.txt
 GOLVER_MULTI_CASES=/tmp/golver-multi.txt cargo test --release --locked -p tsumego_core --lib compare_multi_corpus -- --ignored --nocapture
 ```
 
-### D1–D3 and R1–R4
+## Board terminal tests
 
-| Rule | Filter | Check |
+### Trapped atari
+
+[A1](SEARCH_RULES.md#trapped-atari) can change the result after a fixed sequence. On this 5×5 board every point is playable. Black attacks the white chain at `aa`.
+
+```sgf
+(;SZ[5]PL[B]AB[bb][ac][bd]AW[aa][ab][bc][cb][db][eb][ec][ed][dd][cd]TR[aa]XQ[aa][ba][ca][da][ea][ab][bb][cb][db][eb][ac][bc][cc][dc][ec][ad][bd][cd][dd][ed][ae][be][ce][de][ee])
+```
+
+| Starting point | With A1 | Reference play |
 | --- | --- | --- |
-| D1 | `defending_dame` | Exclude dame on marked and unmarked chains. Keep every legal first move, including after trial play |
-| D2 | `attack_dame` | Keep one dame per chain unless a non-dame liberty of that chain touches the attacking wall inside the search area. Test disconnected dame, unmarked chains and merges. Report every legal first move and preserve separate ko recaptures |
-| D1, D2 | `point_dame` | Check both sides before and after target chains merge. Keep moves next to potential eyes and report all legal first moves even when the search omits them |
-| D3 | `small_target_eyes` | Keep fills and captures with multiple surviving markers, including after a merge. Resume pruning at one marker. Trial moves and first moves remain legal |
-| R1 | `outside_the_search_region` | First moves include legal placements outside the reduced area |
-| R2 | `wall_cut` | Check chains absorbed by a wall extension, competing cuts, multiple markers, all first moves and trial play |
-| R3 | `wall_cut` | Check defenses with and without a ko ban, both threat phases, reciprocal cuts, multiple markers, all first moves and trial play |
-| R4 | `board_builder::tests::wall_` | Merge sealed layouts, distinguish a reachable notch and protect multiple markers, ko recapture points, trial stones and solution boards |
+| Initial position | Black can capture at `ba` | Black can capture at `ba` |
+| After Black `dc`, White pass, Black `cc` | Death. Play ends immediately. | Life. White plays `bc`, taking `cc` and `dc`. |
+
+White restores the initial stones and turn. The pass balance of +1 decides the revisit for White before Black can capture. Black could have played `ba` on move one or three. Fixing those moves removes both opportunities. The discrepancy concerns the value of this continuation. The initial optimum agrees in this example.
+
+- `trapped_atari_ends_play_before_a_reference_revisit` checks both results, including replay and all three output modes at the cutoff.
+- `trapped_atari_allows_a_free_capture_after_every_defense` enumerates valid 3×3 boards with three playing areas and tests for an immediate free capture after each defense, including pass.
+- `trapped_atari_is_a_board_terminal_for_both_turns` checks the terminal value, empty move list and rejection of further play.
+- `trapped_atari_keeps_the_move_that_reaches_the_terminal` checks that the preceding list still includes the move that ends play.
 
 ### K1 and K4
 
 Use `suicide_bridge` for the [virtual wall](TERMINAL.md#virtual-walls) and small-corner tests. Check priority for two chains over one and immediate connection against every reply. Exclude defensive captures at the bridge and conflicting spare liberties.
 
-Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded on the right and bottom by attacking walls. Try each legal defending chain as target. Among death decisions check K4 reservations, K1 virtual merges and capturable exterior attackers. Leave one point vacant at a time and verify surrounding reachability, regional liberty sets, exclusion of target dame and agreement with chain-by-chain merging.
+Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded on the right and bottom by attacking walls. Try each legal defending chain as target. Among death decisions check K4 reservations, K1 virtual merges and capturable exterior attackers. Leave one point vacant at a time and verify surrounding reachability, regional liberty sets and agreement with chain-by-chain merging. Whole dame regions must be disjoint from regions containing potential eyes. For pointwise dame, only the omitted point itself must lie outside the set of potential eyes.
 
 - Test actual capture from both turns against every legal defense including pass. Disable early cutoffs, pruning and proof tables.
-- As for X2, allow unlimited immediate defensive ko recaptures. Attack cannot pass and can take a nontarget only once while connecting to a friendly chain.
+- Allow unlimited immediate defensive ko recaptures. Attack cannot pass and can take a nontarget only once while connecting to a friendly chain.
 - If inconclusive, start with empty history and no ban at each of three resource stages. Apply revisit rules. While threats remain, restrict attack to capture of the target, wall contact or pass. Require actual capture within 26 plies in this test.
 
-### K2 and K3
+### K2 — Two-point connections
 
-Use `closed_dame::tests` for the reservation tests. Check that the solver rejects reuse of points within or across layers. For shared intermediate chains and three-layer examples, play reserved connections against every defense including pass until capture or insufficient eye potential against actual walls. Earlier revisit history is excluded.
+Use `closed_dame::tests` for [two-point connections](TERMINAL.md#two-point-connections). Check that chains can share a predecessor but never a reserved point, within or across layers. For the two- and three-layer examples, play reserved connections against every defense including pass until capture or insufficient eye potential against actual walls. Earlier revisit history is excluded.
+
+When changing K2, also check the one-layer limit and the extra conditions for initially open regions.
 
 ### L1 and L2
 
@@ -109,15 +114,37 @@ For [L1](TERMINAL.md#independent-and-shared-eyes), use `two_point_eye`, `the_oth
 
 For [L2](TERMINAL.md#local-life), use `live_pocket`. Check legal single-chain enclosures up to six points at center, edge and corner using real captures. Check table lookup, conflicting death shapes and excluded nonadjacent attackers. In the five-point example, waiting answers both attacks even where playing first loses. Outside sequences and arbitrary histories remain untested.
 
-### X1 and X2
+### X — At most one eye
 
-Use `only_the_middle_pair` to check X1 in both turns. For [X2](TERMINAL.md#pocket-table), use `pocket_oracle`. Compare all 307 shapes against center recursion with and without dame. For every orientation at center, edge and corner, check actual capture from both turns with zero to two simple outside dame and the attack limits above. Exterior false eyes with ko may need further analysis.
+Use `pocket_oracle` to check [X](TERMINAL.md#at-most-one-eye) and its interaction with K1.
 
-`x2_uses_the_same_exterior_eye_test_as_smaller_pockets` varies exterior false-eye connectivity around a fixed four-point pocket. Check whether removing an attacker creates an eye. This leaves arbitrary histories and bans open.
+- Compare the table against the central-board recursion on all 307 shapes, with and without outside dame. For each orientation at the center, edge and corner, check actual capture from both turns with zero to two simple outside dame and the attack limits above.
+- Check that all 14 four-point paths with two middle attackers use the table. A path spanning opposite edges must remain undecided by X in both directions. Run `only_the_middle_pair` for both turns and all attacker pairs on representative paths.
+- Vary exterior false-eye connectivity around a fixed four-point pocket in `table_and_direct_shapes_use_the_same_exterior_eye_test`. Check whether removing an attacker creates an eye. Arbitrary histories, ko bans and exterior ko remain open.
 
-### X2 and corner bent four
+## Move pruning tests
 
-`x2_bent_four` selects only [A, B and B′](TERMINAL.md#corner-bent-four) among all orientations of four- and five-point corner L shapes with vacancies. Test both turns and all three stages without shortcuts, restrictions or proof tables. While threats remain allow only attacking passes and target captures. Require capture within 32 plies against all replies in this test alone. Also check life by answering a preceding attacking pass with pass.
+| Rule | Filter | Check |
+| --- | --- | --- |
+| D1 | `defending_dame` | Exclude dame on marked and unmarked chains. Keep every legal first move, including after trial play |
+| D2 | `attack_dame` | Keep one dame per chain unless a non-dame liberty of that chain touches the attacking wall inside the search area. Test disconnected dame, unmarked chains and merges. Report every legal first move and preserve separate ko recaptures |
+| D1, D2 | `point_dame` | Check both sides before and after target chains merge. Keep moves next to potential eyes. At the root and after pass, check that all legal moves appear and solve each filtered point independently with the same history |
+| D3 | `small_target_eyes` | Keep fills and captures with multiple surviving markers, including after a merge. Resume pruning at one marker. Trial moves and first moves remain legal |
+| R1 | `outside_the_search_region` | First moves include legal placements outside the reduced area |
+| R2 | `wall_cut` | Check chains absorbed by a wall extension, competing cuts, multiple markers, all first moves and trial play |
+| R3 | `wall_cut` | Check defenses with and without a ko ban, both threat phases, reciprocal cuts, multiple markers, all first moves and trial play |
+
+## Value shortcut tests
+
+### Corner bent four
+
+`corner_bent_four` selects only [A, B and B′](TERMINAL.md#corner-bent-four) among all orientations of four- and five-point corner L shapes with vacancies. Test both turns and all three stages without shortcuts, restrictions or proof tables. While threats remain allow only attacking passes and target captures. Require capture within 32 plies against all replies in this test alone. Also check life by answering a preceding attacking pass with pass.
+
+## State reduction tests
+
+| Rule | Filter | Check |
+| --- | --- | --- |
+| R4 | `board_builder::tests::wall_` | Merge sealed layouts, distinguish a reachable notch and protect multiple markers, ko recapture points, trial stones and solution boards |
 
 ## Browser checks
 
