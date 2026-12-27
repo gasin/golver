@@ -202,14 +202,16 @@ fn captures_rank_between_hints_and_ordinary_moves() {
                 .unwrap();
             search.candidate_order(config, child, Some(hint), reply)
         };
-        let capture_rank = rank(capture, Some(capture));
+        let capture_rank = rank(capture, None);
         let hint_rank = rank(hint, None);
         let reply_rank = rank(ordinary, Some(ordinary));
         assert_eq!(capture_rank, CandidateOrder::Capture);
         assert_eq!(hint_rank, CandidateOrder::CachedHint);
         assert_eq!(reply_rank, CandidateOrder::SiblingReply);
         assert_eq!(rank(ordinary, None), CandidateOrder::Ordinary);
-        assert!(hint_rank < capture_rank && capture_rank < reply_rank);
+        assert_eq!(rank(capture, Some(capture)), CandidateOrder::SiblingReply);
+        assert!(hint_rank < reply_rank && reply_rank < capture_rank);
+        assert!(capture_rank < CandidateOrder::Ordinary);
     }
 }
 

@@ -701,8 +701,8 @@ enum CandidateOrder {
     ImmediateRevisit,
     CachedHint,
     TargetCapture,
-    Capture,
     SiblingReply,
+    Capture,
     Ordinary,
     FillOwnEye,
     IsolatedAtari,
@@ -989,12 +989,6 @@ impl<'a> Search<'a> {
         if child.priority == 2 {
             return CandidateOrder::TargetCapture;
         }
-        let opponent = config.turn.other();
-        if child.config.ban.is_none()
-            && config.board.stones(opponent) & !child.config.board.stones(opponent) != 0
-        {
-            return CandidateOrder::Capture;
-        }
         // A fresh ko ban prevents a free recapture. Let the normal
         // ranking weigh this move instead of demoting it for self-atari.
         if config.turn == Side::Defense && child.config.ban.is_some() {
@@ -1002,6 +996,12 @@ impl<'a> Search<'a> {
         }
         if reply == Some(movement) {
             return CandidateOrder::SiblingReply;
+        }
+        let opponent = config.turn.other();
+        if child.config.ban.is_none()
+            && config.board.stones(opponent) & !child.config.board.stones(opponent) != 0
+        {
+            return CandidateOrder::Capture;
         }
         let Move::Play(point) = movement else {
             return CandidateOrder::Pass;

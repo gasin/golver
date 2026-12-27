@@ -4,7 +4,9 @@ use std::cmp::Reverse;
 use super::{points, Bits, Board, Child, Grid, Move, Position, Side};
 
 const PARTITIONS: usize = 3;
-const SLOTS: usize = 4096;
+// Each partition holds up to 4,096 hints, two distinct positions per bucket.
+const BUCKETS: usize = 2048;
+type Bucket = [Option<Record>; 2];
 
 #[derive(Clone, Copy)]
 struct Record {
@@ -38,7 +40,11 @@ impl Record {
         // This index is only an ordering hint. Lookup rechecks the whole context.
         hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
         hash = (hash ^ (hash >> 27)).wrapping_mul(0x94d049bb133111eb);
-        (hash ^ (hash >> 31)) as usize & (SLOTS - 1)
+        ((hash ^ (hash >> 31)) as usize >> 1) & (BUCKETS - 1)
+    }
+
+    fn same_context(&self, other: &Self) -> bool {
+        self.phase == other.phase && self.goals == other.goals && self.ban == other.ban
     }
 
     fn distance(self, other: Self) -> u32 {
@@ -50,7 +56,7 @@ impl Record {
 
 pub(super) struct SimilarOrder {
     masks: [Bits; PARTITIONS],
-    tables: [Box<[Option<Record>]>; PARTITIONS],
+    tables: [Box<[Bucket]>; PARTITIONS],
     sequence: u32,
 }
 
@@ -62,7 +68,7 @@ impl SimilarOrder {
         }
         Self {
             masks,
-            tables: std::array::from_fn(|_| vec![None; SLOTS].into_boxed_slice()),
+            tables: std::array::from_fn(|_| vec![[None; 2]; BUCKETS].into_boxed_slice()),
             sequence: 0,
         }
     }
@@ -72,7 +78,11 @@ impl SimilarOrder {
         self.sequence += 1;
         let record = Record::new(p, point, self.sequence);
         for (&mask, table) in self.masks.iter().zip(&mut self.tables) {
-            table[record.slot(mask)] = Some(record);
+            let [latest, previous] = &mut table[record.slot(mask)];
+            if latest.is_some_and(|old| old.board != record.board || !old.same_context(&record)) {
+                *previous = *latest;
+            }
+            *latest = Some(record);
         }
     }
 
@@ -87,19 +97,17 @@ impl SimilarOrder {
             return false;
         }
         let query = Record::new(p, 0, 0);
-        // Two differing points cannot affect all three partitions.
-        // A reused slot may evict a match, so confirm the full context and distance.
+        // A difference of up to two points leaves a partition unchanged.
+        // Also use three-point matches when a partition happens to find one.
         let nearest = self
             .masks
             .iter()
             .zip(&self.tables)
-            .filter_map(|(&mask, table)| {
-                let candidate = table[query.slot(mask)]?;
+            .flat_map(|(&mask, table)| table[query.slot(mask)].iter().flatten())
+            .filter_map(|&candidate| {
                 let distance = query.distance(candidate);
-                if query.phase != candidate.phase
-                    || query.goals != candidate.goals
-                    || query.ban != candidate.ban
-                    || !(1..=2).contains(&distance)
+                if !query.same_context(&candidate)
+                    || !(1..=3).contains(&distance)
                     || losses[usize::from(candidate.point)]
                 {
                     return None;
@@ -124,6 +132,28 @@ impl SimilarOrder {
 mod tests {
     use super::*;
     use crate::solver::spec_engine::Config;
+
+    #[test]
+    fn a_repeated_hint_does_not_evict_the_other_position() {
+        let mut order = SimilarOrder::new(0x1ff);
+        let mut p = Position::root(Config {
+            board: Board([0, 1 << 8]),
+            turn: Side::Defense,
+            ban: None,
+            goals: 1 << 8,
+        });
+        // Changing points 0 and 3 leaves partition 2 unchanged.
+        let slot = Record::new(p, 0, 0).slot(order.masks[2]);
+        order.record(p, Move::Play(6));
+        p.config.board.0[0] |= 1 << 0;
+        order.record(p, Move::Play(4));
+        order.record(p, Move::Play(7));
+        let hints = |order: &SimilarOrder| order.tables[2][slot].map(|r| r.unwrap().point);
+        assert_eq!(hints(&order), [7, 6]);
+        p.config.board.0[0] |= 1 << 3;
+        order.record(p, Move::Play(5));
+        assert_eq!(hints(&order), [5, 7]);
+    }
 
     #[test]
     fn lookup_requires_the_same_phase_and_a_legal_move_on_a_nearby_board() {
@@ -162,7 +192,13 @@ mod tests {
         order.prefer(&grid, query, &mut children, &losses);
         assert_eq!(children[0].movement, Move::Play(3));
         query.resources.ko = !query.resources.ko;
+        // All three changes miss the third partition. A fourth change
+        // still hits its bucket but must fail the full distance check.
         query.config.board.0[0] |= 1 << 4;
+        assert!(order.prefer(&grid, query, &mut children, &losses));
+        assert_eq!(children[0].movement, Move::Play(6));
+        children.swap(0, 1);
+        query.config.board.0[0] |= 1 << 7;
         order.prefer(&grid, query, &mut children, &losses);
         assert_eq!(children[0].movement, Move::Play(3));
     }
