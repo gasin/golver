@@ -166,7 +166,7 @@ impl BoardContext {
             return 0;
         }
         if c.turn == Side::Defense {
-            let dame = defense_order::defensive_dame(&self.grid, c.board, attack, region);
+            let dame = defense_order::defensive_dame(&self.grid, c.board, attack, c.goals, region);
             // An eye fill can matter to another target.
             return if c.goals.is_power_of_two() {
                 dame | defense_order::small_target_eyes(&self.grid, c.board, c.goals)
@@ -180,7 +180,7 @@ impl BoardContext {
         if empty == 0 || empty.is_power_of_two() {
             return 0;
         }
-        defense_order::redundant_attack_dame(&self.grid, c.board, attack, region)
+        defense_order::redundant_attack_dame(&self.grid, c.board, attack, c.goals, region)
     }
 
     #[cfg(test)]

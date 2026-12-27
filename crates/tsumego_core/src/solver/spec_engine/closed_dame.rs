@@ -298,10 +298,10 @@ impl Grid {
         Some((outside, pocket != 0))
     }
 
-    // X2's ordinary table ignores the board edge. These corner positions
+    // The pocket table uses only internal adjacency. These corner positions
     // instead require a fresh history, no ko ban and no other playable space.
     // Use only for a minimax value, never as a board terminal or graph proof.
-    pub(super) fn x2_bent_four_dead(&self, c: Config) -> bool {
+    pub(super) fn corner_bent_four_dead(&self, c: Config) -> bool {
         #[cfg(test)]
         if self.bypass.bent_four {
             return false;
@@ -350,11 +350,12 @@ impl Grid {
             && self.adjacent(target) & !c.board.occupied() & !area == 0
     }
 
+    // Rule X bounds the pocket alone. K1 also checks exterior eyes.
     fn at_most_one_eye(&self, area: Bits, attackers: Bits) -> bool {
-        self.enclosed_eye_is_dead(area, attackers) || self.pocket_lookup(area, attackers)
+        self.matches_simple_pocket(area, attackers) || self.pocket_lookup(area, attackers)
     }
 
-    fn enclosed_eye_is_dead(&self, area: Bits, attackers: Bits) -> bool {
+    fn matches_simple_pocket(&self, area: Bits, attackers: Bits) -> bool {
         match area.count_ones() {
             1 | 2 => true,
             3 => points(attackers).any(|p| (self.edges[p] & area).count_ones() == 2),
@@ -363,16 +364,9 @@ impl Grid {
                 if square {
                     // Diagonal attackers may both be captured at once, leaving two eyes.
                     attackers.count_ones() != 2 || self.adjacent(attackers) & attackers != 0
-                } else if attackers.count_ones() == 2
-                    && points(attackers).all(|p| (self.edges[p] & area).count_ones() == 2)
-                {
-                    // A non-square four with two degree-two points is a path.
-                    // Either end joins the target and leaves a bent or
-                    // straight three with an attacker on the center.
-                    true
                 } else {
-                    // In a T, a defensive play at an empty arm leaves a three-point
-                    // pocket with the attacking center still on the board.
+                    // Paths use the table. Filling an empty arm of a T
+                    // leaves a three-point pocket with an attacker in the middle.
                     points(attackers).any(|p| {
                         let neighbors = self.edges[p] & area;
                         neighbors.count_ones() == 3 && (neighbors & !attackers).count_ones() >= 2
@@ -400,7 +394,7 @@ impl Grid {
         self.matches_pocket(area, attackers, POCKET_TABLE)
     }
 
-    // Unlike X2, L2 needs a real connection to the target at every
+    // L2 needs a real connection to the target at every
     // intersection, including those which can open up after capture.
     pub(super) fn live_pocket(&self, target: Bits, area: Bits, attackers: Bits) -> bool {
         #[cfg(test)]

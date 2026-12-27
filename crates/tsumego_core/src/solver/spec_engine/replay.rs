@@ -34,7 +34,14 @@ impl Search<'_> {
                 Inspection::Choose => {
                     epoch.push(p);
                     let mut children = self.children(p)?;
-                    let hint = self.hints.get(p);
+                    // Proof propagation can finish a win before DFPN records
+                    // a move. Try its witness first, still checking the history.
+                    let hint = self.hints.get(p).or_else(|| {
+                        if target != board_result(p.config.turn) {
+                            return None;
+                        }
+                        self.prove_children(p, &epoch, &children, &mut [false; 129])
+                    });
                     children
                         .sort_by_key(|child| (child.priority != 0, Some(child.movement) != hint));
                     let mut chosen = None;

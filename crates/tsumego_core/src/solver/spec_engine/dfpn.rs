@@ -406,7 +406,7 @@ impl Search<'_> {
                     self.hints.record(p, m);
                     return Ok(Some(bound));
                 }
-                if entry && pending.is_none() && self.board.grid.x2_bent_four_dead(p.config) {
+                if entry && pending.is_none() && self.board.grid.corner_bent_four_dead(p.config) {
                     Some(Value::Dead)
                 } else if let Some(proof) = self.accepted_proof(p, epoch) {
                     Some(board_result(proof.winner))

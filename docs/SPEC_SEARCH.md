@@ -20,7 +20,7 @@ All three modes share df-pn comparisons, [deferred registration](SEARCH_DATA.md#
 
 [Shared search](../crates/tsumego_core/src/solver/spec_engine/initial_values.rs) covers all legal first moves in two batches.
 
-1. Within the [restricted candidate set](SEARCH_RULES.md#geometry), try moves with more on-board neighbors on the trimmed board first, ignoring occupancy. Keep generation order on ties and try pass last in this batch.
+1. Within the [restricted candidate set](SEARCH_RULES.md#order-of-application), try moves with more on-board neighbors on the trimmed board first, ignoring occupancy. Keep generation order on ties and try pass last in this batch.
 2. Evaluate every legal placement omitted by the area, dame, pocket or wall-cut rules in row-major order.
 
 Both batches reuse boards and proofs. Within the first batch, the solver can also try the point that refuted a previous first move. It rechecks legality and value. Stream results in completion order. The Rust API and CLI return placements in row-major order followed by pass. The browser sorts by value for the player to move.
@@ -84,8 +84,8 @@ Check compatible proofs and immediate terminal wins before hints or CNN scoring.
 1. Winning terminal moves, then revisits with a final value. Resource invalidation continues in normal order.
 2. Previous best comparison move for the same position and resource flags, including cutoff hints.
 3. Capture of some but not all targets.
-4. Captures without creating a ko ban.
-5. A winning reply against a sibling, rechecked here. Skip this promotion for an immediately capturable attacking chain, even with the CNN disabled.
+4. A winning reply against a sibling, rechecked here. Skip this promotion for an immediately capturable attacking chain, even with the CNN disabled.
+5. Other captures without creating a ko ban.
 6. Ordinary moves. Score groups of at least four by descending CNN score when enabled. Promote attacking connections and pressure on target liberties. Penalize self-atari and ko, charging ko captures only once. Promote defensive liberty gains. Adjust by reply history.
 7. Attacking fills surrounded by one friendly nonexternal chain.
 8. Isolated defensive plays with one liberty.
@@ -93,18 +93,18 @@ Check compatible proofs and immediate terminal wins before hints or CNN scoring.
 10. Pass.
 11. Plays forming chains of three or more with one liberty.
 
-Defensive ko captures and threat recaptures outside 1–3 stay ordinary. A refuting reply at B can promote playing B first within unvisited moves of the same class 1–6. Leave suspended branches and displayed move order unchanged. Noncapturing replies by either side may use [deferred registration](SEARCH_DATA.md#deferred-registration).
+For the defender, a move that creates a ko ban stays ordinary if it falls outside 1–3. A refuting reply at B can promote playing B first within unvisited moves of the same class 1–6. Leave suspended branches and displayed move order unchanged. Noncapturing replies by either side may use [deferred registration](SEARCH_DATA.md#deferred-registration).
 
 [Reply scores](../crates/tsumego_core/src/solver/spec_engine/reply_history.rs) key on side, previous point including pass and reply point. Skip missing predecessors and pass replies. Reward a favorable comparison after new expansion. Penalize outright loss only. Subtract $s/8$ rounded toward zero from score $s$, then add or subtract 128. Stably sort ordinary rank $i$ by increasing $256i - s$ using generation-time scores across suspensions. Share hints across histories, always recomputing values.
 
 - [CNN](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) options include pooling into nine regions or preserving positions with four directional scans and local 5×5 features. The bundled network scores empty area points including banned points. See [training](../models/TRAINING.md).
-- [Similar positions](../crates/tsumego_core/src/solver/spec_engine/similar_order.rs) supply winning ordinary moves in all on-demand CNN modes. Use `--no-similar-order` or `--similar-order` where supported. Match turn, ban, survivors and flags with one or two changed intersections. Three disjoint partitions each have 4,096 slots retaining the newest match. Verify full differences and prefer closest then newest. Rank remaining moves lazily.
+- [Similar positions](../crates/tsumego_core/src/solver/spec_engine/similar_order.rs) suggest ordinary moves that won in the source position. Only their order carries over. Search checks the value in the current history. Use `--no-similar-order` or `--similar-order` where supported. Match turn, ban, survivors and flags. Each of three disjoint partitions indexes 2,048 buckets holding the two most recent distinct positions per bucket. One or two changed intersections always leave a partition unchanged. Also accept three changes if a lookup finds a match. Verify the full board distance and prefer the closest match, breaking ties by recency. Rank remaining moves lazily.
 - [--eye-order](../crates/tsumego_core/src/solver/spec_engine/eye_order.rs) scores potential eyes after ordinary moves across the original board, including external empties and board edges. Reward enclosure by connected or connectable defenders. Penalize distance from the target and adjacent or diagonal attackers. Exclude points touching the attacking wall. Take each component's maximum and weight the second best of the top two more heavily. Defense maximizes, attack minimizes.
 - [--threat-order](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) temporarily gives the opponent another turn with the current ban cleared. Prioritize legal ordinary plays blocking complete capture, external liberties or two independent regions.
 
 ## Terminal proofs and caching
 
-A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#proof-status) preserving the value. Reuse a proof only when its [table](SEARCH_DATA.md#proofs-and-entries) matches the current availability of ko threats.
+A finite terminal proof needs one witness on the winner’s turn and all retained replies on the opponent’s. Its validity under unrestricted play relies on the [move restrictions](SEARCH_RULES.md#move-pruning) preserving the value. Reuse a proof only when its [table](SEARCH_DATA.md#proofs-and-entries) matches the current availability of ko threats.
 
 Ranks strictly decrease along proof paths. Reject a proof if an earlier position in the current interval has a lower rank for the same winner.
 
@@ -119,7 +119,7 @@ Reset interval history after target growth or loss, acquiring external liberties
 
 ## Output and budget
 
-- `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Recheck hints under actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record invalidations, terminal reason and, on repetition, prior ply and cycle balances.
+- `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Try immediate wins first. If a win was proved before a move hint was recorded, use a proven winning child as the hint. Recheck the move under the actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record invalidations, terminal reason and, on repetition, prior ply and cycle balances.
 - `--show-initial-values` uses the inherited history for every legal `XQ` move and pass. If a [board check](TERMINAL.md#board-checks) settles the root first, the CLI prints the value without any `move` lines. This includes [early decisions](SEARCH_RULES.md#why-history-matters) where the specification would still allow play.
 - By default the CLI shares a budget of ten million evaluations between the value and any requested details. Return `Unknown` before establishing the value, otherwise keep it with `pv=Unknown` or `initial=Unknown` for incomplete detail. Use `--move-budget` and `--stats` for [accounting](benchmarks/README.md#metrics).
 - An interrupted `InitialValues` request preserves exact moves in `Report::initial_progress`. A winning move or a history-compatible proof of a win for the mover also settles the root value. Check `initial_complete` to distinguish a terminal root with no moves from an unfinished list.
