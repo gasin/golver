@@ -1697,21 +1697,35 @@ fn point_dame_respects_the_eye_frontier_and_keeps_legal_openings() {
                 turn,
                 ban: None,
             };
-            let mut search = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
-            let (_, legal, report) = search
-                .continuation(root, &[], Some(OutputMode::InitialValues))
-                .unwrap();
-            let initial = report.unwrap().unwrap().initial.unwrap();
-            assert_eq!(initial.len(), legal.len());
-            let at = |q| initial.iter().find(|(m, _)| *m == Move::Play(q)).unwrap().1;
-            assert_eq!(at(24), board_result(turn));
-            for q in [22, 23] {
-                let value = if c5 == 0 && turn == Side::Defense {
-                    Value::Dead
-                } else {
-                    Value::Alive
-                };
-                assert_eq!(at(q), value);
+            let before_pass = Config {
+                turn: turn.other(),
+                ..root
+            };
+            for (start, prefix) in [(root, &[][..]), (before_pass, &[Move::Pass][..])] {
+                let mut search = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
+                let (_, legal, report) = search
+                    .continuation(start, prefix, Some(OutputMode::InitialValues))
+                    .unwrap();
+                let initial = report.unwrap().unwrap().initial.unwrap();
+                assert!(initial.iter().map(|&(m, _)| m).eq(legal));
+                let at = |q| initial.iter().find(|(m, _)| *m == Move::Play(q)).unwrap().1;
+                assert_eq!(at(24), board_result(turn));
+                for q in [22, 23] {
+                    let value = if c5 == 0 && turn == Side::Defense {
+                        Value::Dead
+                    } else {
+                        Value::Alive
+                    };
+                    assert_eq!(at(q), value);
+                    // Fix the displayed move in the same history and solve it independently.
+                    let mut moves = prefix.to_vec();
+                    moves.push(Move::Play(q));
+                    let mut trial = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
+                    let (_, _, fixed) = trial
+                        .continuation(start, &moves, Some(OutputMode::Value))
+                        .unwrap();
+                    assert_eq!(fixed.unwrap().unwrap().value, at(q));
+                }
             }
         }
     }
