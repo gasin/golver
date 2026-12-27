@@ -183,7 +183,7 @@ The wall keeps moves in a disconnected region from directly affecting the target
 
 ### Order of application
 
-At each open search node, start with R1. For attack apply D2 then R2. For defense apply D1 and D3 then R3. All these rules keep pass. At a displayed root [evaluate omitted legal moves separately](SPEC_SEARCH.md#all-first-moves-and-memory-limits), including after trial play.
+At each open search node, start with R1. For attack apply D2 then R2. For defense apply D1 and D3, then R3, D4 and D5 when the ko ban is empty. All these rules keep pass. At a displayed root [evaluate omitted legal moves separately](SPEC_SEARCH.md#all-first-moves-and-memory-limits), including after trial play.
 
 R2 and R3 test a **possible** cut before a move. R4 changes the graph layout only **after** an irreversible attack. It cannot use a hypothetical wall.
 
@@ -282,8 +282,9 @@ Assume that for each initial state the defender has a history-dependent strategy
 
 ### Hypothetical wall replies
 
-These optional restrictions run after R3 only on defense with an empty ko ban.
-Both keep pass, legal replay and displayed first moves. Both are off by default.
+D4 and D5 run after R3 only on defense with an empty ko ban. Both are enabled
+by default and keep pass, legal replay and displayed first moves. See the
+[benchmark comparison](benchmarks/wall-dame.md) for the measured tradeoffs.
 
 For a defensive play x, consider an attacking reply y in the R1 domain
 touching the existing attacking wall. Require that x captures nothing and

@@ -8,6 +8,8 @@ The [public suite](../../fixtures/benchmarks/spec-v1.json) contains 21 positions
 | Value and one optimal line | 21/21 | 435,081 |
 | All legal first moves | 21/21 | 639,877 |
 
+See [wall-reply pruning](wall-dame.md) for a comparison of D4 and D5 against the same solver with both rules disabled.
+
 ## Reproduce the comparison
 
 Run in a POSIX shell from the root of a Git checkout with Rust and Python 3.11 or later. The benchmark records the commit and refuses to overwrite a snapshot. Use a fresh directory for each comparison.

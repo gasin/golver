@@ -8,6 +8,7 @@ license.workspace = true
 description = "Board representation and tsumego-spec search"
 
 [features]
+default = ["wall-dame-areas"]
 wall-dame = []
 wall-dame-areas = ["wall-dame"]
 
