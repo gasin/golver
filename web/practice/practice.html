@@ -37,6 +37,11 @@
 </dialog>
 <div class="collection-heading">
   <h2 data-en="TITLE_EN">TITLE_JA</h2>
+  <nav class="pager">
+    <button id="prev" data-icon="previous"><span data-en="Previous problem">前の問題</span></button>
+    <select id="pick" aria-label="TITLE_JA" data-en-label="TITLE_EN"></select>
+    <button id="next" data-icon="next"><span data-en="Next problem">次の問題</span></button>
+  </nav>
 </div>
 <div class="problem-modes" id="practice-modes" hidden>
   <button id="active-practice" aria-current="page" disabled><span data-en="Practice">練習</span></button>
@@ -44,11 +49,6 @@
   <button id="share" aria-haspopup="dialog" disabled data-icon="share"><span data-en="Share">共有</span></button>
 </div>
 <p id="practice-notice" class="notice" role="status"></p>
-<nav class="pager">
-  <button id="prev" data-icon="previous"><span data-en="Previous problem">前の問題</span></button>
-  <select id="pick" aria-label="TITLE_JA" data-en-label="TITLE_EN"></select>
-  <button id="next" data-icon="next"><span data-en="Next problem">次の問題</span></button>
-</nav>
 <section>
   <div id="play" role="group" aria-label="着手" data-en-label="Play">
     <div id="board-top">
