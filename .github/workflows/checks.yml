@@ -30,7 +30,7 @@ jobs:
         run: |
           cargo build --release --locked -p tsumego_cli
           python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output "$RUNNER_TEMP/spec-benchmark.json"
-          python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json "$RUNNER_TEMP/spec-benchmark.json"
+          python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v2-three-modes.json "$RUNNER_TEMP/spec-benchmark.json"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

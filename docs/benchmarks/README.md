@@ -1,12 +1,14 @@
 # Solver benchmarks
 
-The [public suite](../../fixtures/benchmarks/spec-v1.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [baseline](spec-v1-three-modes.json) records results from commit `89eda88` with the bundled model and a release build. It is a historical reference, so the current version may visit fewer or more positions.
+The [public suite](../../fixtures/benchmarks/spec-v2.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [baseline](spec-v2-three-modes.json) records results from commit `1fb6bdf` with the bundled model and a release build. It is a historical reference, so the current version may visit fewer or more positions.
 
 | Output requested | Complete positions | Total evaluations |
 | --- | ---: | ---: |
-| Value | 21/21 | 433,724 |
-| Value and one optimal line | 21/21 | 435,081 |
-| All legal first moves | 21/21 | 639,877 |
+| Value | 21/21 | 121,742 |
+| Value and one optimal line | 21/21 | 168,086 |
+| All legal first moves | 21/21 | 371,198 |
+
+The [v1 snapshot](spec-v1-three-modes.json) remains available for historical comparisons. The input diagrams are unchanged. Recompute all values under draft.2 before checking a regression.
 
 ## Reproduce the comparison
 
@@ -16,10 +18,10 @@ Run in a POSIX shell from the root of a Git checkout with Rust and Python 3.11 o
 out=$(mktemp -d) &&
   cargo build --release --locked -p tsumego_cli &&
   python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output "$out/candidate.json" &&
-  python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v1-three-modes.json "$out/candidate.json"
+  python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v2-three-modes.json "$out/candidate.json"
 ```
 
-Compare exact values, including all four ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.
+Compare exact values, including all five ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.
 
 For browser measurements, keep the Chromium version and Wasm memory limit fixed. Compare completion counts and timings for positions completed by both builds.
 
@@ -40,7 +42,7 @@ Choose `--mode value`, `value-line` or `initial-values`. Default `all` matches C
 | `median_ms` | Median solve time per position and mode excluding input, model loading, setup and formatting |
 | `peak_rss_kib` | Linux process `VmHWM` per case and maximum across the suite |
 
-For search changes match input SHA-256, specification commit, budget and CNN settings. Compare ko using all four exact fractions.
+For search changes match input SHA-256, specification commit, budget and CNN settings. Compare ko using all five exact fractions.
 
 - Exit 1 signals changed established values or first moves, lost values or incomplete previously complete output. Line, invalidation and terminal reason changes appear separately.
 - Exit 2 signals incompatible budgets, inputs, modes or CNN settings. Compare time and memory under identical conditions and run counts.
