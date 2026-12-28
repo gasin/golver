@@ -18,6 +18,8 @@ output="$repo_root/web/dist-static"
 cargo build --locked --release -p tsumego_wasm --target wasm32-unknown-unknown \
     --config profile.release.package.tsumego_core.codegen-units=16
 runtime="$output/v2"
+# Rebuild the generated site from scratch so retired assets cannot be redeployed.
+rm -rf -- "$output"
 mkdir -p "$runtime/wasm" "$runtime/examples"
 wasm-bindgen --target web --no-typescript --out-dir "$runtime/wasm" \
     "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/tsumego_wasm.wasm"

@@ -193,9 +193,6 @@ fn print_spec(report: tsumego_spec::Report, output: OutputMode) {
             )
         });
         println!("pv=[{}]", moves.collect::<Vec<_>>().join(" "));
-        if !line.deactivations.is_empty() {
-            println!("deactivations={:?}", line.deactivations);
-        }
         println!("end={:?}", line.end);
     } else {
         println!("pv=Unknown");

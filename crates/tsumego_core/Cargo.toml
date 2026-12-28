@@ -13,13 +13,11 @@ smallvec = "1.15"
 thiserror = "2"
 
 [features]
-# Use the same rules across CLI, native web and Wasm. Keep the baseline available
-# for core-only regression comparisons with --no-default-features.
+# All feature combinations use the same rules. These flags only tune search.
 default = ["rho-dfpn", "rho-lazy", "rho-reuse"]
-rho = []
 # Independent switches so threshold reuse can be measured separately.
-rho-lazy = ["rho"]
-rho-reuse = ["rho"]
-rho-dfpn = ["rho"]
+rho-lazy = []
+rho-reuse = []
+rho-dfpn = []
 # Reuse certified no-escape subtrees during free capture proofs.
 rho-safety = ["rho-dfpn"]

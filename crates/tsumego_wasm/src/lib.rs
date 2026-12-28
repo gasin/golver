@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use tsumego_core::solver::tsumego_spec::{self, End, OutputMode, Resource, Value};
+use tsumego_core::solver::tsumego_spec::{self, End, OutputMode, Value};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_setup, Setup as SgfSetup};
 use wasm_bindgen::prelude::*;
@@ -277,13 +277,10 @@ impl From<tsumego_spec::Revisit> for Revisit {
                 ruling = Some(proof.into());
                 ("balanced_pass_loop", None)
             }
-            Exhausted(Resource::Pass) => ("pass_exhausted", None),
-            Exhausted(Resource::Ko) => ("ko_exhausted", None),
             PassBalance(n) => ("pass_balance", Some(n)),
             KoBalance(n) => ("ko_balance", Some(n)),
             BalancedKo => ("balanced_ko", None),
             NoPassOrThreat => ("no_pass_or_threat", None),
-            BothExhausted => ("both_exhausted", None),
         };
         Self {
             first_seen_at: event.first_seen_at,
@@ -296,19 +293,12 @@ impl From<tsumego_spec::Revisit> for Revisit {
 }
 
 #[derive(Serialize)]
-struct Deactivation {
-    after: usize,
-    resource: &'static str,
-}
-
-#[derive(Serialize)]
 struct Trace {
     steps: Vec<TraceStep>,
     reason: &'static str,
     first_seen_at: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ruling: Option<Ruling>,
-    deactivations: Vec<Deactivation>,
 }
 
 impl Trace {
@@ -340,23 +330,11 @@ impl Trace {
             End::Board => ("board", None, None),
             End::Revisit { first_seen_at, .. } => ("repetition", Some(first_seen_at), None),
         };
-        let deactivations = line
-            .deactivations
-            .into_iter()
-            .map(|(after, resource)| Deactivation {
-                after,
-                resource: match resource {
-                    Resource::Pass => "pass",
-                    Resource::Ko => "ko",
-                },
-            })
-            .collect();
         Self {
             steps,
             reason,
             first_seen_at,
             ruling,
-            deactivations,
         }
     }
 }

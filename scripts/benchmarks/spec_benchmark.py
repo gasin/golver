@@ -173,7 +173,6 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
         if full_line:
             row["line"] = fields["pv"][1:-1].split()
             row["end"] = fields["end"]
-            row["deactivations"] = fields.get("deactivations", "[]")
     return row, int(result["solve_ns"])
 
 
@@ -431,7 +430,7 @@ def compare(base, candidate, details):
                         print(f"  {move}: {a} -> {b}")
                 failures += 1
         if "line" in before and "line" in after and any(
-                before[field] != after[field] for field in ("line", "end", "deactivations")):
+                before[field] != after[field] for field in ("line", "end")):
             print(f"{label}: representative trace changed")
         if details:
             fields = (*WORK, *(key for key in COUNTS if key in before or key in after), "median_ms")

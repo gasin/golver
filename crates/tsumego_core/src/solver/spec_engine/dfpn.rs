@@ -74,7 +74,7 @@ impl Branch {
             };
             return search
                 .board
-                .legal_child(p.config, p.resources.ko, movement)
+                .legal_child(p.config, p.ko_enabled, movement)
                 .expect("generated move survives suspension");
         };
         let offset = self.offset.expect("graph branch has a parent edge");
@@ -340,7 +340,7 @@ impl Search<'_> {
         let mut shortcut = None;
         if pending.is_none()
             && !reset
-            && parent.resources.ko
+            && parent.ko_enabled
             && matches!(child.movement, Move::Play(pt) if parent.config.ban == Some(pt as u8))
         {
             shortcut = epoch
@@ -419,16 +419,6 @@ impl Search<'_> {
         let inspected = inspected?;
         let outcome = match inspected {
             Inspection::Finish(end) => Some(end.value()),
-            Inspection::Retire(next) => self.df_visit(
-                next,
-                &mut Epoch::default(),
-                q,
-                limit,
-                pending,
-                reply,
-                previous,
-                None,
-            )?,
             Inspection::Choose => {
                 if let Some((m, bound)) = shortcut {
                     *reply = Some(m);
@@ -809,7 +799,7 @@ mod tests {
         assert!(!excluded(parent, &child));
         child.irreversible = true;
         assert!(excluded(parent, &child));
-        parent.resources.pass = false;
+        parent.ko_enabled = false;
         assert!(!excluded(parent, &child));
     }
 

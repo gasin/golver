@@ -108,7 +108,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 
 ### Value shortcuts
 
-[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, with an empty revisit interval and no ko ban. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md#corner-bent-four).
+[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, with an empty revisit interval and no ko ban. Forms A, B and B′ apply to both turns. The auxiliary game adjudicates a balanced pass loop before the shortcut applies. See [capture tests](VERIFICATION.md#corner-bent-four).
 
 A compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a winning child can also settle a value. The position stays open for trial play and first-move comparison. Individual moves can have different values.
 

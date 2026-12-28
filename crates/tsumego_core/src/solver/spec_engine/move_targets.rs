@@ -6,16 +6,8 @@ use super::{
     Side, Value,
 };
 
-const HEADER: &[u8] = if cfg!(feature = "rho") {
-    b"golver-private-gotools\nspec-move-targets-v2\n"
-} else {
-    b"golver-private-gotools\nspec-move-targets-v1\n"
-};
-const VALUES_HEADER: &[u8] = if cfg!(feature = "rho") {
-    b"golver-private-gotools\nspec-move-values-v2\n"
-} else {
-    b"golver-private-gotools\nspec-move-values-v1\n"
-};
+const HEADER: &[u8] = b"golver-private-gotools\nspec-move-targets-v2\n";
+const VALUES_HEADER: &[u8] = b"golver-private-gotools\nspec-move-values-v2\n";
 
 #[derive(Clone, Copy)]
 struct Target {
@@ -181,11 +173,6 @@ pub(super) fn minimum_winning_proof(
 ) -> Result<Option<u64>> {
     match search.inspect(p, past)? {
         Inspection::Finish(end) => return Ok((end.value() == board_result(winner)).then_some(1)),
-        Inspection::Retire(next) => {
-            return Ok(
-                minimum_winning_proof(search, next, &mut Epoch::default(), winner)?.map(|n| n + 1),
-            );
-        }
         Inspection::Choose => {}
     }
     let previous_prefix = past.push(p);

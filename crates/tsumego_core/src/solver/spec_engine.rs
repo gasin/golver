@@ -22,7 +22,6 @@ mod move_hints;
 mod move_targets;
 mod replay;
 mod reply_history;
-#[cfg(feature = "rho")]
 mod rho;
 mod similar_order;
 mod spatial_order;
@@ -36,7 +35,7 @@ pub use cnn_order::{MoveRanker, OrderExamples, DEFAULT_CNN_MIN_CANDIDATES};
 use entry_cache::EntryCache;
 use epoch::Epoch;
 pub(super) use history::Ending;
-use history::{Inspection, Position, Resources};
+use history::{Inspection, Position};
 pub use history::{Rat, Value};
 use move_hints::MoveHints;
 
@@ -685,7 +684,7 @@ impl Child {
                 && matches!(self.movement, Move::Play(point) if !epoch.was_occupied(point)))
     }
 
-    fn can_be_captured_in_reply(&self, grid: &Grid, resources: Resources) -> bool {
+    fn can_be_captured_in_reply(&self, grid: &Grid, ko_enabled: bool) -> bool {
         let Move::Play(point) = self.movement else {
             return false;
         };
@@ -697,7 +696,7 @@ impl Child {
         chain & (wall.stones | wall.adjacent) == 0
             && liberties.is_power_of_two()
             && liberties & grid.region != 0
-            && (resources.ko || self.config.ban != Some(liberties.trailing_zeros() as u8))
+            && (ko_enabled || self.config.ban != Some(liberties.trailing_zeros() as u8))
     }
 }
 
@@ -758,7 +757,6 @@ pub(super) enum ProofMode {
 }
 
 pub(super) struct Search<'a> {
-    #[cfg(feature = "rho")]
     rho: rho::Aux<'a>,
     board: BoardContext,
     reply_history: reply_history::ReplyHistory,
@@ -788,7 +786,6 @@ pub const MAX_WORK: u64 = 1_000_000_000;
 impl<'a> Search<'a> {
     pub(super) fn new(grid: Grid, remaining: u64, proof_mode: ProofMode) -> Self {
         Self {
-            #[cfg(feature = "rho")]
             rho: rho::Aux::default(),
             board: BoardContext::new(grid, remaining),
             reply_history: reply_history::ReplyHistory::default(),
@@ -881,57 +878,56 @@ impl<'a> Search<'a> {
         let _ = question;
         #[cfg(not(feature = "rho-dfpn"))]
         let _ = probe;
-        let rule = p.revisit(before);
-        #[cfg(feature = "rho")]
-        if let Inspection::Retire(_) = rule {
-            let base = p.history.value(before);
-            // Lend the expanding graph to the auxiliary game. Restore it
-            // before propagating errors, including budget exhaustion.
-            #[cfg(feature = "rho-dfpn")]
-            {
-                // A trial prefix can end before solve_open_position builds
-                // its graph. Give that ruling the same on-demand search.
-                if self.graph.is_none() && self.proof_mode == ProofMode::OnDemand {
-                    self.graph = Some(Box::new(BoardBuilder::on_demand(
-                        &mut self.board,
-                        &p,
-                        RootGoal::BestValue,
-                    )?));
-                }
-                self.rho.graph = self.graph.take();
-                self.rho.order = self.move_order.take();
-                if probe {
-                    if let Some(g) = self.rho.graph.as_mut() {
-                        g.rho.probe(self.board.remaining);
-                    }
-                }
-            }
-            let result = match question {
-                #[cfg(feature = "rho-lazy")]
-                // A comparison may stop at a bound. Only exact replay or
-                // reconstruction can emit a user-visible ruling.
-                Some(q) => self
-                    .rho
-                    .bound(&mut self.board, p.config, base, q)
-                    .map(|v| Ending::Cycle(v, before.ply, [0, 0])),
-                _ => self
-                    .rho
-                    .adjudicate(&mut self.board, p.config, base)
-                    .map(|(v, ruling)| Ending::PassLoop(v, before.ply, ruling)),
-            };
-            #[cfg(feature = "rho-dfpn")]
-            {
-                if probe {
-                    if let Some(g) = self.rho.graph.as_mut() {
-                        g.rho.end_probe();
-                    }
-                }
-                self.graph = self.rho.graph.take();
-                self.move_order = self.rho.order.take();
-            }
-            return result.map(Inspection::Finish);
+        if let Some(end) = p.revisit(before) {
+            return Ok(Inspection::Finish(end));
         }
-        Ok(rule)
+
+        let base = p.history.value(before);
+        // Lend the expanding graph to the auxiliary game. Restore it
+        // before propagating errors, including budget exhaustion.
+        #[cfg(feature = "rho-dfpn")]
+        {
+            // A trial prefix can end before solve_open_position builds
+            // its graph. Give that ruling the same on-demand search.
+            if self.graph.is_none() && self.proof_mode == ProofMode::OnDemand {
+                self.graph = Some(Box::new(BoardBuilder::on_demand(
+                    &mut self.board,
+                    &p,
+                    RootGoal::BestValue,
+                )?));
+            }
+            self.rho.graph = self.graph.take();
+            self.rho.order = self.move_order.take();
+            if probe {
+                if let Some(g) = self.rho.graph.as_mut() {
+                    g.rho.probe(self.board.remaining);
+                }
+            }
+        }
+        let result = match question {
+            #[cfg(feature = "rho-lazy")]
+            // A comparison may stop at a bound. Only exact replay or
+            // reconstruction can emit a user-visible ruling.
+            Some(q) => self
+                .rho
+                .bound(&mut self.board, p.config, base, q)
+                .map(|v| Ending::Cycle(v, before.ply, [0, 0])),
+            _ => self
+                .rho
+                .adjudicate(&mut self.board, p.config, base)
+                .map(|(v, ruling)| Ending::PassLoop(v, before.ply, ruling)),
+        };
+        #[cfg(feature = "rho-dfpn")]
+        {
+            if probe {
+                if let Some(g) = self.rho.graph.as_mut() {
+                    g.rho.end_probe();
+                }
+            }
+            self.graph = self.rho.graph.take();
+            self.move_order = self.rho.order.take();
+        }
+        result.map(Inspection::Finish)
     }
 
     // Exact comparisons can return a one-move witness without storing its
@@ -971,7 +967,7 @@ impl<'a> Search<'a> {
 
     fn accepted_proof(&self, p: Position, epoch: &Epoch) -> Option<BoardProof> {
         let id = p.node?;
-        epoch.proofs(self.graph(), p.resources.ko).current(id)
+        epoch.proofs(self.graph(), p.ko_enabled).current(id)
     }
 
     fn immediate_board_win(&mut self, p: Position, children: &mut [Child]) -> Result<Option<Move>> {
@@ -1013,8 +1009,8 @@ impl<'a> Search<'a> {
         losses: &mut [bool; 129],
     ) -> Option<Move> {
         let mover = p.config.turn;
-        let phase = p.resources.index();
-        let mut proofs = epoch.proofs(self.graph.as_deref()?, p.resources.ko);
+        let phase = usize::from(p.ko_enabled);
+        let mut proofs = epoch.proofs(self.graph.as_deref()?, p.ko_enabled);
         for child in children {
             let Some(node) = child.node else { continue };
             let reset = child.resets_history(epoch);
@@ -1162,9 +1158,7 @@ impl<'a> Search<'a> {
                 && !child.irreversible
                 && epoch
                     .visit(child.config, child.node)
-                    .is_some_and(|&before| {
-                        matches!(p.child(child).revisit(before), Inspection::Finish(_))
-                    })
+                    .is_some_and(|&before| p.child(child).revisit(before).is_some())
             {
                 // The normal child evaluation still checks board terminals
                 // before using this history-dependent result.
@@ -1177,7 +1171,7 @@ impl<'a> Search<'a> {
                 movement != child.movement
                     || Some(movement) == hint
                     || p.config.turn != Side::Attack
-                    || !child.can_be_captured_in_reply(&self.board.grid, p.resources)
+                    || !child.can_be_captured_in_reply(&self.board.grid, p.ko_enabled)
             });
             let mut priority = self.candidate_order(p.config, child, hint, reply);
             // A capturable defending chain can turn a useful reply on a
@@ -1190,7 +1184,7 @@ impl<'a> Search<'a> {
                         | CandidateOrder::Capture
                         | CandidateOrder::Ordinary
                 )
-                && child.can_be_captured_in_reply(&self.board.grid, p.resources)
+                && child.can_be_captured_in_reply(&self.board.grid, p.ko_enabled)
             {
                 priority = CandidateOrder::CapturableDefense;
             }
@@ -1281,7 +1275,6 @@ impl Output {
             initial: (mode == OutputMode::InitialValues).then(Vec::new),
             line: (mode == OutputMode::ValueLine).then(|| Line {
                 steps: Vec::new(),
-                deactivations: Vec::new(),
                 end,
             }),
         }
@@ -1298,7 +1291,6 @@ impl Output {
 
 pub(super) struct Line {
     pub(super) steps: Vec<Step>,
-    pub(super) deactivations: Vec<(usize, bool)>,
     pub(super) end: Ending,
 }
 

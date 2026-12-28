@@ -1,7 +1,7 @@
 //! Bounds for entries where earlier configurations cannot recur.
 use std::collections::HashMap;
 
-use super::{board_result, dfpn::Question, Config, Position, Resources, Side, Value};
+use super::{board_result, dfpn::Question, Config, Position, Side, Value};
 
 #[derive(Clone, Copy)]
 enum Bound {
@@ -12,10 +12,10 @@ enum Bound {
 
 #[derive(Default)]
 pub(super) struct EntryCache {
-    config_bounds: HashMap<(Config, Resources), Bound>,
+    config_bounds: HashMap<(Config, bool), Bound>,
     // Node IDs include the turn and ko ban and survive graph finalization.
-    graph_bounds: HashMap<(u32, Resources), Bound>,
-    // Each of the four resource phases needs two bits for an exact winner.
+    graph_bounds: HashMap<(u32, bool), Bound>,
+    // Each of the two ko settings needs two bits for an exact winner.
     graph_winners: Vec<u8>,
 }
 
@@ -29,14 +29,14 @@ impl EntryCache {
     }
 
     pub(super) fn reuse(&self, p: Position, q: &Question) -> Option<Value> {
-        let restore = |value| p.history.rebase(value, p.resources, true);
+        let restore = |value| p.history.rebase(value, true);
         let cached = if let Some(node) = p.node {
-            if let Some(winner) = self.winner(node, p.resources.index()) {
+            if let Some(winner) = self.winner(node, usize::from(p.ko_enabled)) {
                 return Some(board_result(winner));
             }
-            self.graph_bounds.get(&(node, p.resources))
+            self.graph_bounds.get(&(node, p.ko_enabled))
         } else {
-            self.config_bounds.get(&(p.config, p.resources))
+            self.config_bounds.get(&(p.config, p.ko_enabled))
         };
         // An upper bound can only refute the comparison, a lower bound
         // can only prove it. Equality depends on the comparison's strictness.
@@ -48,7 +48,7 @@ impl EntryCache {
     }
 
     pub(super) fn record(&mut self, p: Position, value: Value, q: &Question) {
-        let relative = p.history.rebase(value, p.resources, false);
+        let relative = p.history.rebase(value, false);
         let bound = if matches!(value, Value::Dead | Value::Alive) {
             Bound::Exact(relative)
         } else if q.yes(value) {
@@ -57,7 +57,7 @@ impl EntryCache {
             Bound::Upper(relative)
         };
         let prior = if let Some(node) = p.node {
-            // Store an outcome byte for each phase instead of four fractions.
+            // Store an outcome byte for each ko setting instead of five fractions.
             if matches!(value, Value::Dead | Value::Alive) {
                 let winner = if value == Value::Dead {
                     Side::Attack
@@ -68,18 +68,18 @@ impl EntryCache {
                 if self.graph_winners.len() <= index {
                     self.graph_winners.resize(index + 1, 0);
                 }
-                let shift = 2 * p.resources.index();
+                let shift = 2 * usize::from(p.ko_enabled);
                 let slots = &mut self.graph_winners[index];
                 *slots = (*slots & !(0b11 << shift)) | ((winner as u8 + 1) << shift);
-                self.graph_bounds.remove(&(node, p.resources));
+                self.graph_bounds.remove(&(node, p.ko_enabled));
                 return;
             }
             self.graph_bounds
-                .entry((node, p.resources))
+                .entry((node, p.ko_enabled))
                 .or_insert(bound)
         } else {
             self.config_bounds
-                .entry((p.config, p.resources))
+                .entry((p.config, p.ko_enabled))
                 .or_insert(bound)
         };
         *prior = match (*prior, bound) {
@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn exact_winners_for_one_node_keep_the_resource_phases_separate() {
+    fn exact_winners_for_one_node_keep_ko_settings_separate() {
         let config = Config {
             board: Board([1, 2]),
             turn: Side::Attack,
@@ -133,18 +133,12 @@ mod tests {
             ..Position::root(config)
         };
         let mut cache = EntryCache::default();
-        for (pass, ko, value) in [
-            (false, false, Value::Alive),
-            (true, false, Value::Dead),
-            (true, true, Value::Alive),
-        ] {
-            p.resources = Resources { pass, ko };
+        for (ko, value) in [(false, Value::Alive), (true, Value::Dead)] {
+            p.ko_enabled = ko;
             cache.record(p, value, &Question::attain(Side::Defense, Value::Alive));
         }
         assert_eq!(cache.winner(4, 0), Some(Side::Defense));
         assert_eq!(cache.winner(4, 1), Some(Side::Attack));
-        assert_eq!(cache.winner(4, 2), None);
-        assert_eq!(cache.winner(4, 3), Some(Side::Defense));
         assert_eq!(cache.winner(3, 0), None);
     }
 }

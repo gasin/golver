@@ -1,7 +1,6 @@
 # Balanced pass loops on the current search engine
 
-This branch uses 2.0.0 by default in native and Wasm builds.
-The core-only v1 comparison remains available with `--no-default-features`.
+Native and Wasm builds always use 2.0.0. Use the `v1.0.0` tag for comparisons.
 The original experiment was based on Golver main at `da77ce1`. Benchmark
 tables below describe those experimental builds before integration.
 
@@ -51,7 +50,7 @@ The signed ranks are internal. Both 0 and −1 represent δ = 0. Positive
 thresholds implement δ ≤ k and are only needed to refine a finite delay.
 Neither recurrence nor budget exhaustion establishes infinite delay.
 
-The graph-free `rho` implementation remains available for small comparisons.
+The core uses graph-free auxiliary search with `--no-default-features`.
 `rho-dfpn` shares board IDs, legal moves and terminal proofs with the main
 on-demand engine. An ordinary proof is transferable to every test only
 when the winning strategy requires no payment and covers paid replies.

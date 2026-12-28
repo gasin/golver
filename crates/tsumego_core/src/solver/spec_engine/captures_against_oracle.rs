@@ -102,7 +102,7 @@ fn exhaustive_small_boards_and_restricted_move_domains() {
 fn tiny_moves(grid: &Grid, p: Position) -> impl Iterator<Item = (Move, Position)> + '_ {
     let c = p.config;
     let plays = points(grid.region & !c.board.occupied()).filter_map(move |q| {
-        if !p.resources.ko && c.ban == Some(q as u8) {
+        if !p.ko_enabled && c.ban == Some(q as u8) {
             return None;
         }
         let board = grid.place(c.board, c.turn, q)?;
@@ -138,7 +138,6 @@ fn tiny_moves(grid: &Grid, p: Position) -> impl Iterator<Item = (Move, Position)
 
 // Solve the continuation by literal finite-horizon iteration. No DFPN,
 // pruning, pass omissions, shared proofs or cached rank thresholds.
-#[cfg(feature = "rho")]
 pub(super) fn tiny_loop(grid: &Grid, p: Position, base: Value) -> Value {
     let mut ids = HashMap::from([(p.config, 0)]);
     let mut configs = vec![p.config];
@@ -239,14 +238,8 @@ fn tiny_value(
     }
     if let Some(before) = path.iter().find(|v| v.config == c) {
         return match p.revisit(before.history.checkpoint()) {
-            Inspection::Finish(end) => end.value(),
-            #[cfg(feature = "rho")]
-            Inspection::Retire(_) => {
-                tiny_loop(grid, p, p.history.value(before.history.checkpoint()))
-            }
-            #[cfg(not(feature = "rho"))]
-            Inspection::Retire(next) => tiny_value(grid, next, &mut Vec::new(), initial, collect),
-            Inspection::Choose => unreachable!(),
+            Some(end) => end.value(),
+            None => tiny_loop(grid, p, p.history.value(before.history.checkpoint())),
         };
     }
     path.push(p);
@@ -376,7 +369,7 @@ fn trapped_atari_allows_a_free_capture_after_every_defense() {
                 }
                 checked += 1;
                 for (m, mut next) in tiny_moves(&grid, Position::root(c)) {
-                    next.resources.ko = false;
+                    next.ko_enabled = false;
                     assert!(
                         tiny_moves(&grid, next).any(|(_, end)| end.config.goals == 0),
                         "{c:?} region={region:x} defense={m:?}"

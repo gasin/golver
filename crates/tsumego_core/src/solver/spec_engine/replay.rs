@@ -3,7 +3,7 @@ use super::{
     board_result, dfpn, Board, Child, Config, Ending, Epoch, Grid, Inspection, Line, Move, Output,
     OutputMode, Position, Result, Search, Side, Step, Stop, Value,
 };
-use crate::solver::tsumego_spec::{Resource, Revisit, RevisitReason};
+use crate::solver::tsumego_spec::{Revisit, RevisitReason};
 
 impl Search<'_> {
     pub(super) fn line_in_history(
@@ -12,24 +12,13 @@ impl Search<'_> {
         target: Value,
         mut epoch: Epoch,
     ) -> Result<Line> {
-        let start_ply = p.history.ply;
         let mut display = p.config.board;
         let mut steps = Vec::new();
-        let mut deactivations = Vec::new();
         loop {
             match self.inspect(p, &epoch)? {
                 Inspection::Finish(end) => {
                     assert_eq!(end.value(), target);
-                    return Ok(Line {
-                        steps,
-                        deactivations,
-                        end,
-                    });
-                }
-                Inspection::Retire(next) => {
-                    deactivations.push((p.history.ply - start_ply, p.resources.pass));
-                    p = next;
-                    epoch = Epoch::default();
+                    return Ok(Line { steps, end });
                 }
                 Inspection::Choose => {
                     epoch.push(p);
@@ -111,7 +100,7 @@ impl Search<'_> {
         }
         let legal = self
             .board
-            .generate_legal_children_in(p.config, p.resources.ko, self.board.grid.region)
+            .generate_legal_children_in(p.config, p.ko_enabled, self.board.grid.region)
             .map(|child| child.movement)
             .collect();
         let result = mode.map(|mode| self.solve_open_position(p, epoch, mode));
@@ -129,26 +118,10 @@ impl Search<'_> {
         let mut remaining = moves.iter();
         loop {
             match self.inspect(p, &epoch)? {
-                Inspection::Retire(next) => {
-                    let before = epoch.earlier(p).expect("retirement follows a revisit");
-                    let resource = if p.resources.pass {
-                        Resource::Pass
-                    } else {
-                        Resource::Ko
-                    };
-                    revisits.push(Revisit {
-                        first_seen_at: before.ply,
-                        after: p.history.ply,
-                        reason: RevisitReason::Exhausted(resource),
-                    });
-                    p = next;
-                    epoch = Epoch::default();
-                }
                 Inspection::Finish(end) => {
                     if remaining.next().is_some() {
                         return Err(Stop::Error("move after the end of the game"));
                     }
-                    #[cfg(feature = "rho")]
                     if let Ending::PassLoop(_, first_seen_at, ruling) = end {
                         revisits.push(Revisit {
                             first_seen_at,
@@ -161,9 +134,6 @@ impl Search<'_> {
                             (n, _) if n != 0 => RevisitReason::PassBalance(n),
                             (_, n) if n != 0 => RevisitReason::KoBalance(n),
                             _ if matches!(value, Value::Ko(_)) => RevisitReason::BalancedKo,
-                            _ if moves[first_seen_at..].contains(&Move::Pass) => {
-                                RevisitReason::BothExhausted
-                            }
                             _ => RevisitReason::NoPassOrThreat,
                         };
                         revisits.push(Revisit {
@@ -180,7 +150,7 @@ impl Search<'_> {
                     };
                     let child = self
                         .board
-                        .legal_child(p.config, p.resources.ko, *movement)
+                        .legal_child(p.config, p.ko_enabled, *movement)
                         .ok_or(Stop::Error("illegal continuation move"))?;
                     if child.resets_history(&epoch) {
                         epoch = Epoch::default();

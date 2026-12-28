@@ -10,9 +10,8 @@ fn on_demand_proofs_only_apply_in_the_starting_ko_phase() {
         turn: Side::Defense,
         ban: None,
     });
-    for (pass, ko) in [(true, true), (false, true), (false, false)] {
-        root.resources.pass = pass;
-        root.resources.ko = ko;
+    for ko in [true, false] {
+        root.ko_enabled = ko;
         for goal in [RootGoal::BestValue, RootGoal::AllMoves] {
             let mut ctx = BoardContext::new(Grid::new(5, 5, (1 << 25) - 1).unwrap(), 1000);
             let mut graph = BoardBuilder::on_demand(&mut ctx, &root, goal).unwrap();
@@ -43,8 +42,8 @@ fn check_one_move_proof(ko: bool) {
     };
     let mut ctx = BoardContext::new(Grid::new(3, 3, 511).unwrap(), 1000);
     let mut position = Position::root(root);
-    position.resources.pass = ko;
-    position.resources.ko = ko;
+
+    position.ko_enabled = ko;
     let mut graph = BoardBuilder::on_demand(&mut ctx, &position, RootGoal::BestValue).unwrap();
     let id = graph
         .register_position(attack, &mut ctx.metrics.board_layouts)
@@ -109,8 +108,8 @@ fn check_deferred_attachment(ko: bool) {
     );
     let ctx = &mut search.board;
     let mut position = Position::root(root);
-    position.resources.pass = ko;
-    position.resources.ko = ko;
+
+    position.ko_enabled = ko;
     let mut graph = BoardBuilder::on_demand(ctx, &position, RootGoal::AllMoves).unwrap();
     graph.expand(ctx, 0).unwrap();
     assert!(graph.edges.iter().all(|e| !e.deferred()));

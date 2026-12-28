@@ -106,12 +106,8 @@ Connect `gasin/golver` under **Workers & Pages → Pages → Connect GitHub**. G
 
 The script installs Rust and wasm-bindgen and uses Node.js and Python from the build image. For production-only deployments, enable automatic production deployments and set preview branches to **None** under **Settings → Build → Branch control**. Verify the Pages URL before connecting a custom domain.
 
-For the v2 transition the Pages script also runs
-[build-v1-runtime.sh](build-v1-runtime.sh). It builds the pinned public
-`v1-web` commit in a temporary directory, fetching that commit from GitHub
-if the checkout lacks it. Only the old runtime, examples and notices are
-copied. The local `build-browser.sh` alone builds v2. See
-[open tabs](../docs/V2_MIGRATION.md#tabs-opened-before-deployment).
+Pages serves the same v2 runtime as the local build. Reload tabs left open
+across the upgrade before starting another problem.
 
 ### Release
 

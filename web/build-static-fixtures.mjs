@@ -207,8 +207,6 @@ for (const fixture of fixtures) {
       if (hasTrace) {
         const moves = trace.steps.map(step => (step.point ?? 'pass') + (step.paid_ko ? '*' : '')).join(' ');
         assert.ok(result.includes(`pv=[${moves}]\n`), `${label}: native and Wasm trace differ`);
-        const list = trace.deactivations.map(d => `(${d.after}, ${d.resource === 'pass' ? 'Pass' : 'Ko'})`);
-        if (list.length) assert.ok(result.includes(`deactivations=[${list.join(', ')}]\n`), label);
       } else {
         assert.doesNotMatch(result, /^(pv=|initial=Unknown$)/m, label);
       }

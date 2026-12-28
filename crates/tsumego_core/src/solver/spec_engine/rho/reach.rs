@@ -158,13 +158,7 @@ impl Game<'_, '_> {
             if c.turn == Side::Defense
                 && m.config.ban.is_none()
                 && matches!(k, CandidateOrder::Capture | CandidateOrder::Ordinary)
-                && m.can_be_captured_in_reply(
-                    &ctx.grid,
-                    super::super::Resources {
-                        ko: true,
-                        pass: true,
-                    },
-                )
+                && m.can_be_captured_in_reply(&ctx.grid, true)
             {
                 CandidateOrder::CapturableDefense
             } else {
