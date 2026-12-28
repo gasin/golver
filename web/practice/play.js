@@ -151,7 +151,7 @@ function verdict(current, solved, variation) {
   const text = judge+outcome(current.value[0]);
   const event = current.revisits?.at(-1);
   if (!event) return text;
-  if (event.ruling) return text + t('（パスによる補助判定）', ' (pass loop ruling)');
+  if (event.ruling) return text + t('（万年判定）', ' (pass loop ruling)');
   const earlier = event.first_seen_at ? event.first_seen_at+'手目' : '初期局面';
   const back = event.first_seen_at ? 'after move '+event.first_seen_at : 'at the start';
   const line = text+t('（'+earlier+'再訪）',' (repeat of position '+back+')');
