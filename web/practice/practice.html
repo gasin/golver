@@ -91,12 +91,12 @@
 <p data-en="Choose Analyze to play both sides from the current position. Choose Practice to resume where you left off.">「解析」では現在の局面から黒白の両方を打てます。「練習」に戻ると、解析前の局面から再開します。</p>
 <!-- /HELP -->
 <script type="module">
-import { t } from '../../i18n.js';
-import { boardCoordinate } from '../../setup.js';
-import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKoTable, renderRuling, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../analysis-ui.js';
-import { analysisLine } from '../analysis.js';
-import '../../icons.js';
-import { bindMobileLayout } from '../../mobile.js';
+import { t } from '../../v2/i18n.js';
+import { boardCoordinate } from '../../v2/setup.js';
+import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKoTable, renderRuling, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../v2/analysis-ui.js';
+import { analysisLine } from '../../v2/practice/analysis.js';
+import '../../v2/icons.js';
+import { bindMobileLayout } from '../../v2/mobile.js';
 const puzzles = /* SETUPS */;
 const custom = puzzles.length === 0;
 const site = /* SITE */;

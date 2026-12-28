@@ -1,4 +1,4 @@
-import init, { preview_sgf, preview_continuation, set_memory_stop } from '../wasm/tsumego_wasm.js';
+import init, { spec_version, preview_sgf, preview_continuation, set_memory_stop } from '../wasm/tsumego_wasm.js';
 import { chooseReply, historyKey } from '../practice-reply.js';
 import { replayLine } from './analysis.js';
 import { evaluatedMoves } from '../practice-evaluation.js';
@@ -48,6 +48,11 @@ self.onmessage = async ({data}) => {
     await ready;
     set_memory_stop(Math.floor(4096 * 0.85));
     if (data.sgf) {
+      if (data.plan && data.plan.spec_version !== spec_version()) {
+        setup = plan = initialKo = undefined;
+        self.postMessage({error: 'version', analysis: data.analysis});
+        return;
+      }
       const {board, size, targets, turn, move_points} = data.setup ?? JSON.parse(preview_sgf(data.sgf, undefined, false));
       const [x,y] = [...targets[0]].map(c => c.charCodeAt(0)-97);
       defender = board[y*size+x].color;

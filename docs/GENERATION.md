@@ -173,8 +173,11 @@ player moves, automatic replies, exact value and terminal position.
 After changing solver rules, ranking or puzzles, rebuild Wasm and regenerate
 the affected tables with `--plans`. This solves every opening and all histories
 visited by the planner. Review the diff and commit the tables with the inputs.
-The build rejects changed puzzles, ranking scripts or table contents when
-their digest differs. Changes to Rust code require a manual refresh.
+The digest covers the rules version, puzzles, ranking scripts and table
+contents. The build rejects a missing or mismatched `spec_version`. The
+practice worker checks the embedded plan against Wasm before grading.
+Changes to the solver within the same rules version still require a manual
+refresh if they affect a solution or where trial play ends.
 
 ```sh
 node web/practice/build.mjs --plans corner4

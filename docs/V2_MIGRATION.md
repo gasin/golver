@@ -51,6 +51,20 @@ Compared with `v1-web`, the 1,476 published problems retain their IDs, diagrams,
 life/death/ko classifications and best opening moves. The reply tables change for
 15 of 187 corner4 problems and 67 of 1,289 corner5x4 problems.
 
+## Tabs opened before deployment
+
+The solver and practice pages keep their public URLs. The v2 pages load
+scripts, workers, Wasm and example data under `/v2/`. A tab opened before
+deployment still requests the original URLs. For the transition, the Pages
+build serves those requests from the pinned `v1-web` snapshot. Reloading
+the page switches to v2. A rollback to the original v1 deployment also
+requires reloading any v2 tabs.
+
+To test a deployment locally, run `bash web/build-v1-runtime.sh` after
+the normal browser build. [The cutover test](../web/check-cutover.mjs)
+checks both versions of direct ko and replays `corner4-f082-da-W` to
+the respective terminals at moves 16 and 9 using the deployed workers.
+
 ## Cutover and rollback
 
 1. Check the rules revision in [the benchmark manifest](../fixtures/benchmarks/spec-v2.json) against the intended specification. Confirm that the published documentation describes the version being released.

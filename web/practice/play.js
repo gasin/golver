@@ -70,13 +70,13 @@ function requestPosition(request) {
 }
 
 function createWorker() {
-  const w = new Worker('../worker.js', {type:'module'});
+  const w = new Worker('../../v2/practice/worker.js', {type:'module'});
   w.onerror = () => { if (worker === w) error(); };
   let replyReady;
   w.onmessage = async ({data}) => {
     // A trial move may finish after returning to practice or starting a new line.
     if (worker !== w || data.analysis !== analysis?.id) return;
-    if (data.error) return error();
+    if (data.error) return error(data.error);
     if (data.restored) {
       const restored = data.restored;
       if (data.restore === 'analysis') {
@@ -114,10 +114,12 @@ function createWorker() {
   return w;
 }
 
-function error() {
+function error(reason) {
   busy = false;
   failed = true;
-  announce(t('計算を完了できませんでした。最初からやり直してください。','Calculation failed. Please restart the problem.'), true);
+  announce(reason === 'version'
+    ? t('問題とソルバのバージョンが異なります。ページを再読み込みしてください。', 'The problem and solver versions differ. Reload the page.')
+    : t('計算を完了できませんでした。最初からやり直してください。','Calculation failed. Please restart the problem.'), true);
   render();
 }
 
@@ -338,8 +340,8 @@ async function startPractice() {
   let shared;
   // The offline, single-file collection does not support sharing.
   if (site) {
-    const {readLink} = await import('../../problem.js');
-    const {bindShare} = await import('../../transfer.js');
+    const {readLink} = await import('../../v2/problem.js');
+    const {bindShare} = await import('../../v2/transfer.js');
     if (custom || location.hash.startsWith('#v1=')) shared = await readLink(location.hash, puzzles);
     if (custom) {
       document.querySelector('.pager').hidden = true;

@@ -107,11 +107,16 @@ test('only break ties by immediate settlement after a mistake, including a pass'
 
 test('reject a changed setup or a modified table and allow renumbering', () => {
   const positions = ['aa','bb'].map(id => ({id,sgf:'AB['+id+']',plan:{book:{'':[id]}}}));
-  const stored = JSON.parse(serializeBooks(positions));
-  assert.deepEqual(loadBooks([...positions].reverse(), stored, 'test').aa, positions[0].plan);
-  assert.throws(() => loadBooks([{...positions[0],sgf:'changed'},positions[1]], stored, 'test'));
+  const stored = JSON.parse(serializeBooks(positions, '2.0.0'));
+  assert.deepEqual(loadBooks([...positions].reverse(), stored, 'test', '2.0.0').aa, positions[0].plan);
+  assert.throws(() => loadBooks([{...positions[0],sgf:'changed'},positions[1]], stored, 'test', '2.0.0'));
+  for (const spec_version of [undefined, '1.0.0']) {
+    assert.throws(() => loadBooks(positions, {...stored, spec_version}, 'test', '2.0.0'), /Wrong rules/);
+  }
+  // Relabeling an old table cannot repair the digest.
+  assert.throws(() => loadBooks(positions, {...stored, spec_version:'3.0.0'}, 'test', '3.0.0'), /Stale/);
   stored.plans.aa.book[''] = [null];
-  assert.throws(() => loadBooks(positions, stored, 'test'));
+  assert.throws(() => loadBooks(positions, stored, 'test', '2.0.0'));
 });
 
 test('replay all branches and require three unique player decisions, even after pass', () => {

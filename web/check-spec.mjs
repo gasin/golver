@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import * as wasm from './dist-static/wasm/tsumego_wasm.js';
+import * as wasm from './dist-static/v2/wasm/tsumego_wasm.js';
 import { editorSetup, sgfPoint } from './browser/setup.js';
 import { initialValueText } from './browser/initial-values.js';
 
@@ -16,7 +16,7 @@ const suite = json('fixtures/benchmarks/spec-v2.json');
 const revision = execFileSync('git', ['-C', spec, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 assert.equal(revision, suite.spec_revision, 'Check out the pinned tsumego-spec revision');
 assert.equal(current.version, suite.spec_version);
-await wasm.default({ module_or_path: readFileSync('web/dist-static/wasm/tsumego_wasm_bg.wasm') });
+await wasm.default({ module_or_path: readFileSync('web/dist-static/v2/wasm/tsumego_wasm_bg.wasm') });
 assert.equal(wasm.spec_version(), current.version);
 assert.equal(execFileSync(cli, ['--version'], { encoding: 'utf8' }).trim(),
   `tsumego_cli ${wasm.golver_version()} (tsumego-spec ${current.version})`);

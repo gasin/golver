@@ -40,3 +40,4 @@ install_build_tool() {
 install_build_tool wasm-bindgen/wasm-bindgen 0.2.108 "$bindgen_sha"
 install_build_tool EmbarkStudios/cargo-about 0.9.3 "$about_sha"
 PATH="$build_tools:$PATH" bash web/build-browser.sh "$@"
+PATH="$build_tools:$PATH" bash web/build-v1-runtime.sh

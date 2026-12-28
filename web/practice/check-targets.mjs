@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import init, { preview_sgf, preview_continuation } from '../dist-static/wasm/tsumego_wasm.js';
+import init, { preview_sgf, preview_continuation } from '../dist-static/v2/wasm/tsumego_wasm.js';
 import { blackChains } from './targets.mjs';
 import { bestMoves } from '../browser/practice-reply.js';
 import { initialValueText } from '../browser/initial-values.js';
 
 const dir = process.argv[2];
 if (!dir) throw new Error('Usage: node web/practice/check-targets.mjs CORNER_RUN');
-await init({module_or_path: readFileSync(new URL('../dist-static/wasm/tsumego_wasm_bg.wasm', import.meta.url))});
+await init({module_or_path: readFileSync(new URL('../dist-static/v2/wasm/tsumego_wasm_bg.wasm', import.meta.url))});
 
 function audit({sgf, value, solution}, number) {
   const {board, size, turn, targets, move_points} = JSON.parse(preview_sgf(sgf, undefined, false));

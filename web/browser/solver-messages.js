@@ -16,6 +16,7 @@ export function exampleTitle(fixture, language) {
 
 // Some Wasm diagnostics are already suitable for display in Japanese.
 const moveErrors = {
+  'ページを再読み込みしてください。': 'Reload the page to update the solver.',
   'メモリ上限に達しました。': 'Memory limit reached.',
   'ソルバを読み込めませんでした。もう一度お試しください。': 'Could not load the solver. Please try again.',
   '盤サイズが無効です': 'Invalid board size.',

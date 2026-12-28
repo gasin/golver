@@ -319,7 +319,7 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
     activeWorker.addEventListener('message', onMessage);
     activeWorker.addEventListener('error', onError);
     try {
-      activeWorker.postMessage({ id, ...input, memoryLimit: limit });
+      activeWorker.postMessage({ id, ...input, memoryLimit: limit, specVersion });
     } catch {
       restart(unavailable());
     }
@@ -629,7 +629,7 @@ async function loadFixture(fixture) {
   const solution = fixture.initial_values;
   let sgf;
   try {
-    const response = await fetch(solution?.url ?? fixture.url);
+    const response = await fetch(new URL(solution?.url ?? fixture.url, import.meta.url));
     if (!response.ok) throw new Error();
     if (solution) {
       const saved = await response.json();
@@ -840,7 +840,7 @@ document.addEventListener('golver-language', () => {
 // Built-in examples load precomputed results. Start Wasm in parallel.
 warmWorkers();
 try {
-  const response = await fetch('./examples/index.json');
+  const response = await fetch(new URL('./examples/index.json', import.meta.url));
   if (!response.ok) throw new Error();
   const fixtures = await response.json();
   if (!Array.isArray(fixtures) || !fixtures.length) throw new Error();
