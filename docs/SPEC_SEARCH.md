@@ -27,7 +27,7 @@ Both batches reuse boards and proofs. Within the first batch, the solver can als
 
 The browser and CLI share the bundled model and first-move order by default. The CLI supports `--model`.
 
-On browser memory exhaustion, keep established moves and evaluate remaining moves in fresh Workers. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. When splitting by reply, a winning reply settles that branch immediately. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
+On browser memory exhaustion, discard the affected worker, keep established moves and evaluate remaining moves separately. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. When splitting by reply, a winning reply settles that branch immediately. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
 
 Both shared and split searches first test a win for the previous player. After an attack, one reply reaching at least ko rules out death. Proving death requires every reply. Try the opposite boundary next, then refine ko on the expanded graph.
 

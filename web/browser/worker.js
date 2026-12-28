@@ -5,6 +5,8 @@ import init, {
 
 const pagesPerMiB = 16;
 const bytesPerPage = 65_536;
+// Wasm memory cannot shrink. Keep at most 30 MiB beyond the initial 34 MiB.
+const maxRetainedBytes = 64 * pagesPerMiB * bytesPerPage;
 let ready;
 let memory;
 let memoryLimit;
@@ -48,7 +50,8 @@ self.onmessage = async ({ data }) => {
       result.search_work.memory_limited = !result.initial
         && (allocation_failed() || memory.buffer.byteLength >= stopPages * bytesPerPage);
     }
-    self.postMessage({ id: data.id, preview: result });
+    const reusable = !allocation_failed() && memory.buffer.byteLength <= maxRetainedBytes;
+    self.postMessage({ id: data.id, preview: result, reusable });
   } catch (error) {
     if (data.warmup) return;
     if (initialized && error instanceof WebAssembly.RuntimeError && allocation_failed()) {

@@ -12,6 +12,7 @@ import {
 import { boardCoordinate, connectedPoints, editorSetup, sgfPoint } from './setup.js';
 import { moveEvaluation } from './move-evaluation.js';
 import { readLink, readSavedProblems } from './problem.js';
+import { SolverWorker, VariationCache } from './solver-session.js';
 import { bindTransfer } from './transfer.js';
 
 let defaults = [
@@ -60,7 +61,9 @@ let activeTool = 'moves';
 let points = null;
 let savedId = null;
 let busy = false;
-let boardWorker = null;
+const boardWorker = new SolverWorker();
+const analysisWorker = new SolverWorker();
+const variations = new VariationCache();
 let activeCalculation = null;
 let requestId = 0;
 let branchBase = null;
@@ -251,31 +254,10 @@ function updateControls() {
   solveNote.classList.toggle('settled', isSettled());
 }
 
-function createWorker() {
-  return new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-}
-
-function releaseWorker(worker) {
-  worker.terminate();
-  if (worker === boardWorker) boardWorker = null;
-}
-
-function startBoardWorker() {
-  const worker = createWorker();
-  worker.addEventListener('error', () => {
-    if (worker === boardWorker) releaseWorker(worker);
-  }, { once: true });
-  return worker;
-}
-
-function warmBoardWorker(memoryLimit) {
-  if (boardWorker) return;
-  try {
-    boardWorker = startBoardWorker();
-    boardWorker.postMessage({ warmup: true, memoryLimit });
-  } catch {
-    if (boardWorker) releaseWorker(boardWorker);
-  }
+function warmWorkers() {
+  const limit = Number(memoryLimit.value);
+  boardWorker.warm(limit);
+  analysisWorker.warm(limit);
 }
 
 function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
@@ -284,9 +266,11 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
   const limit = Number(memoryLimit.value);
   return new Promise((resolve, reject) => {
     const unavailable = () => t('ソルバを読み込めませんでした。もう一度お試しください。', 'Could not load the solver. Please try again.');
+    // Split retries can also request a board replay under the analysis signal.
+    const slot = signal ? analysisWorker : boardWorker;
     let activeWorker;
     try {
-      activeWorker = input.calculate ? createWorker() : (boardWorker ??= startBoardWorker());
+      activeWorker = slot.get();
     } catch {
       reject(new DisplayError(unavailable()));
       return;
@@ -304,7 +288,7 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
       else resolve(preview);
     }
     function restart(message) {
-      releaseWorker(activeWorker);
+      slot.discard(activeWorker);
       finish(new DisplayError(message));
     }
     function onMessage({ data }) {
@@ -313,11 +297,7 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
         onProgress?.(data.initialValue);
         return;
       }
-      // Even a trial move can now run an auxiliary search. Release its Wasm
-      // memory once the result arrives, just as for an explicit analysis.
-      if (input.calculate || data.memoryLimit !== undefined || data.preview?.revisits?.at(-1)?.ruling) {
-        releaseWorker(activeWorker);
-      }
+      if (!data.reusable) slot.discard(activeWorker);
       if (data.memoryLimit !== undefined && input.calculate) {
         finish(null, {
           ...current, move_points: [...points], initial: null,
@@ -330,7 +310,7 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
     }
     function onError() { restart(unavailable()); }
     function onAbort() {
-      releaseWorker(activeWorker);
+      slot.discard(activeWorker);
       finish(signal.reason);
     }
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -338,7 +318,6 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
     activeWorker.addEventListener('error', onError);
     try {
       activeWorker.postMessage({ id, ...input, memoryLimit: limit });
-      if (input.calculate) warmBoardWorker(limit);
     } catch {
       restart(unavailable());
     }
@@ -578,10 +557,15 @@ function requestBoard(calculate = false, signal, onProgress) {
   }, signal, onProgress);
 }
 
-function requestBranch(base, moves, calculate = false, signal, onProgress) {
-  return requestAnalysis({
-    setup: JSON.stringify(editorSetup(base)), moves, calculate,
-  }, signal, onProgress);
+async function requestBranch(base, moves, calculate = false, signal, onProgress) {
+  const setup = JSON.stringify(editorSetup(base));
+  if (!calculate) {
+    const cached = variations.get(setup, moves);
+    if (cached) return cached;
+  }
+  const preview = await requestAnalysis({ setup, moves, calculate }, signal, onProgress);
+  if (!signal?.aborted) variations.save(setup, moves, preview);
+  return preview;
 }
 
 function stopCalculation() {
@@ -785,7 +769,11 @@ example.addEventListener('change', () => {
 });
 toggleSolveSettings.addEventListener('click', () => solveSettings.showModal());
 memoryLimit.addEventListener('change', () => {
-  if (boardWorker) releaseWorker(boardWorker);
+  stopCalculation();
+  boardWorker.discard();
+  analysisWorker.discard();
+  variations.clear();
+  warmWorkers();
   if (!current?.initial) calculateInitialValues(true);
 });
 playPass.addEventListener('click', () => tryMove(null));
@@ -847,6 +835,8 @@ document.addEventListener('golver-language', () => {
   updateControls();
 });
 
+// Built-in examples load precomputed results. Start Wasm in parallel.
+warmWorkers();
 try {
   const response = await fetch('./examples/index.json');
   if (!response.ok) throw new Error();
