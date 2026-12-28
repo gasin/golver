@@ -123,7 +123,7 @@ h3 { font-size: 1rem; }
 .board-turn { font-variant-numeric: tabular-nums; color: var(--accent); font-size: .875rem; font-weight: 700; }
 #initial-values td span { white-space: nowrap; }
 #pass-loop, .ruling { font-size: .91rem; line-height: 1.55; }
-#pass-loop > p, .ruling p { margin: .7rem 0 .25rem; color: var(--ink-muted); }
+#pass-loop > p { margin: .7rem 0 .25rem; color: var(--ink-muted); }
 #pass-loop summary { color: var(--accent); padding: .45rem 0; font-weight: 650; cursor: pointer; }
 .ruling dl { margin: .25rem 0; display: grid; grid-template-columns: 1fr auto; gap: .4rem .8rem;
   padding: .75rem; border-radius: .55rem; background: #f0f5f1; }
