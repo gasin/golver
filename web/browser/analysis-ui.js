@@ -79,8 +79,8 @@ export function renderRuling(container, ruling, rho) {
     entry.textContent = value;
     rows.append(key, entry);
   }
-  const attack = t('攻め番からの δ', 'Attacker to move · δ');
-  const defense = t('守り番からの δ', 'Defender to move · δ');
+  const attack = t('攻め番δ', 'Attacker to move · δ');
+  const defense = t('守り番δ', 'Defender to move · δ');
   if (ruling.kind === 'infinite') {
     row(defense, '∞');
   } else if (ruling.kind === 'zero') {
