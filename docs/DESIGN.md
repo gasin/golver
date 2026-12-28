@@ -2,7 +2,7 @@
 
 ## Entry points
 
-The CLI, Wasm and Axum solve SGF positions with an explicit playing area (`XQ`) through the same [`tsumego_spec::Game` entry point](../crates/tsumego_core/src/solver/tsumego_spec.rs). Results are life, death or ko with five components under [Tsumego Specification 2.0.0-draft.2](SPEC_SEARCH.md#repetition). If the budget runs out before the value is established, the result is `Unknown`.
+The CLI, Wasm and Axum solve SGF positions with an explicit playing area (`XQ`) through the same [`tsumego_spec::Game` entry point](../crates/tsumego_core/src/solver/tsumego_spec.rs). Results are life, death or ko with five components under [Tsumego Specification 2.0.0](SPEC_SEARCH.md#repetition). If the budget runs out before the value is established, the result is `Unknown`.
 
 [SGF parsing](../crates/tsumego_sgf/src/lib.rs) can load an unfinished draft. `Setup::game` requires an explicit `XQ` area for CLI validation, analysis and server-side fixture saves. Wasm accepts the area from SGF or the editor. All paths construct the same `Game`. An omitted area and an explicitly empty area (`XQ[]`) are distinct.
 

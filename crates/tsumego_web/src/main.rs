@@ -23,6 +23,19 @@ struct AppState {
 }
 
 #[derive(Serialize)]
+struct Version {
+    golver_version: &'static str,
+    spec_version: &'static str,
+}
+
+async fn version() -> Json<Version> {
+    Json(Version {
+        golver_version: tsumego_core::GOLVER_VERSION,
+        spec_version: tsumego_spec::SPEC_VERSION,
+    })
+}
+
+#[derive(Serialize)]
 struct CaseSummary {
     id: usize,
     #[serde(flatten)]
@@ -138,6 +151,7 @@ async fn main() {
     };
 
     let api = Router::new()
+        .route("/version", get(version))
         .route("/cases", get(cases))
         .route("/cases/draft/{slug}", get(case_draft_by_slug))
         .route("/cases/{id}", get(case_detail))
@@ -342,6 +356,13 @@ async fn save_fixture_case(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn reports_package_and_rules_versions() {
+        let Json(info) = version().await;
+        assert_eq!(info.golver_version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(info.spec_version, tsumego_spec::SPEC_VERSION);
+    }
 
     #[test]
     fn imported_board_needs_an_area_before_analysis_or_save() {

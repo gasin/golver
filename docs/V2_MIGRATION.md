@@ -4,10 +4,27 @@
 | --- | --- |
 | [v1.0.0](https://github.com/gasin/golver/tree/v1.0.0) · `da77ce1` | Last v1 main snapshot. Use for solver comparisons. |
 | [v1-web](https://github.com/gasin/golver/tree/v1-web) · `bdf74b4` | Website before migration. Use for production rollback. |
-| v2 candidate | Implements [Tsumego Specification 2.0.0-draft.2](SPEC_SEARCH.md#repetition). The rules are still a draft. |
+| Golver 2.0.0 (candidate) | Implements [Tsumego Specification 2.0.0](SPEC_SEARCH.md#repetition). |
 
 The v1 tags differ by eight commits, including search and practice navigation changes.
 Use the full tagged checkout to reproduce a v1 release. The optional core-only comparison build does not recreate the website.
+
+## Versioning
+
+Golver and tsumego-spec have independent release numbers. Use `tsumego_cli --version` to see both, or `-V` for the Golver version alone.
+
+- **Golver** follows `[workspace.package].version` in [Cargo.toml](../Cargo.toml). Run `cargo check --workspace` to refresh Cargo.lock. Tag the reviewed release commit as `v<version>` when releasing.
+- **Rules** follow [`SPEC_VERSION`](../crates/tsumego_core/src/solver/tsumego_spec.rs). Change this only when adopting a different specification. Pin the expected rules version and corresponding tsumego-spec commit in [the benchmark manifest](../fixtures/benchmarks/spec-v2.json).
+
+To check a release, use a local checkout of tsumego-spec at the pinned revision. Run from the Golver root.
+
+```sh
+cargo build --release --locked -p tsumego_cli
+bash web/build-browser.sh target/release/tsumego_cli
+node web/check-spec.mjs ../tsumego-spec
+```
+
+The last command compares the diagrams, root values and legal first moves against the specification in both builds. It replays each reference line in Wasm and checks the terminal result, revisit and auxiliary ruling. Other optimal lines can tie.
 
 ## Compatibility
 

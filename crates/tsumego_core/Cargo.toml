@@ -13,7 +13,7 @@ smallvec = "1.15"
 thiserror = "2"
 
 [features]
-# 2.0.0-draft.2 across CLI, native web and Wasm. Keep the baseline available
+# Use the same rules across CLI, native web and Wasm. Keep the baseline available
 # for core-only regression comparisons with --no-default-features.
 default = ["rho-dfpn", "rho-lazy", "rho-reuse"]
 rho = []

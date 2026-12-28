@@ -15,6 +15,8 @@ import { readLink, readSavedProblems } from './problem.js';
 import { SolverWorker, VariationCache } from './solver-session.js';
 import { bindTransfer } from './transfer.js';
 
+const specVersion = document.querySelector('meta[name="tsumego-spec"]')?.content;
+
 let defaults = [
   {
     title: 'セキ', spec_example: 'seki', url: './examples/seki-001.sgf',
@@ -631,7 +633,7 @@ async function loadFixture(fixture) {
     if (!response.ok) throw new Error();
     if (solution) {
       const saved = await response.json();
-      if (saved.spec_version === '2.0.0-draft.2') return saved;
+      if (specVersion && saved.spec_version === specVersion) return saved;
       // A cached result from another version can contain four ko fields
       // and obsolete legal moves. Reuse only the setup and solve it again.
       sgf = saved.sgf;

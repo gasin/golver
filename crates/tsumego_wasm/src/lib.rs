@@ -7,6 +7,17 @@ use wasm_bindgen::prelude::*;
 #[cfg(target_arch = "wasm32")]
 mod memory;
 
+/// Static pages read the release pair from the Wasm they package.
+#[wasm_bindgen]
+pub fn golver_version() -> String {
+    tsumego_core::GOLVER_VERSION.to_owned()
+}
+
+#[wasm_bindgen]
+pub fn spec_version() -> String {
+    tsumego_spec::SPEC_VERSION.to_owned()
+}
+
 fn work_budget(explicit: Option<u32>) -> u64 {
     if let Some(work) = explicit {
         return u64::from(work);
@@ -26,6 +37,7 @@ struct Intersection {
 
 #[derive(Serialize)]
 struct Preview {
+    golver_version: &'static str,
     spec_version: &'static str,
     size: u8,
     board: Vec<Option<Intersection>>,
@@ -511,6 +523,7 @@ fn evaluate_preview(
 fn initial_preview(setup: &SgfSetup) -> Preview {
     let problem = &setup.problem;
     Preview {
+        golver_version: tsumego_core::GOLVER_VERSION,
         spec_version: tsumego_spec::SPEC_VERSION,
         size: problem.board.size,
         board: board_cells(&problem.board),

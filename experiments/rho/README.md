@@ -1,6 +1,6 @@
 # Balanced pass loops on the current search engine
 
-This branch uses 2.0.0-draft.2 by default in native and Wasm builds.
+This branch uses 2.0.0 by default in native and Wasm builds.
 The core-only v1 comparison remains available with `--no-default-features`.
 The original experiment was based on Golver main at `da77ce1`. Benchmark
 tables below describe those experimental builds before integration.
@@ -30,7 +30,7 @@ validate numerical ko values. Add `--value-only` to measure root search.
 
 ## Semantics and implementation
 
-The draft compares
+The solver compares
 (μp, μk, ρ, βp, βk) and ends a balanced pass lap on its first return.
 It keeps neither frozen resource vector in the main-game history. A replay
 reports this ending separately from a balanced ko. The [browser](../../web/README.md) shows the ruling without extending the played line.

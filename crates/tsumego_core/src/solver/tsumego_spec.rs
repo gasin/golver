@@ -3,7 +3,7 @@ mod forced_line;
 
 /// Rules and serialized value order used by this build.
 pub const SPEC_VERSION: &str = if cfg!(feature = "rho") {
-    "2.0.0-draft.2"
+    "2.0.0"
 } else {
     "1.0.0"
 };

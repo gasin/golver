@@ -8,7 +8,7 @@ The [public suite](../../fixtures/benchmarks/spec-v2.json) contains 21 positions
 | Value and one optimal line | 21/21 | 168,086 |
 | All legal first moves | 21/21 | 371,198 |
 
-The [v1 snapshot](spec-v1-three-modes.json) remains available for historical comparisons. The input diagrams are unchanged. Recompute all values under draft.2 before checking a regression.
+The [v1 snapshot](spec-v1-three-modes.json) remains available for historical comparisons. The input diagrams are unchanged. Compare v2 runs against the v2 baseline. The baseline predates the final specification revision.
 
 ## Reproduce the comparison
 

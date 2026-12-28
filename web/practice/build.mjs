@@ -14,7 +14,6 @@ const [arg, target] = process.argv.slice(2);
 const site = arg === '--site';
 
 // Share the board, controls and dialogs across the solver and practice builds.
-const helpDialog = read('../browser/help-dialog.html');
 const playControls = read('../browser/play-controls.html');
 function boardPage(template, about = '') {
   for (const name of ['board-frame', 'reader', 'mobile-panel', 'share-dialog']) {
@@ -58,7 +57,7 @@ function buildSite(wasm, root) {
   const withHeader = (template, home) => template.replace('<!-- SITE HEADER -->', () => header.replace('HOME_URL', home));
   writeFileSync(join(root,'index.html'),withHeader(read('../browser/index.html'), './'));
   mkdirSync(join(root,'solver'), {recursive:true});
-  writeFileSync(join(root,'solver/index.html'), boardPage(read('../browser/solver/index.html'),
+  writeFileSync(join(root,'solver/index.html'), boardPage(versioned('../browser/solver/index.html'),
     '<a href="./help.html" data-en="About the solver">ソルバについて</a>'));
   const out = join(root,'practice');
   const cards = [];
@@ -118,7 +117,16 @@ const wasm = await import(pathToFileURL(join(root, 'wasm/tsumego_wasm.js')));
 const binary = readFileSync(join(root, 'wasm/tsumego_wasm_bg.wasm'));
 await wasm.default({module_or_path: binary});
 
+// Use the actual Wasm build for both the hosted UI and offline review.
+const golverVersion = escape(wasm.golver_version());
+const specVersion = escape(wasm.spec_version());
+const versioned = file => read(file)
+  .replaceAll('{{GOLVER_VERSION}}', golverVersion)
+  .replaceAll('{{SPEC_VERSION}}', specVersion);
+const helpDialog = versioned('../browser/help-dialog.html');
+
 if (site) {
+  writeFileSync(join(root, 'help.html'), versioned('../browser/help.html'));
   buildSite(wasm, root);
 } else if (arg === '--plans') {
   const collection = catalog().find(c => c.id === target);

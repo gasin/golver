@@ -46,7 +46,8 @@ Wasm memory limit. Run `node --test web/browser/*.test.mjs web/practice/*.test.m
 - Shared URLs preserve the page and active tab. The fragment stores the starting diagram, title and moves up to the displayed position. Both practice and analysis replay the moves to restore captures, passes and ko history. Existing edit links still open the initial position in the editor. Opening a link or importing a diagram creates a draft without changing saved problems.
 - Built-in examples have precomputed results. Opening a saved problem or leaving edit mode starts analysis. Trial moves preserve the history from the original position. A new move cancels the previous calculation.
 - A settled root has no moves to compare. Otherwise colors on the board and pass button show the value of each first move. The browser displays `Unknown` as **Unresolved** in English. Ko results show μ, ρ and β, with passes first in each pair. If the solver establishes the overall value before running out of resources, it can display that value even when some moves remain unresolved.
-- Wasm previews identify the rules with `spec_version`. A balanced pass loop ends at the repeated position. The final revisit has `reason: "balanced_pass_loop"` and a `ruling`. A finite ruling includes integer `attack` and `defense` delays. Zero includes the defender's `escaped` result. Infinite certifies infinite defender delay and does not need the other start. The optimal trace uses the same reason and ruling. Neither interface appends auxiliary moves.
+- Wasm previews report `golver_version` and `spec_version`. The build reads both from Wasm for the help pages. The browser reuses example results only when the rules version matches. Otherwise it solves the SGF again.
+- A balanced pass loop ends at the repeated position. The final revisit has `reason: "balanced_pass_loop"` and a `ruling`. A finite ruling includes integer `attack` and `defense` delays. Zero includes the defender's `escaped` result. Infinite certifies infinite defender delay and does not need the other start. The optimal trace uses the same reason and ruling. Neither interface appends auxiliary moves.
 - Solver and practice share the ruling display. In the mobile solver, tap the result for details. Older links that continue past a newly terminal position are rejected.
 
 - The memory setting limits Wasm linear memory per worker to 128 MiB, 256 MiB (default), 512 MiB, 1 GiB or 2 GiB. It does not cap the whole tab. At 85% of this limit the solver stops taking new work. [Split retries](../docs/SPEC_SEARCH.md#all-first-moves-and-memory-limits) share the original 120-second deadline. The browser starts separate workers for trial moves and analysis while loading examples. It reuses each worker until cancellation, an error, a memory setting change or growth beyond 64 MiB of linear memory.
@@ -55,7 +56,9 @@ Wasm memory limit. Run `node --test web/browser/*.test.mjs web/practice/*.test.m
 
 ## Local fixture editor
 
-The Axum server uses the [draft.2 rules](../docs/SPEC_SEARCH.md#repetition) for problems with `XQ`, with a limit of ten million evaluations. You can import a draft without `XQ`. Mark the playing area before requesting analysis or saving a fixture.
+The Axum server uses the [v2 rules](../docs/SPEC_SEARCH.md#repetition) for problems with `XQ`, with a limit of ten million evaluations. You can import a draft without `XQ`. Mark the playing area before requesting analysis or saving a fixture.
+
+The navigation bar displays the running native solver’s `golver_version` and `spec_version` from `GET /api/version`.
 
 Both the local editor and the public browser editor let you select one target stone. To analyze several groups of the same color, use the CLI and mark one stone per group in the SGF, for example `TR[aa][cc]`.
 

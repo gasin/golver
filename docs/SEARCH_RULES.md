@@ -76,7 +76,7 @@ Black attacks the marked white stone. Only the top left two points are playable.
 (;SZ[3]PL[B]AB[ca][ab][bb][cb]AW[aa]TR[aa]XQ[aa][ba])
 ```
 
-Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. If the shortcut is disabled, the second consecutive pass at the root ends play by auxiliary adjudication under draft.2. For an example of history changing the legal continuations, compare the start of `KO-005` with the same board after two passes. The latter has no legal moves.
+Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. If the shortcut is disabled, the second consecutive pass at the root ends play by auxiliary adjudication under v2. For an example of history changing the legal continuations, compare the start of `KO-005` with the same board after two passes. The latter has no legal moves.
 
 ### Move pruning
 

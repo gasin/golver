@@ -1,6 +1,6 @@
 # Search algorithm
 
-The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. This branch implements tsumego-spec 2.0.0-draft.2. See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
+The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. This branch implements tsumego-spec 2.0.0. See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
 
 ## Entry points
 
@@ -78,6 +78,8 @@ First allow only the attacker to spend ko threats. δ is zero for a forced captu
 | ∞ | Alive |
 | 0 | Allow only the defender to pay. If the defender can force a position with nonzero delay, return Ko with ρ = 0. Otherwise return Dead. |
 | Positive and finite | Ko with ρ = (δ(a) + δ(d)) / 2 |
+
+The zero-delay row tests the specification's **Kill(d)**. The attacker must force capture without paying for every finite window in which the defender may pay. The window counts both players' moves, including passes. Equivalently, the defender must have no way to force escape from the zero-delay region while only the defender may pay. This lets the solver test Kill without enumerating window lengths.
 
 Order ko results by (μp, μk, ρ, βp, βk). The μ and β components come from the main line alone. [DFPN](../crates/tsumego_core/src/solver/spec_engine/rho/reach.rs) shares board IDs and certified proofs with the main search. Lazy bounds can settle a comparison. Replay requires an exact ruling. A back edge or an interrupted proof cannot certify infinite delay.
 

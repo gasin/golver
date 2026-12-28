@@ -11,6 +11,14 @@ import { calculateInitialValues, initialValueText } from './browser/initial-valu
 const [output, native] = process.argv.slice(2);
 const wasm = await import(pathToFileURL(resolve(output, 'wasm/tsumego_wasm.js')));
 await wasm.default({ module_or_path: await readFile(resolve(output, 'wasm/tsumego_wasm_bg.wasm')) });
+const golverVersion = wasm.golver_version();
+const specVersion = wasm.spec_version();
+const manifest = JSON.parse(await readFile(new URL('../fixtures/benchmarks/spec-v2.json', import.meta.url), 'utf8'));
+assert.equal(specVersion, manifest.spec_version, 'The build and reference suite use different rules');
+if (native) {
+  const cli = execFileSync(native, ['--version'], { encoding: 'utf8' }).trim();
+  assert.equal(cli, `tsumego_cli ${golverVersion} (tsumego-spec ${specVersion})`, 'Native and Wasm releases differ');
+}
 const fixtures = JSON.parse(await readFile(new URL('../fixtures/tsumego-spec.json', import.meta.url), 'utf8'));
 const examples = resolve(output, 'examples');
 const existing = await readdir(examples);
@@ -98,7 +106,8 @@ for (const fixture of fixtures) {
   const sgf = fixture.sgf ?? await readFile(fixture.source, 'utf8');
   const canonical = JSON.parse(wasm.preview_sgf(sgf, undefined, false));
   const setup = JSON.stringify(editorSetup(canonical));
-  assert.equal(canonical.spec_version, '2.0.0-draft.2');
+  assert.equal(canonical.golver_version, golverVersion);
+  assert.equal(canonical.spec_version, specVersion);
   const valueOnly = JSON.parse(wasm.preview_setup(setup, true));
   const valueLine = JSON.parse(wasm.preview_value_line(setup));
   const notifiedMoves = [];
@@ -106,6 +115,10 @@ for (const fixture of fixtures) {
     const [point, value] = JSON.parse(progress);
     notifiedMoves.push([point, initialValueText(value)]);
   }));
+  for (const result of [valueOnly, valueLine, initialValues]) {
+    assert.equal(result.golver_version, golverVersion);
+    assert.equal(result.spec_version, specVersion);
+  }
   assert.deepEqual(readDiagram(initialValues.sgf), editorSetup(canonical), id);
   const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
   assert.equal(notifiedMoves.length, Object.keys(expectedMoves).length, `${id} initial value notifications`);

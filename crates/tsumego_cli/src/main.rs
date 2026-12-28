@@ -35,7 +35,8 @@ fn peak_rss_kib() -> Option<u64> {
 }
 
 #[derive(Parser)]
-#[command(name = "tsumego_cli")]
+#[command(name = "tsumego_cli", version = tsumego_core::GOLVER_VERSION)]
+#[command(long_version = format!("{} (tsumego-spec {})", tsumego_core::GOLVER_VERSION, tsumego_spec::SPEC_VERSION))]
 #[command(about = "Tsumego SGF: validate or solve with tsumego-spec")]
 #[command(subcommand_required = true)]
 struct Cli {
