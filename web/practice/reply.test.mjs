@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { compareValues } from '../browser/initial-values.js';
 import { bestMoves, chooseReply, historyKey } from '../browser/practice-reply.js';
 
 import { analysisLine, replayLine } from './analysis.js';
@@ -21,14 +22,21 @@ function compile(tree) {
     : ['dd']);
 }
 
-test('accept all exact ties including pass and compare all four ko components', () => {
+test('accept all exact ties including pass and compare all five ko components', () => {
   const state = {
-    result: 'Ko', ko: ['0', '-1/2', '0', '1/4'],
-    initial: [['cc', 'Ko(0,-1/2,0,1/4)'], ['dd', 'Ko(0,-1/2,0,-1/4)'], ['pass', 'Ko(0,-1/2,0,1/4)']],
+    result: 'Ko', ko: ['0', '-1/2', '0', '0', '1/4'],
+    initial: [['cc', 'Ko(0,-1/2,0,0,1/4)'], ['dd', 'Ko(0,-1/2,0,0,-1/4)'], ['pass', 'Ko(0,-1/2,0,0,1/4)']],
   };
   assert.deepEqual(bestMoves(state), ['cc', null]);
   assert.throws(() => bestMoves({ ...state, initial: [['cc', 'Unknown']] }));
   assert.throws(() => bestMoves({ ...state, initial: [], legal_moves: [null] }));
+});
+
+test('compare resistance before timing and after both means', () => {
+  const ko = (...values) => ({result:'Ko', ko:values});
+  const delayed = ko('1/2', '1/2', '5/2', '-7/4', '1/4');
+  assert.ok(compareValues(delayed, ko('1/2', '1/2', '2', '1/4', '1/4')) > 0);
+  assert.ok(compareValues(delayed, ko('1/2', '1', '0', '0', '0')) < 0);
 });
 
 test('maximize consecutive forced player moves, ignoring opponent width', () => {
@@ -179,9 +187,9 @@ test('analysis separates each reply without changing practice history or grading
 });
 
 test('analysis uses the same move colors as the solver for either side', () => {
-  const ko = {result:'Ko', ko:['0','1','0','0'], initial:[]};
-  assert.equal(moveEvaluation(ko, 'Ko(0,1,0,0)', true), 'best');
-  assert.equal(moveEvaluation(ko, 'Ko(0,0,0,0)', true), 'ko');
+  const ko = {result:'Ko', ko:['0','1','0','0','0'], initial:[]};
+  assert.equal(moveEvaluation(ko, 'Ko(0,1,0,0,0)', true), 'best');
+  assert.equal(moveEvaluation(ko, 'Ko(0,0,0,0,0)', true), 'ko');
   assert.equal(moveEvaluation({result:'Alive',initial:[]}, 'Alive', false), 'loss');
   assert.equal(moveEvaluation({result:'Dead',initial:[]}, 'Dead', true), 'loss');
   assert.equal(moveEvaluation({result:'Dead',initial:[]}, 'Dead', false), 'best');
@@ -217,12 +225,12 @@ test('analysis links restore one position per move without playing automatic rep
 test('only analysis accepts partial scores and orders them for the player to move', () => {
   const state = {
     turn: 'W', result: 'Unknown', initial: null, legal_moves: ['aa', 'ab', 'ac', null],
-    initial_progress: [['aa', {result:'Alive'}], ['pass', {result:'Ko', ko:['0','1','0','0']}],
+    initial_progress: [['aa', {result:'Alive'}], ['pass', {result:'Ko', ko:['0','1','0','0','0']}],
       ['ab', {result:'Dead'}]],
   };
   const partial = evaluatedMoves(state, 'B', true);
   assert.equal(partial.incomplete, true);
-  assert.deepEqual(partial.initial, [['ab','Dead'], ['pass','Ko(0,1,0,0)'], ['aa','Alive']]);
+  assert.deepEqual(partial.initial, [['ab','Dead'], ['pass','Ko(0,1,0,0,0)'], ['aa','Alive']]);
   assert.deepEqual([...partial.marks], [['ab','best'], ['pass','ko'], ['aa','loss']]);
   assert.equal(partial.best, undefined);
   assert.throws(() => evaluatedMoves(state, 'B', false), /Incomplete move evaluation/);

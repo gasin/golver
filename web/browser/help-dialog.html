@@ -24,25 +24,24 @@
     </details>
     <details>
       <summary data-en="Passes and ko threats">パスとコウ材</summary>
-      <p data-en="A pass represents a move elsewhere on the board. Passes count only while the pass light is on.">パスは詰碁の外で一手打つことを表します。「パス」のランプが点いている間だけ、パスの回数を数えます。</p>
-      <p data-en="Recapturing a ko immediately costs one ko threat. When the ko light is off, immediate recapture is not allowed.">コウをすぐに取り返すと、コウ材を1つ使います。「コウ材」のランプが消えると、すぐには取り返せません。</p>
+      <p data-en="A pass represents a move elsewhere. An immediate ko recapture costs one ko threat.">パスは局所の外に一手打つことを表します。コウをすぐに取り返すと、コウ材を 1 つ使います。</p>
+      <p data-en="Compare μ, then ρ, then β. Both pairs list passes before ko threats. The defender prefers the higher value at the first difference.">コウは μ、ρ、β の順に比べます。μ と β はそれぞれパス、コウ材の順です。最初に差がついた値が大きいほど守り側に有利です。</p>
     </details>
     <details>
       <summary data-en="Repeated positions">同じ局面に戻ったとき</summary>
-      <p data-en="The stones, player to move, ko ban and both lights must all match. Count only what happened in that loop.">石の配置、手番、コウの禁止点、両方のランプが同じなら「再訪」です。前にその局面が現れてからの一周だけを比べます。</p>
+      <p data-en="Play ends when the stones, remaining targets, turn and ko ban all repeat. Count only the moves in that loop.">石の配置、残った対象石、手番、コウの禁止点がすべて同じ局面に戻ると終局です。一周の手順を次の順に判定します。</p>
       <ol>
-        <li data-en="The player with more counted passes wins.">パスの回数が多い側の勝ちです。</li>
+        <li data-en="The player with more passes wins.">パスの回数が多い側の勝ちです。</li>
         <li data-en="If tied, whoever used fewer ko threats wins.">同じなら、使ったコウ材が少ない側の勝ちです。</li>
-        <li data-en="If both spent the same nonzero number of ko threats, the result is ko.">双方がコウ材を使い、その数も同じならコウです。</li>
+        <li data-en="If both spent the same nonzero number of ko threats, the result is ko with ρ = 0.">双方が同数のコウ材を使った場合はコウ（ρ = 0）です。</li>
+        <li data-en="With no ko threats and no passes, the group lives.">コウ材もパスもなければ生きです。</li>
+        <li data-en="Otherwise the solver evaluates the pass loop automatically. Open the ruling details to see why.">パスが同数でコウ材を使っていなければ、自動で補助判定を行います。根拠は判定の詳細で確認できます。</li>
       </ol>
-
-      <h4 data-en="When the lights go out">ランプが消える条件</h4>
-      <p data-en="If the loop includes a pass, the pass counts are equal and neither player uses a ko threat, one light goes out and play continues. The pass light goes out first, then the ko light. You can still pass after the light goes out, but the pass no longer counts.">一周にパスが含まれ、数えたパスの回数が同じで、どちらもコウ材を使わなかった場合、ランプが1つ消えて対局が続きます。「パス」「コウ材」の順に消えます。「パス」が消えた後もパスはできますが、回数には含めません。</p>
-      <p data-en="The group lives if both lights were already off or if the loop involved neither passes nor ko threats.">両方のランプが消えた後の再訪や、パスもコウ材の使用もない繰り返しは、生きです。</p>
+      <p data-en="Rules in this build · 2.0.0-draft.2">この版の仕様　2.0.0-draft.2</p>
     </details>
     <nav id="help-links" aria-label="関連リンク" data-en-label="Related links">
       <!-- ABOUT -->
-      <a href="https://gasin.github.io/tsumego-spec/ja/" data-en-href="https://gasin.github.io/tsumego-spec/" data-en="Specification" target="_blank" rel="noopener">詰碁仕様</a>
+      <a href="https://gasin.github.io/tsumego-spec/ja/" data-en-href="https://gasin.github.io/tsumego-spec/" data-en="Published specification (v1)" target="_blank" rel="noopener">公開中の詰碁仕様（v1）</a>
     </nav>
   </div>
 </dialog>

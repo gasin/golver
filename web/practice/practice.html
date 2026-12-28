@@ -76,10 +76,10 @@
     <details id="ko-details" hidden>
       <summary data-en="Details">詳細</summary>
       <table aria-label="コウの評価値" data-en-label="Ko values">
-        <thead><tr><th scope="col">μ</th><th scope="col">β</th></tr></thead>
-        <tbody><tr><td></td><td></td></tr></tbody>
+        <thead><tr><th scope="col">μ</th><th scope="col">ρ</th><th scope="col">β</th></tr></thead>
+        <tbody><tr><td></td><td></td><td></td></tr></tbody>
       </table>
-      <a href="https://gasin.github.io/tsumego-spec/ja/spec/valuation.html#評価値の順序" data-en="How ko is evaluated ↗" data-en-href="https://gasin.github.io/tsumego-spec/spec/valuation.html" target="_blank" rel="noopener">コウの評価方法 ↗</a>
+      <div class="ruling" hidden></div>
     </details>
     <button id="again" class="primary" hidden data-icon="next"><span data-en="Next problem">次の問題</span></button>
   </div>
@@ -93,8 +93,7 @@
 <script type="module">
 import { t } from '../../i18n.js';
 import { boardCoordinate } from '../../setup.js';
-import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKoTable, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../analysis-ui.js';
-import { showResources } from '../../resources.js';
+import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKoTable, renderRuling, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../analysis-ui.js';
 import { analysisLine } from '../analysis.js';
 import '../../icons.js';
 import { bindMobileLayout } from '../../mobile.js';

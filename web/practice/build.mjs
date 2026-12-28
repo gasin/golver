@@ -105,8 +105,6 @@ function buildReview(wasm, binary, dir, target) {
     .replace("import { boardCoordinate } from '../../setup.js';", () => read('../browser/setup.js').replace(/^export /gm,''))
     .replace(/^import .* from '..\/..\/analysis-ui.js';$/m, () => read('../browser/analysis-ui.js')
       .replace(/^import .*;$/gm,'').replace(/^export /gm,''))
-    .replace("import { showResources } from '../../resources.js';", () => read('../browser/resources.js')
-      .replace(/^import .*;$/gm,'').replace(/^export /gm,''))
     .replace("import { analysisLine } from '../analysis.js';", () => read('analysis.js').replace(/^export /gm,''))
     .replace("import { bindMobileLayout } from '../../mobile.js';", () => read('../browser/mobile.js').replace(/^export /gm,''))
     .replace("new Worker('../worker.js', {type:'module'})", "new Worker(workerUrl)")

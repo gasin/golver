@@ -5,7 +5,6 @@ import {
   addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass,
   renderBoardCoordinates, renderResult, renderTurn, renderValues, settledMessage, stoneColor,
 } from './analysis-ui.js';
-import { showResources } from './resources.js';
 import { bindMobileLayout } from './mobile.js';
 import {
   calculateInitialValues as readInitialValues, initialValueText, orderedInitialValues,
@@ -205,7 +204,7 @@ function solveMessage() {
   if (!current.targets.length && !branchBase) return t('対象石を指定してください。', 'Select a target stone.');
   if (points === null) return t('着手範囲を指定してください。', 'Select the playing area.');
   if (isSettled() && current.result) {
-    return current.result === 'Ko' ? '' : settledMessage();
+    return current.result === 'Ko' || current.revisits?.at(-1)?.ruling ? '' : settledMessage();
   }
   if (current.search_work?.memory_limited) {
     const limit = current.search_work.memory_limit_mib;
@@ -314,7 +313,11 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
         onProgress?.(data.initialValue);
         return;
       }
-      if (input.calculate || data.memoryLimit !== undefined) releaseWorker(activeWorker);
+      // Even a trial move can now run an auxiliary search. Release its Wasm
+      // memory once the result arrives, just as for an explicit analysis.
+      if (input.calculate || data.memoryLimit !== undefined || data.preview?.revisits?.at(-1)?.ruling) {
+        releaseWorker(activeWorker);
+      }
       if (data.memoryLimit !== undefined && input.calculate) {
         finish(null, {
           ...current, move_points: [...points], initial: null,
@@ -388,7 +391,7 @@ function displayedInitialValues(preview) {
 function renderInitialValues() {
   const moves = displayedInitialValues(current);
   const settledKo = isSettled() && current.result === 'Ko' ? current.ko : null;
-  renderValues(current.size, moves, moveEvaluations(current, moves), settledKo);
+  renderValues(current.size, moves, moveEvaluations(current, moves), settledKo, current.revisits?.at(-1)?.ruling);
 }
 
 function boardIndex(point, size) {
@@ -434,7 +437,6 @@ function renderBoard() {
   renderBoardCoordinates(current.size);
   const lastMove = branchMoves.at(-1);
   renderTurn(turn, current.turn, branchMoves, isSettled());
-  showResources(current.revisits);
   const stonesByColor = { B: [], W: [] };
   const targets = new Set(current.targets);
   const playable = canPlay();
@@ -559,6 +561,7 @@ function resizeBoard(size) {
 function clearEvaluation() {
   current.result = current.ko = current.initial = current.search_work = current.legal_moves = null;
   current.initial_progress = null;
+  current.revisits = [];
   renderResult();
   renderInitialValues();
 }
@@ -642,8 +645,15 @@ async function loadFixture(fixture) {
   try {
     const response = await fetch(solution?.url ?? fixture.url);
     if (!response.ok) throw new Error();
-    if (solution) return await response.json();
-    sgf = await response.text();
+    if (solution) {
+      const saved = await response.json();
+      if (saved.spec_version === '2.0.0-draft.2') return saved;
+      // A cached result from another version can contain four ko fields
+      // and obsolete legal moves. Reuse only the setup and solve it again.
+      sgf = saved.sgf;
+    } else {
+      sgf = await response.text();
+    }
   } catch {
     throw new DisplayError(t('例題を読み込めませんでした。', 'Could not load this example.'));
   }

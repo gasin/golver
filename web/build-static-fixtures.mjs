@@ -48,7 +48,7 @@ function verifyTrace(canonical, trace, label) {
     surviving = new Set(step.targets);
     previous = step.board;
   }
-  if (trace.reason === 'repetition') {
+  if (['repetition', 'balanced_pass_loop'].includes(trace.reason)) {
     const earlier = trace.first_seen_at;
     assert.ok(earlier >= 0 && earlier < trace.steps.length, label);
     const previousBoard = earlier === 0 ? canonical.board : trace.steps[earlier - 1].board;
@@ -82,11 +82,23 @@ async function verifySplit(setup, moves, expected) {
   }
 }
 
+// Preview, full analysis and practice replay must all stop at this ply.
+const rulings = {
+  'ko-005': [[[], 'Ko', {kind:'finite', attack:1, defense:2}, '3/2']],
+  'ko-006': [[[], 'Ko', {kind:'finite', attack:2, defense:3}, '5/2']],
+  'seki-001': [[[], 'Alive', {kind:'infinite'}]],
+  'bent-001': [
+    [[], 'Dead', {kind:'zero', escaped:false}],
+    [['ab'], 'Ko', {kind:'zero', escaped:true}, '0'],
+  ],
+};
+
 for (const fixture of fixtures) {
   const { id, title, value, initial } = fixture;
   const sgf = fixture.sgf ?? await readFile(fixture.source, 'utf8');
   const canonical = JSON.parse(wasm.preview_sgf(sgf, undefined, false));
   const setup = JSON.stringify(editorSetup(canonical));
+  assert.equal(canonical.spec_version, '2.0.0-draft.2');
   const valueOnly = JSON.parse(wasm.preview_setup(setup, true));
   const valueLine = JSON.parse(wasm.preview_value_line(setup));
   const notifiedMoves = [];
@@ -98,11 +110,28 @@ for (const fixture of fixtures) {
   const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
   assert.equal(notifiedMoves.length, Object.keys(expectedMoves).length, `${id} initial value notifications`);
   assert.deepEqual(Object.fromEntries(notifiedMoves), expectedMoves, `${id} initial value notifications`);
+  for (const [prefix, outcome, ruling, rho] of rulings[id] ?? []) {
+    const moves = [...prefix, null, null];
+    for (const mode of [undefined, 'initial-values']) {
+      const replay = path => JSON.parse(wasm.preview_continuation(setup, JSON.stringify(path), mode));
+      const end = replay(moves);
+      assert.equal(end.result, outcome, id);
+      assert.equal(end.ko?.[2], rho, id);
+      assert.deepEqual(end.revisits, [{
+        first_seen_at: prefix.length, after: moves.length, reason: 'balanced_pass_loop', ruling,
+      }], id);
+      assert.deepEqual(end.legal_moves, [], id);
+      assert.throws(() => replay([...moves, null]), /終端/, id);
+    }
+  }
   if (id === 'ko-001') {
     await verifySplit(setup, [], initialValues);
-    const prefix = [null, null, 'ba', 'ca'];
+    const prefix = ['ba', 'ca'];
     const replayed = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), 'initial-values'));
     await verifySplit(setup, prefix, replayed);
+    const paid = JSON.parse(wasm.preview_continuation(setup, JSON.stringify([...prefix, ...prefix])));
+    assert.equal(paid.revisits[0].reason, 'balanced_ko');
+    assert.equal(paid.revisits[0].ruling, undefined);
     const url = await problemUrl('https://example.org/solver/', { sgf: initialValues.sgf, moves: prefix });
     const link = await readLink(new URL(url).hash);
     const restored = JSON.parse(wasm.preview_continuation(
@@ -132,6 +161,11 @@ for (const fixture of fixtures) {
     else assert.equal(verified.initial, null, label);
     if (hasTrace) {
       verifyTrace(canonical, trace, label);
+      const played = trace.steps.map(step => step.point);
+      const end = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(played)));
+      assert.deepEqual(end.legal_moves, [], label);
+      assert.equal(initialValueText(end), displayValue(value), label);
+      assert.deepEqual(trace.ruling, end.revisits?.at(-1)?.ruling, label);
       if (trace.steps.length) {
         assert.equal(expectedMoves[trace.steps[0].point ?? 'pass'], displayValue(value), label);
       }
