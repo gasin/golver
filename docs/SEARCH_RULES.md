@@ -15,7 +15,7 @@ Classify a rule by what it changes. Its [proof status](#proof-status) is a separ
 
 The [formal model](https://gasin.github.io/tsumego-spec/spec/formal-model.html) ends a board when all targets have been captured or at least one survivor is unconditionally alive. An earlier decision relying on alternating play needs a separate argument.
 
-Let $h$ denote a legal history and its state, including ko ban, resources, revisits and the sequence used to value resources. Write $L(h)$ for the legal moves, $h \cdot a$ for the state after move $a$, $V(h)$ for the optimal value under the specification and $V_S(h)$ for the value under rule set $S$. Equality of established values includes all four ko components. It excludes budget exhaustion, line length and tie breaking.
+Let $h$ denote a legal history and its state, including ko ban, resources, revisits and the sequence used to value resources. Write $L(h)$ for the legal moves, $h \cdot a$ for the state after move $a$, $V(h)$ for the optimal value under the specification and $V_S(h)$ for the value under rule set $S$. Equality of established values includes all five ko components. It excludes budget exhaustion, line length and tie breaking.
 
 | Output | Obligation |
 | --- | --- |

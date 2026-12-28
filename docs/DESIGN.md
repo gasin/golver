@@ -2,7 +2,7 @@
 
 ## Entry points
 
-The CLI, Wasm and Axum solve SGF positions with an explicit playing area (`XQ`) through the same [`tsumego_spec::Game` entry point](../crates/tsumego_core/src/solver/tsumego_spec.rs). Results are life, death or ko with four components, as defined by [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html). If the budget runs out before the value is established, the result is `Unknown`.
+The CLI, Wasm and Axum solve SGF positions with an explicit playing area (`XQ`) through the same [`tsumego_spec::Game` entry point](../crates/tsumego_core/src/solver/tsumego_spec.rs). Results are life, death or ko with five components under [Tsumego Specification 2.0.0-draft.2](SPEC_SEARCH.md#repetition). If the budget runs out before the value is established, the result is `Unknown`.
 
 [SGF parsing](../crates/tsumego_sgf/src/lib.rs) can load an unfinished draft. `Setup::game` requires an explicit `XQ` area for CLI validation, analysis and server-side fixture saves. Wasm accepts the area from SGF or the editor. All paths construct the same `Game`. An omitted area and an explicitly empty area (`XQ[]`) are distinct.
 
@@ -12,7 +12,7 @@ The [fixture crate](../crates/tsumego_fixtures/src/lib.rs) handles TOML manifest
 
 Fresh positions and trial continuations use the same [on-demand search](SPEC_SEARCH.md#entry-points). Depth-first proof-number search (df-pn) expands positions as needed. The output mode determines whether to resolve one value, reconstruct a value-preserving line or evaluate every legal first move. First moves share a graph within a search. A browser retry after a memory limit creates a fresh graph and replays the prefix.
 
-On native builds, `Game::solve`, continuation searches and forced-line scoring use a 32 MiB stack. Replaying a prefix without requesting a search runs on the caller’s thread. Wasm reserves its stack at link time.
+On native builds, `Game::solve`, continuation searches and forced-line scoring use a 32 MiB stack. A preview with at least two passes also uses the search stack because a revisit can require auxiliary search. Shorter pass histories can be previewed on the caller’s thread. Wasm reserves its stack at link time.
 
 See the [search algorithm](SPEC_SEARCH.md), [life and death checks](TERMINAL.md), [move restrictions](SEARCH_RULES.md) and [data structures](SEARCH_DATA.md).
 

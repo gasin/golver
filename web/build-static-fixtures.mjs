@@ -124,6 +124,17 @@ for (const fixture of fixtures) {
       assert.throws(() => replay([...moves, null]), /終端/, id);
     }
   }
+  if (id === 'ko-005') {
+    // Captured from v1-web. The fragment identifies the link format, not the rules.
+    const link = await readLink('#v1=eJw1jrsKwlAUBP_lVgoR0liIVWwVfELEZYrzuKmCnf8vibHY7WZnVVb7-0s7Lif1dAdVQ-aoOrJAHigCZaAadL3MUBgaDLmjcDRMCWSJPFEkykQ10ZA8bhP7vM6s_ZcXfjbYb2c2GUpfjPZ7UoN1acrxvGnbbWn0_oxjMxV8AUyhRLs');
+    assert.deepEqual(link.setup, editorSetup(canonical));
+    assert.deepEqual(link.moves, [null, null]);
+    const restored = JSON.parse(wasm.preview_continuation(
+      JSON.stringify(link.setup), JSON.stringify(link.moves)));
+    assert.equal(restored.spec_version, canonical.spec_version);
+    assert.deepEqual(restored.ko, ['-1/2', '0', '3/2', '-1/4', '0']);
+    assert.deepEqual(restored.legal_moves, []);
+  }
   if (id === 'ko-001') {
     await verifySplit(setup, [], initialValues);
     const prefix = ['ba', 'ca'];
