@@ -10,11 +10,11 @@
         <dt class="target-key" data-en="Target">対象石</dt>
         <dd data-en="The result applies to the group containing this stone.">この石を含む連の死活を判定します。</dd>
         <dt data-evaluation="best" data-en="Best move">最善手</dt>
-        <dd data-en="Best moves are blue, even when they lead to ko.">コウになる場合も最善手は青で示します。</dd>
+        <dd data-en="Blue marks the best moves, including those that lead to ko.">コウになる手も含め、最善手を青で示します。</dd>
         <dt data-evaluation="ko" data-en="Ko">コウ</dt>
         <dd data-en="Other moves that lead to ko.">最善手以外でコウになる手です。</dd>
         <dt data-evaluation="loss" data-en="Losing move">負ける手</dt>
-        <dd data-en="The player to move loses.">手番側が負ける手です。</dd>
+        <dd data-en="Red marks a loss for the player to move. If every move loses, all moves tie for best and appear in red.">手番側が負ける手は赤で示します。どの手でも負ける場合は、全て同じ評価のため青い手はありません。</dd>
       </dl>
     </section>
     <details>
@@ -33,7 +33,7 @@
       <ol>
         <li data-en="The player with more passes wins.">パスの回数が多い側の勝ちです。</li>
         <li data-en="If tied, whoever used fewer ko threats wins.">同じなら、使ったコウ材が少ない側の勝ちです。</li>
-        <li data-en="If both spent the same nonzero number of ko threats, the result is ko with ρ = 0.">双方が同数のコウ材を使った場合はコウ（ρ = 0）です。</li>
+        <li data-en="If both spent the same nonzero number of ko threats, the result is ko with ρ = 0.">双方がコウ材を使い、その数が同じならコウ（ρ = 0）です。</li>
         <li data-en="With no ko threats and no passes, the group lives.">コウ材もパスもなければ生きです。</li>
         <li data-en="Otherwise the solver evaluates the pass loop automatically. Open the ruling details to see why.">パスが同数でコウ材を使っていなければ、自動で補助判定を行います。根拠は判定の詳細で確認できます。</li>
       </ol>

@@ -1,6 +1,6 @@
 {
   "spec_version": "2.0.0",
-  "spec_revision": "3807ec9afd21edc8728c5bd69e07b183cc466a37",
+  "spec_revision": "3cd68c2d451d56afe20ec03e37315552f9a83b47",
   "cases": {
     "seki-001": "fixtures/benchmarks/spec-v1/seki-001.sgf",
     "ko-001": "fixtures/benchmarks/spec-v1/ko-001.sgf",

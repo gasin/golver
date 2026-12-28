@@ -2,7 +2,7 @@
 
 golver is a proof-based solver for Go life-and-death problems (tsumego). This branch evaluates life, death and ko under [Tsumego Specification 2.0.0](docs/SPEC_SEARCH.md#repetition). The public site may run a different version. Compare first moves and play out replies in your browser. Analysis runs on your device.
 
-[Open golver](https://golver.pages.dev/?lang=en) · [Developer guide](docs/README.md) · [v1 snapshots and migration](docs/V2_MIGRATION.md) · [Report a problem](https://github.com/gasin/golver/issues/new/choose)
+[Open golver](https://golver.pages.dev/?lang=en) · [Developer guide](docs/README.md) · [Release notes and migration](docs/V2_MIGRATION.md) · [Report a problem](https://github.com/gasin/golver/issues/new/choose)
 
 ## Try a position
 
@@ -41,13 +41,13 @@ In **Analyze**, choose **Share** to save or copy the SGF with or without the cur
 
 The defender prefers **Alive** (including seki) over **Ko**, and **Ko** over **Dead**. The attacker prefers the reverse.
 
-If the solver settles the position immediately, it shows the result with no first moves. Otherwise it evaluates each legal first move, including pass.
+If the solver settles the position immediately, it shows the result with no first moves. Otherwise it evaluates each legal first move, including pass. If every move loses, all moves tie for best. The board shows them all in red.
 
 **Unresolved** (`Unknown` in the CLI) means the solver could not establish the result. Time or memory limits can leave some moves unresolved even when the overall result is known.
 
 Compare ko results in the order **μp, μk, ρ, βp, βk**. Each pair lists passes before ko threats. At the first difference, a higher number favors the defender.
 
-A repeated position ends play. If the loop includes equal numbers of passes and no paid recaptures, the solver runs an auxiliary check. Open the ruling details to see the delays or the escape decision. In the ten-thousand-year ko example, two passes give δ = 1 and 2, hence ρ = 3/2. Use Undo to explore another variation.
+A repeated position ends play. If both players pass equally often, at least once each, and neither pays for a recapture, the solver runs an auxiliary check. Open the ruling details to see the delays or the escape decision. In the ten-thousand-year ko example, two passes give δ = 1 and 2, hence ρ = 3/2. Use Undo to explore another variation.
 
 A neural network orders moves. Depth-first proof-number search determines the result. The solver applies [move restrictions and early decisions](docs/SEARCH_RULES.md#proof-status), some of which still rely on unproven assumptions.
 

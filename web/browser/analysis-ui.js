@@ -91,14 +91,14 @@ export function renderRuling(container, ruling, rho) {
     row(defense, 0);
     row(t('守り側の脱出', 'Defender can escape'), ruling.escaped ? t('可能', 'Yes') : t('不可', 'No'));
     explanation.textContent = ruling.escaped
-      ? t('守り側はコウ材を使って、無条件に取られる局面から脱出できます。',
-        'The defender can use ko threats to escape unconditional capture.')
-      : t('守り側がコウ材を使っても、攻め側はコウ材なしで取れます。',
-        'The attacker can capture without ko threats even if the defender uses them.');
+      ? t('守り側が十分な期間コウ材を使えれば、無条件に取られる局面から脱出できます。',
+        'The defender can escape unconditional capture if the ko threats last long enough.')
+      : t('守り側のコウ材がいずれ尽きるなら、攻め側はコウ材なしで取れます。',
+        'The attacker can force capture without using ko threats as long as the defender’s threats eventually run out.');
   } else {
     row(attack, ruling.attack);
     row(defense, ruling.defense);
-    row(t('抵抗度 ρ', 'Resistance ρ'), `(${ruling.attack} + ${ruling.defense}) / 2 = ${rho}`);
+    row(t('抵抗力 ρ', 'Resistance ρ'), `(${ruling.attack} + ${ruling.defense}) / 2 = ${rho}`);
     explanation.textContent = t('攻め側だけがコウ材を使えます。コウ材なしで取れれば δ = 0。必要なら、最初に使うまでの守り側のパス数に 1 を足します。',
       'Only the attacker may use ko threats. δ is 0 for capture without them. Otherwise it counts defensive passes before the first attacking threat, plus one.');
   }

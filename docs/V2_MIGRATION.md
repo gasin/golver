@@ -1,10 +1,21 @@
-# Moving from golver v1 to the v2 candidate
+# Golver 2.0.0
+
+## Release notes
+
+Golver now follows [Tsumego Specification 2.0.0](https://gasin.github.io/tsumego-spec/v2/formal-model.html).
+
+- **Repetition ends play.** In [ten-thousand-year ko](https://golver.pages.dev/solver/?example=mannen&lang=en), pass twice to see the ruling. The solver evaluates the remaining fight automatically. You can undo a pass to try a different reply.
+- **Ko values have five fields.** Resistance (ρ) breaks a tie in mean balances (μ) before timing (β). In the [complex example](https://gasin.github.io/tsumego-spec/v2/examples/carpenter.html), H1 now beats an immediate pass.
+- **Trial moves reuse previous work.** The browser starts workers while loading examples and caches completed variations for undo and replay.
+- **Saved positions still open.** Recompute v1 scores and replay shared lines under the new rules. See [compatibility](#compatibility) for lines that now end earlier.
+
+## Version snapshots
 
 | Revision | Purpose |
 | --- | --- |
 | [v1.0.0](https://github.com/gasin/golver/tree/v1.0.0) · `da77ce1` | Last v1 main snapshot. Use for solver comparisons. |
 | [v1-web](https://github.com/gasin/golver/tree/v1-web) · `bdf74b4` | Website before migration. Use for production rollback. |
-| Golver 2.0.0 (candidate) | Implements [Tsumego Specification 2.0.0](SPEC_SEARCH.md#repetition). |
+| Golver 2.0.0 | Implements [Tsumego Specification 2.0.0](SPEC_SEARCH.md#repetition). |
 
 The v1 tags differ by eight commits, including search and practice navigation changes.
 Use the full tagged checkout to reproduce a v1 release. The optional core-only comparison build does not recreate the website.

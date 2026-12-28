@@ -51,7 +51,7 @@ Run the [life and death checks](TERMINAL.md) first. During move generation, comp
 
 ### Resource balances
 
-Each resource has its own event sequence. An ordinary placement contributes to neither. See [storage](SEARCH_DATA.md#history-and-resources) and the [derivation of μ and β](https://gasin.github.io/tsumego-spec/spec/valuation.html).
+Each resource has its own event sequence. An ordinary placement contributes to neither. See [storage](SEARCH_DATA.md#history-and-resources) and the [derivation of μ and β](https://gasin.github.io/tsumego-spec/v2/valuation.html).
 
 | Event | Defender | Attacker |
 | --- | ---: | ---: |
