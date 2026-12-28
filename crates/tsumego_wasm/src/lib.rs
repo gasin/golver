@@ -26,6 +26,7 @@ struct Intersection {
 
 #[derive(Serialize)]
 struct Preview {
+    spec_version: &'static str,
     size: u8,
     board: Vec<Option<Intersection>>,
     target: String,
@@ -34,7 +35,7 @@ struct Preview {
     move_points: Option<Vec<String>>,
     sgf: String,
     result: Option<&'static str>,
-    ko: Option<[String; 4]>,
+    ko: Option<[String; 5]>,
     initial: Option<Vec<(String, String)>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     initial_progress: Vec<(String, ValueSummary)>,
@@ -49,7 +50,7 @@ struct Preview {
 #[derive(Serialize)]
 struct ValueSummary {
     result: &'static str,
-    ko: Option<[String; 4]>,
+    ko: Option<[String; 5]>,
 }
 
 #[derive(Serialize)]
@@ -232,12 +233,38 @@ struct Revisit {
     reason: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     balance: Option<i128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ruling: Option<Ruling>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Ruling {
+    Infinite,
+    Zero { escaped: bool },
+    Finite { attack: u32, defense: u32 },
+}
+
+impl From<tsumego_spec::PassLoop> for Ruling {
+    fn from(proof: tsumego_spec::PassLoop) -> Self {
+        use tsumego_spec::PassLoop;
+        match proof {
+            PassLoop::Infinite => Self::Infinite,
+            PassLoop::Zero { escaped } => Self::Zero { escaped },
+            PassLoop::Finite { attack, defense } => Self::Finite { attack, defense },
+        }
+    }
 }
 
 impl From<tsumego_spec::Revisit> for Revisit {
     fn from(event: tsumego_spec::Revisit) -> Self {
         use tsumego_spec::RevisitReason::*;
+        let mut ruling = None;
         let (reason, balance) = match event.reason {
+            BalancedPassLoop(proof) => {
+                ruling = Some(proof.into());
+                ("balanced_pass_loop", None)
+            }
             Exhausted(Resource::Pass) => ("pass_exhausted", None),
             Exhausted(Resource::Ko) => ("ko_exhausted", None),
             PassBalance(n) => ("pass_balance", Some(n)),
@@ -251,6 +278,7 @@ impl From<tsumego_spec::Revisit> for Revisit {
             after: event.after,
             reason,
             balance,
+            ruling,
         }
     }
 }
@@ -266,6 +294,8 @@ struct Trace {
     steps: Vec<TraceStep>,
     reason: &'static str,
     first_seen_at: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ruling: Option<Ruling>,
     deactivations: Vec<Deactivation>,
 }
 
@@ -286,9 +316,17 @@ impl Trace {
                 }
             })
             .collect();
-        let (reason, first_seen_at) = match line.end {
-            End::Board => ("board", None),
-            End::Revisit { first_seen_at, .. } => ("repetition", Some(first_seen_at)),
+        let (reason, first_seen_at, ruling) = match line.end {
+            End::PassLoop {
+                first_seen_at,
+                ruling,
+            } => (
+                "balanced_pass_loop",
+                Some(first_seen_at),
+                Some(ruling.into()),
+            ),
+            End::Board => ("board", None, None),
+            End::Revisit { first_seen_at, .. } => ("repetition", Some(first_seen_at), None),
         };
         let deactivations = line
             .deactivations
@@ -305,6 +343,7 @@ impl Trace {
             steps,
             reason,
             first_seen_at,
+            ruling,
             deactivations,
         }
     }
@@ -472,6 +511,7 @@ fn evaluate_preview(
 fn initial_preview(setup: &SgfSetup) -> Preview {
     let problem = &setup.problem;
     Preview {
+        spec_version: tsumego_spec::SPEC_VERSION,
         size: problem.board.size,
         board: board_cells(&problem.board),
         target: problem.target.to_sgf(),

@@ -366,6 +366,16 @@ fn corner_capture<const CONNECT: bool>(
     }
     if let Some(&before) = epoch.earlier(p) {
         return match p.revisit(before) {
+            #[cfg(feature = "rho")]
+            Inspection::Retire(_) => {
+                // Prove the continuation without the shortcut being tested.
+                super::super::captures_against_oracle::tiny_loop(
+                    &search.board.grid,
+                    p,
+                    p.history.value(before),
+                ) == crate::solver::spec_engine::Value::Dead
+            }
+            #[cfg(not(feature = "rho"))]
             Inspection::Retire(next) => {
                 corner_capture::<CONNECT>(search, next, &mut Epoch::default(), left)
             }
@@ -464,9 +474,9 @@ fn corner_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
 }
 
 #[test]
-fn corner_bent_four_does_not_override_a_pass_revisit() {
-    // Same bent four with all resources off. Attack has just passed:
-    // a defending pass now wins instead of starting a fresh ko fight.
+fn corner_bent_four_checks_the_pass_revisit() {
+    // The published game can exhaust both resources. The draft ends at
+    // the first balanced pass pair and still permits a forced capture.
     let area = 0x4f;
     let mut grid = Grid::new(6, 6, area).unwrap();
     let board = Board([7, grid.on_board & !area]);
@@ -480,11 +490,11 @@ fn corner_bent_four_does_not_override_a_pass_revisit() {
         ban: None,
     };
     let mut before = Position::root(c);
-    before.resources.pass = false;
-    before.resources.ko = false;
+    before.resources.pass = cfg!(feature = "rho");
+    before.resources.ko = cfg!(feature = "rho");
     let pass = search
         .board
-        .generate_children(c, false)
+        .generate_children(c, before.resources.ko)
         .find(|m| m.movement == Move::Pass)
         .unwrap();
     let after = before.child(&search.board.generated_child(c, pass, None));
@@ -493,7 +503,12 @@ fn corner_bent_four_does_not_override_a_pass_revisit() {
     assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Dead));
     assert_eq!(search.board.metrics.generated_moves.get(), before_moves);
     epoch.push(before);
-    assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Alive));
+    let expected = if cfg!(feature = "rho") {
+        Value::Dead
+    } else {
+        Value::Alive
+    };
+    assert_eq!(search.dfpn_value(after, &mut epoch), Ok(expected));
 }
 
 #[test]

@@ -6,8 +6,16 @@ use super::{
     Side, Value,
 };
 
-const HEADER: &[u8] = b"golver-private-gotools\nspec-move-targets-v1\n";
-const VALUES_HEADER: &[u8] = b"golver-private-gotools\nspec-move-values-v1\n";
+const HEADER: &[u8] = if cfg!(feature = "rho") {
+    b"golver-private-gotools\nspec-move-targets-v2\n"
+} else {
+    b"golver-private-gotools\nspec-move-targets-v1\n"
+};
+const VALUES_HEADER: &[u8] = if cfg!(feature = "rho") {
+    b"golver-private-gotools\nspec-move-values-v2\n"
+} else {
+    b"golver-private-gotools\nspec-move-values-v1\n"
+};
 
 #[derive(Clone, Copy)]
 struct Target {

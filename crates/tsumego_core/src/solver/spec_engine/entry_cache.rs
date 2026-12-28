@@ -106,7 +106,7 @@ mod tests {
             ban: None,
             goals: 2,
         });
-        let ko = Value::Ko([super::super::Rat::ZERO; 4]);
+        let ko = Value::Ko([super::super::Rat::ZERO; super::super::history::WIDTH]);
         let ge = Question::attain(Side::Defense, ko);
         let gt = Question::attain(Side::Attack, ko);
         for (first, other) in [(&ge, &gt), (&gt, &ge)] {

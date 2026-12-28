@@ -428,13 +428,19 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
             Side::Defense,
             Board([ko_stones, other_stones]),
             1 << 7,
+            #[cfg(not(feature = "rho"))]
             "Ko(0,-1/2,0,-1/4)",
+            #[cfg(feature = "rho")]
+            "Ko(0,-1/2,0,0,-1/4)",
         ),
         (
             Side::Attack,
             Board([other_stones, ko_stones]),
             1 << 16,
+            #[cfg(not(feature = "rho"))]
             "Ko(0,1/2,0,1/4)",
+            #[cfg(feature = "rho")]
+            "Ko(0,1/2,0,0,1/4)",
         ),
     ] {
         let config = Config {

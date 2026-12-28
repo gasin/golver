@@ -22,13 +22,13 @@ Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that e
 
 ### Replayed roots
 
-Run `replayed_ko_keeps_bans_resources_and_revisits_for_all_replies` to compare all three modes after trial moves. The test includes an empty prefix, two passes, four passes and ko recaptures. It compares each legal move with a separate continuation and replays the returned line to its terminal value.
+Run `replayed_ko_keeps_bans_resources_and_revisits_for_all_replies` to compare all three modes after trial moves. The test includes an empty prefix, a balanced pass pair, rejection of further passes and paid ko recaptures. It compares each legal move with a separate continuation and replays the returned line to its terminal value.
 
 Compare dynamic expansion with direct df-pn using `registered_and_graph_free_dfpn_agree_after_a_replayed_move`. Run `a_late_proof_cannot_cross_an_active_ancestor` and `child_proofs_respect_revisits_resets_and_the_active_ko_phase` to check proof reuse. Run `detail_budget_can_expire_after_the_value_is_known` to distinguish incomplete output from an unknown value.
 
 ### Checking all first moves
 
-Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all four ko components. On exhaustion, check that reported moves are unique and match completed results.
+Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all five ko components. On exhaustion, check that reported moves are unique and match completed results.
 
 To check a changed line, replay it with [`Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) in `InitialValues` mode. At each prefix, verify that the next move preserves the original value. Strip the CLI’s `*` suffix and let the replay determine threat use. Starting from a fresh SGF at each step would lose the history.
 

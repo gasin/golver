@@ -9,7 +9,7 @@ Classify a rule by what it changes. Its [proof status](#proof-status) is a separ
 | [Value shortcut](#value-shortcuts) | Can the solver determine the value while play remains open? | Still evaluate each legal move |
 | [State reduction](#state-reduction) | Which information can the solver discard or share? | Preserve the result of each legal move |
 
-[Repetition](SPEC_SEARCH.md#repetition) uses the history and can end play or disable a resource. [Move ordering](SPEC_SEARCH.md#comparisons-and-ordering) changes which candidate search tries first.
+[Repetition](SPEC_SEARCH.md#repetition) ends play at the first repeated configuration. [Move ordering](SPEC_SEARCH.md#comparisons-and-ordering) changes which candidate search tries first.
 
 ## What must be preserved
 
@@ -76,7 +76,7 @@ Black attacks the marked white stone. Only the top left two points are playable.
 (;SZ[3]PL[B]AB[ca][ab][bb][cb]AW[aa]TR[aa]XQ[aa][ba])
 ```
 
-Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. In a comparison that disables the early decision and continues under the specification, repeated passes invalidate the pass resource on move two and the ko resource on move four. After Black passes on move five, White can pass to repeat and live. The same stones can therefore have different values under different histories.
+Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. If the shortcut is disabled, the second consecutive pass at the root ends play by auxiliary adjudication under draft.2. For an example of history changing the legal continuations, compare the start of `KO-005` with the same board after two passes. The latter has no legal moves.
 
 ### Move pruning
 

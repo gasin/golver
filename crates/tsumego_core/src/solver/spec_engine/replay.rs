@@ -148,6 +148,14 @@ impl Search<'_> {
                     if remaining.next().is_some() {
                         return Err(Stop::Error("move after the end of the game"));
                     }
+                    #[cfg(feature = "rho")]
+                    if let Ending::PassLoop(_, first_seen_at, ruling) = end {
+                        revisits.push(Revisit {
+                            first_seen_at,
+                            after: p.history.ply,
+                            reason: RevisitReason::BalancedPassLoop(ruling),
+                        });
+                    }
                     if let Ending::Cycle(value, first_seen_at, [pass, ko]) = end {
                         let reason = match (pass, ko) {
                             (n, _) if n != 0 => RevisitReason::PassBalance(n),

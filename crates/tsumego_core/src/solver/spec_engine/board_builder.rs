@@ -13,6 +13,8 @@ pub(super) enum RootGoal {
 }
 
 pub(super) struct BoardBuilder {
+    #[cfg(feature = "rho-dfpn")]
+    pub(super) rho: super::rho::Table,
     index: BoardIndex,
     pub(super) nodes: BoardNodes,
     pub(super) edges: Vec<BoardEdge>,
@@ -41,6 +43,8 @@ impl BoardBuilder {
             ctx.life_cache.remove(&key)
         };
         Ok(Self {
+            #[cfg(feature = "rho-dfpn")]
+            rho: super::rho::Table::default(),
             index,
             nodes,
             edges: Vec::new(),

@@ -8,7 +8,7 @@ fn all_output_modes_match_known_capture_repetition_and_ko_values() {
     for (name, expected) in [
         ("cap-001", "Dead"),
         ("chosei-001", "Alive"),
-        ("ko-001", "Ko(0,1/2,0,1/4)"),
+        ("ko-001", "Ko(0,1/2,0,0,1/4)"),
     ] {
         let path = sgf_fixture_root().join(format!("../benchmarks/spec-v1/{name}.sgf"));
         let game = load_setup(&path).unwrap().game().unwrap();
@@ -132,5 +132,73 @@ fn cases_manifest_validate_and_life() {
             let status = report.solution.map_or("Unknown", |s| s.value.status_name());
             assert_eq!(case.expected_life, status, "{name}");
         }
+    }
+}
+
+#[test]
+fn trial_replay_and_exact_search_share_the_pass_loop_ruling() {
+    use tsumego_core::solver::tsumego_spec::{End, OutputMode, PassLoop, RevisitReason};
+    use tsumego_core::Point;
+    let root = sgf_fixture_root().join("../benchmarks/spec-v1");
+    for (id, prefix, ruling, value) in [
+        (
+            "ko-005",
+            vec![],
+            PassLoop::Finite {
+                attack: 1,
+                defense: 2,
+            },
+            "Ko(-1/2,0,3/2,-1/4,0)",
+        ),
+        ("seki-001", vec![], PassLoop::Infinite, "Alive"),
+        (
+            "bent-001",
+            vec![],
+            PassLoop::Zero { escaped: false },
+            "Dead",
+        ),
+        (
+            "bent-001",
+            vec![Some(Point::new(0, 1))],
+            PassLoop::Zero { escaped: true },
+            "Ko(1/2,0,0,1/4,0)",
+        ),
+    ] {
+        let game = load_setup(&root.join(format!("{id}.sgf")))
+            .unwrap()
+            .game()
+            .unwrap();
+        let mut moves = prefix;
+        let start = moves.len();
+        moves.extend([None, None]);
+        for mode in [
+            None,
+            Some(OutputMode::ValueLine),
+            Some(OutputMode::InitialValues),
+        ] {
+            let state = game.continue_after(&moves, 100_000, mode).unwrap();
+            assert!(state.legal_moves.is_empty());
+            assert_eq!(state.revisits.len(), 1);
+            assert_eq!(state.revisits[0].first_seen_at, start);
+            assert_eq!(
+                state.revisits[0].reason,
+                RevisitReason::BalancedPassLoop(ruling)
+            );
+            let solution = state.report.unwrap().solution.unwrap();
+            assert_eq!(solution.value.to_string(), value);
+            if mode == Some(OutputMode::ValueLine) {
+                let line = solution.line.unwrap();
+                assert!(line.steps.is_empty());
+                assert_eq!(
+                    line.end,
+                    End::PassLoop {
+                        first_seen_at: start,
+                        ruling
+                    }
+                );
+            }
+        }
+        moves.push(None);
+        assert!(game.continue_after(&moves, 100_000, None).is_err());
     }
 }

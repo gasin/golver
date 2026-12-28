@@ -15,10 +15,10 @@ import tempfile
 
 from scripts.gotools_private import private_path, private_root
 
-RAW_HEADER = b"golver-private-gotools\nspec-move-values-v1\n"
-ENCODED_HEADER = b"golver-private-gotools\nspec-move-values-scalar-v1\n"
+RAW_HEADER = b"golver-private-gotools\nspec-move-values-v2\n"
+ENCODED_HEADER = b"golver-private-gotools\nspec-move-values-scalar-v2\n"
 SPLITS = ("train", "dev", "test")
-ZERO_KO = (Fraction(0),) * 4
+ZERO_KO = (Fraction(0),) * 5
 RATIONAL = re.compile(r"-?\d+(?:/[1-9]\d*)?")
 PLANES = ("attack", "defense", "move_domain", "objectives", "ko_ban", "on_board")
 COLUMNS = ("width", "height", "before_phase", "after_phase", "ply", "move", "paid_ko",
@@ -31,7 +31,7 @@ def parse_value(value):
         return value
     if value.startswith("Ko(") and value.endswith(")"):
         coordinates = value[3:-1].split(",")
-        if len(coordinates) == 4 and all(RATIONAL.fullmatch(x) for x in coordinates):
+        if len(coordinates) == len(ZERO_KO) and all(RATIONAL.fullmatch(x) for x in coordinates):
             return tuple(Fraction(x) for x in coordinates)
     raise ValueError(f"invalid exact move value: {value!r}")
 

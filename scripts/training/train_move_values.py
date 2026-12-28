@@ -13,7 +13,7 @@ from scripts.gotools_private import private_path, private_root
 
 from . import train_move_targets as POINTWISE
 CNN = POINTWISE.CNN
-HEADER = b"golver-private-gotools\nspec-move-values-scalar-v1\n"
+HEADER = b"golver-private-gotools\nspec-move-values-scalar-v2\n"
 CHANNELS, HIDDEN, PHASES = CNN.CHANNELS, CNN.HIDDEN, CNN.PHASES
 
 

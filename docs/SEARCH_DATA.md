@@ -69,9 +69,9 @@ All three modes defer eligible replies below the root. The root always registers
 
 ## History and resources
 
-`Position` contains the reconstructed position, optional ID, flags and cumulative resource statistics. With Boolean flags $p$ for passes and $k$ for ko threats, the index is $p + 2k$. Play progresses through $3 \to 2 \to 0$. Flags remain constant within an interval, so position IDs suffice there.
+`Position` contains the reconstructed position, optional ID, flags and cumulative resource statistics. With Boolean flags $p$ for passes and $k$ for ko threats, the index is $p + 2k$. Both flags stay on in the main game (index 3). Auxiliary searches have separate keys for each reachability test.
 
-Keep separate `i128` accumulators for passes and ko threats. For each [signed event](SPEC_SEARCH.md#resource-balances) $x$, update only the affected resource. Its $n$ counts events for that resource, so ordinary moves and passes after pass invalidation leave both sets unchanged. Primes denote the new values.
+Keep separate `i128` accumulators for passes and ko threats. For each [signed event](SPEC_SEARCH.md#resource-balances) $x$, update only the affected resource. Its $n$ counts events for that resource, so ordinary placements leave both sets unchanged. Primes denote the new values.
 
 ```math
 \begin{aligned}
@@ -82,33 +82,26 @@ b' &= b + a'
 \end{aligned}
 ```
 
-Freeze long-run means and corrections as reduced `i128` fractions at invalidation. Separately count plies and all passes including disabled ones.
+Compute means and corrections as reduced `i128` fractions at repetition. Track plies and passes separately.
 
-Push position ID, entry totals, ply and pass count. Scan backward in the interval or use full position keys off graph. Differences give cycle balances and pass presence. Restore the parent stack and union of occupied points on return. Conditional irreversibility requires the point to have stayed vacant throughout. Irreversible moves and invalidations start fresh intervals retaining [resource totals](../crates/tsumego_core/src/solver/spec_engine/history.rs).
+Push position ID, entry totals, ply and pass count. Scan backward in the interval or use full position keys off graph. Differences give cycle balances and pass presence. Restore the parent stack and union of occupied points on return. Conditional irreversibility requires the point to have stayed vacant throughout. Irreversible moves start fresh intervals retaining [resource totals](../crates/tsumego_core/src/solver/spec_engine/history.rs).
 
 ## Proofs and entries
 
-Each on-demand search keeps one [propagation table](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs). A paid recapture requires an available ko threat. Pass stays legal even after the pass resource runs out, so its availability needs no separate proof table.
-
-| Ko threats at the end of any trial prefix | Propagation during this search |
-| --- | --- |
-| Available | Count paid recaptures. Once threats run out on a branch, df-pn continues there without using this table's proofs |
-| Exhausted | Exclude paid recaptures from both reply counts and parent links |
-
-Sibling branches share the table and its ko setting. Board terminal checks still apply in either phase. A new search after further trial play selects its table afresh.
+Each on-demand search keeps one [propagation table](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs). The main game allows both sides to pay. A board proof transfers to an auxiliary game when it needs no paid winning moves and covers all paid replies. Auxiliary results never overwrite main-game proof distances.
 
 The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links.
 
 `ProofCheck` compares a proof with the minimum ancestor rank for the same winner. An ancestor can gain a proof after entry, so each sibling scan reads the latest ranks at most once per winner. The scan borrows the graph and history immutably, so neither can change before the scan ends. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
-Cache only empty-history entries by position ID or full off-graph position plus flags. Pack four two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store four reduced ko fractions relative to entry, restoring the current prefix and frozen components on lookup.
+Cache only empty-history entries by position ID or full off-graph position plus flags. Pack four two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store five reduced ko fractions relative to entry. Restore the prefix for μ and β on lookup. The prefix leaves ρ unchanged.
 
 ## Ordering and output
 
 - Four hint bytes per position encode missing as 0, point plus one or pass as 255. Sibling hints last for one parent.
 - Allocate zeroed signed 16-bit reply scores lazily for $2 \times 129 \times 128$ entries (turn, previous move, reply), totaling 64.5 KiB. See [score updates](SPEC_SEARCH.md#comparisons-and-ordering).
 - [CNN features](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) encode both colors, area, targets, ban and board membership in six bits. The spatial model combines a 5×5 neighborhood and distance-decayed global features. Cache all scores by position and stage in 1,024 slots. The local model uses 32,768 individual slots.
-- Line steps carry move, threat use, resulting board and survivors. Attach invalidation points and terminal reason to the line. Return first moves separately and restore original coordinates.
+- Line steps carry move, threat use, resulting board and survivors. Attach the terminal reason and any auxiliary ruling to the line. Return first moves separately and restore original coordinates.
 
 ## Memory estimates
 

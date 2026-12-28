@@ -10,7 +10,7 @@ impl Rat {
     #[cfg(test)]
     pub(super) const ZERO: Self = Self(0, 1);
 
-    fn new(num: i128, den: i128) -> Self {
+    pub(super) fn new(num: i128, den: i128) -> Self {
         assert!(den > 0);
         let (mut a, mut b) = (num.abs(), den);
         while b != 0 {
@@ -43,10 +43,12 @@ impl fmt::Display for Rat {
     }
 }
 
+pub(super) const WIDTH: usize = if cfg!(feature = "rho") { 5 } else { 4 };
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Value {
     Dead,
-    Ko([Rat; 4]),
+    Ko([Rat; WIDTH]),
     Alive,
 }
 
@@ -65,7 +67,16 @@ impl fmt::Display for Value {
         match self {
             Self::Dead => f.write_str("Dead"),
             Self::Alive => f.write_str("Alive"),
-            Self::Ko([p, k, bp, bk]) => write!(f, "Ko({p},{k},{bp},{bk})"),
+            Self::Ko(values) => {
+                write!(f, "Ko(")?;
+                for (i, x) in values.iter().enumerate() {
+                    if i != 0 {
+                        write!(f, ",")?;
+                    }
+                    write!(f, "{x}")?;
+                }
+                write!(f, ")")
+            }
         }
     }
 }
@@ -124,7 +135,9 @@ impl Resources {
 pub(super) struct History {
     pass: Moments,
     ko: Moments,
+    #[cfg(not(feature = "rho"))]
     frozen_pass: Option<[Rat; 2]>,
+    #[cfg(not(feature = "rho"))]
     frozen_ko: Option<[Rat; 2]>,
     pass_count: u64,
     pub(super) ply: usize,
@@ -167,9 +180,11 @@ impl History {
     }
 
     pub(super) fn rebase(self, value: Value, resources: Resources, restore: bool) -> Value {
-        let Value::Ko([pm, km, pb, kb]) = value else {
+        let Value::Ko(mut values) = value else {
             return value;
         };
+        let [pm, km, ..] = values;
+        let (pb, kb) = (values[WIDTH - 2], values[WIDTH - 1]);
         let convert =
             |active: bool, prefix: Moments, frozen: Option<[Rat; 2]>, mu: Rat, beta: Rat| {
                 if !active {
@@ -196,17 +211,34 @@ impl History {
                 );
                 [shifted, shifted_beta]
             };
-        let [pm, pb] = convert(resources.pass, self.pass, self.frozen_pass, pm, pb);
-        let [km, kb] = convert(resources.ko, self.ko, self.frozen_ko, km, kb);
-        Value::Ko([pm, km, pb, kb])
+        #[cfg(not(feature = "rho"))]
+        let frozen = (self.frozen_pass, self.frozen_ko);
+        #[cfg(feature = "rho")]
+        let frozen = (None, None);
+        let [pm, pb] = convert(resources.pass, self.pass, frozen.0, pm, pb);
+        let [km, kb] = convert(resources.ko, self.ko, frozen.1, km, kb);
+        values[..2].copy_from_slice(&[pm, km]);
+        values[WIDTH - 2..].copy_from_slice(&[pb, kb]);
+        Value::Ko(values)
     }
 
-    fn value(self, before: Visit) -> Value {
+    pub(super) fn value(self, before: Visit) -> Value {
+        #[cfg(feature = "rho")]
+        let ([pm, pb], [km, kb]) = (self.pass.close(before.pass), self.ko.close(before.ko));
+        #[cfg(not(feature = "rho"))]
         let [pm, pb] = self
             .frozen_pass
             .unwrap_or_else(|| self.pass.close(before.pass));
+        #[cfg(not(feature = "rho"))]
         let [km, kb] = self.frozen_ko.unwrap_or_else(|| self.ko.close(before.ko));
-        Value::Ko([pm, km, pb, kb])
+        Value::Ko([
+            pm,
+            km,
+            #[cfg(feature = "rho")]
+            Rat::new(0, 1),
+            pb,
+            kb,
+        ])
     }
 }
 
@@ -285,17 +317,26 @@ impl Position {
         if h.pass_count == before.pass_count {
             return finish(Value::Alive);
         }
-        let mut next = self;
-        if self.resources.pass {
-            next.resources.pass = false;
-            next.history.frozen_pass = Some(h.pass.close(before.pass));
-        } else if self.resources.ko {
-            next.resources.ko = false;
-            next.history.frozen_ko = Some(h.ko.close(before.ko));
-        } else {
-            return finish(Value::Alive);
+        // The experiment adjudicates the first balanced pass lap. No
+        // subsequent phase can consume a frozen resource vector.
+        #[cfg(feature = "rho")]
+        {
+            Inspection::Retire(self)
         }
-        Inspection::Retire(next)
+        #[cfg(not(feature = "rho"))]
+        {
+            let mut next = self;
+            if self.resources.pass {
+                next.resources.pass = false;
+                next.history.frozen_pass = Some(h.pass.close(before.pass));
+            } else if self.resources.ko {
+                next.resources.ko = false;
+                next.history.frozen_ko = Some(h.ko.close(before.ko));
+            } else {
+                return finish(Value::Alive);
+            }
+            Inspection::Retire(next)
+        }
     }
 }
 
@@ -303,11 +344,15 @@ impl Position {
 pub(in crate::solver) enum Ending {
     Board(Value),
     Cycle(Value, usize, [i128; 2]),
+    #[cfg(feature = "rho")]
+    PassLoop(Value, usize, crate::solver::tsumego_spec::PassLoop),
 }
 
 impl Ending {
     pub(super) fn value(self) -> Value {
         match self {
+            #[cfg(feature = "rho")]
+            Self::PassLoop(v, _, _) => v,
             Self::Board(v) | Self::Cycle(v, _, _) => v,
         }
     }
@@ -324,28 +369,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_finite_prefix_and_frozen_pass_round_trip_a_ko_bound() {
+    fn a_finite_prefix_round_trips_a_ko_bound() {
         let history = History {
             ko: Moments::default().append(1).append(-1).append(1),
+            #[cfg(feature = "rho")]
+            pass: Moments::default().append(1),
+            #[cfg(not(feature = "rho"))]
             frozen_pass: Some([Rat::new(13, 2), Rat::new(-3, 4)]),
             ..History::default()
         };
         let resources = Resources {
-            pass: false,
+            pass: cfg!(feature = "rho"),
             ko: true,
         };
         // The infinite ko suffix is (+,-) repeated. The actual ko sequence
-        // prepends (+,-,+), while the earlier pass value is kept as recorded.
+        // prepends (+,-,+), with a frozen pass or one active pass.
         let relative = Value::Ko([
             Rat::new(0, 1),
             Rat::new(1, 2),
+            #[cfg(feature = "rho")]
+            Rat::new(7, 2),
             Rat::new(0, 1),
             Rat::new(1, 4),
         ]);
         let absolute = Value::Ko([
+            #[cfg(not(feature = "rho"))]
             Rat::new(13, 2),
+            #[cfg(feature = "rho")]
+            Rat::new(1, 1),
             Rat::new(3, 2),
+            #[cfg(feature = "rho")]
+            Rat::new(7, 2),
+            #[cfg(not(feature = "rho"))]
             Rat::new(-3, 4),
+            #[cfg(feature = "rho")]
+            Rat::new(0, 1),
             Rat::new(-9, 4),
         ]);
         assert_eq!(history.rebase(relative, resources, true), absolute);

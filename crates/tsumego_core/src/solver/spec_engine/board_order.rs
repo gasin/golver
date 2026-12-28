@@ -223,7 +223,7 @@ mod tests {
         let q = Question::attain(Side::Defense, Value::Alive);
         let dead = Observation::new(Move::Play(0), Value::Dead, &q, 10).unwrap();
         let alive = Observation::new(Move::Play(1), Value::Alive, &q, 20).unwrap();
-        let ko = Value::Ko([super::super::Rat::ZERO; 4]);
+        let ko = Value::Ko([super::super::Rat::ZERO; super::super::history::WIDTH]);
         let unresolved = Observation::new(Move::Play(2), ko, &q, 30).unwrap();
         assert!(alive.strictly_better(dead, Side::Defense));
         assert!(dead.strictly_better(alive, Side::Attack));
@@ -245,7 +245,7 @@ mod tests {
             ban: None,
         });
         let board = BoardInput::new(&grid, p, grid.region);
-        let ko = Value::Ko([super::super::Rat::ZERO; 4]);
+        let ko = Value::Ko([super::super::Rat::ZERO; super::super::history::WIDTH]);
         let q = Question::attain(Side::Defense, ko);
         let fast = Observation::new(Move::Play(1), Value::Alive, &q, 10).unwrap();
         let slow_same_value = Observation::new(Move::Play(2), Value::Alive, &q, 30).unwrap();

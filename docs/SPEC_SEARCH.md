@@ -1,6 +1,6 @@
 # Search algorithm
 
-The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. [tsumego-spec](https://gasin.github.io/tsumego-spec/introduction.html) defines revisits and ko. See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
+The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. This branch implements tsumego-spec 2.0.0-draft.2. See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
 
 ## Entry points
 
@@ -41,37 +41,45 @@ Resume suspended branches at the same comparison and history. With multiple cand
 
 ## Board and history checks
 
-Trim to stones, playable points and their on-board neighbors, up to 128 points. A board comprises stones and surviving representatives, one per initial target chain. A captured target stays gone if a stone returns. Position adds turn and ko ban. State adds resource flags, current revisit interval and resource valuation from the beginning.
+Trim to stones, playable points and their on-board neighbors, up to 128 points. A board comprises stones and surviving representatives, one per initial target chain. A captured target stays gone if a stone returns. Position adds turn and ko ban. State adds the current revisit history and the resource totals from the beginning.
 
 Trial plays and displayed first moves use the full `XQ` area. Chains, liberties and captures use the whole board, including points outside `XQ`. `MA` is a display mark. A move needs a liberty after capture. Only internal [move generation](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) applies the [candidate restrictions](SEARCH_RULES.md#order-of-application), allowing paths through capturable stones.
 
-A placement sets a ko ban on the captured point if it captures one stone inside the area and leaves the new stone alone with that point as its only liberty. Other moves clear the ban. Playing at the banned point spends a ko threat and requires the threat resource to be active. Pass is always legal during play and switches turns.
+A placement sets a ko ban on the captured point if it captures one stone inside the area and leaves the new stone alone with that point as its only liberty. Other moves clear the ban. Playing at the banned point spends a ko threat. Pass is always legal during play and switches turns.
 
 Run the [life and death checks](TERMINAL.md) first. During move generation, complete capture, external liberties and independent eyes can settle a child immediately.
 
 ### Resource balances
 
-Count only events that affect an active resource. Each resource has its own event sequence. An ordinary placement contributes to neither. See [storage](SEARCH_DATA.md#history-and-resources) and the [derivation of μ and β](https://gasin.github.io/tsumego-spec/spec/valuation.html).
+Each resource has its own event sequence. An ordinary placement contributes to neither. See [storage](SEARCH_DATA.md#history-and-resources) and the [derivation of μ and β](https://gasin.github.io/tsumego-spec/spec/valuation.html).
 
 | Event | Defender | Attacker |
 | --- | ---: | ---: |
-| Pass while the pass resource is active | +1 | −1 |
+| Pass | +1 | −1 |
 | Recapture spending a ko threat | −1 | +1 |
 
 ### Repetition
 
-For a new position, continue play. For a repeat, sum each resource's events since the previous identical position, including turn and ban. Resource flags remain constant within an interval. Apply the first matching row.
+For a new position, continue play. For a repeat, sum each resource's events since the previous identical position, including turn and ban. Apply the first matching row.
 
 | Cycle | Decision |
 | --- | --- |
 | Nonzero pass or ko-threat balance | First nonzero balance in that order gives life if positive, death if negative |
-| A threat was spent | Ko. Compare rational long-run pass and threat means, then their first-order corrections, lexicographically |
+| A threat was spent | Ko with ρ = 0 |
 | No pass | Life |
-| Pass resource active | Freeze the periodic pass valuation, disable passes as a resource and continue |
-| Ko resource active | Freeze threat valuation, disable threats and continue |
-| Both disabled | Life |
+| Otherwise | End play and evaluate the balanced pass loop |
 
-[Resource invalidation](../crates/tsumego_core/src/solver/spec_engine/history.rs) clears revisit history without advancing play. Keep the position and accrued valuation. Passes remain legal with zero balance change when disabled. Pass-only cycles follow the same table. If play continues, the [corner bent four shortcut](TERMINAL.md#corner-bent-four) may settle a value at the start of an interval.
+[Auxiliary search](../crates/tsumego_core/src/solver/spec_engine/rho.rs) starts from the repeated position and its pass successor. Each has fresh history. Only the successor clears the ban. Call the attack start a and the defense start d.
+
+First allow only the attacker to spend ko threats. δ is zero for a forced capture without payment, infinite when capture cannot be forced, and otherwise one plus the number of defender passes before the first payment under optimal play. The attacker minimizes and the defender maximizes.
+
+| δ(d) | Ruling |
+| --- | --- |
+| ∞ | Alive |
+| 0 | Allow only the defender to pay. If the defender can force a position with nonzero delay, return Ko with ρ = 0. Otherwise return Dead. |
+| Positive and finite | Ko with ρ = (δ(a) + δ(d)) / 2 |
+
+Order ko results by (μp, μk, ρ, βp, βk). The μ and β components come from the main line alone. [DFPN](../crates/tsumego_core/src/solver/spec_engine/rho/reach.rs) shares board IDs and certified proofs with the main search. Lazy bounds can settle a comparison. Replay requires an exact ruling. A back edge or an interrupted proof cannot certify infinite delay.
 
 ## Comparisons and ordering
 
@@ -81,7 +89,7 @@ Check compatible proofs and immediate terminal wins before hints or CNN scoring.
 
 **Search order.** Try the resulting categories from 1 to 11. Category 11 comes after pass. Break ties in row-major order unless specified below.
 
-1. Winning terminal moves, then revisits with a final value. Resource invalidation continues in normal order.
+1. Winning terminal moves, then revisits with a final value. Revisits requiring auxiliary search use normal ordering.
 2. Previous best comparison move for the same position and resource flags, including cutoff hints.
 3. Capture of some but not all targets.
 4. A winning reply against a sibling, rechecked here. Skip this promotion for an immediately capturable attacking chain, even with the CNN disabled.
@@ -111,15 +119,15 @@ Ranks strictly decrease along proof paths. Reject a proof if an earlier position
 - The current position has already passed the board and repetition checks.
 - A child being considered for expansion still needs a repetition check before applying the rank test. A board terminal takes precedence over repetition. An irreversible move starts a fresh interval.
 
-A missing proof gives no bound, even after both resources run out. Continue the comparison under the current history.
+A missing proof gives no bound. Continue the comparison under the current history.
 
-Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Filter disabled threat moves on read. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
+Cache board tests by stones and survivors, transitions by position, and hints by position and flags. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 
 Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
 
 ## Output and budget
 
-- `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Try immediate wins first. If a win was proved before a move hint was recorded, use a proven winning child as the hint. Recheck the move under the actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record invalidations, terminal reason and, on repetition, prior ply and cycle balances.
+- `--show-value-line` checks only that defense reaches at least the established value or attack at most it. Try immediate wins first. If a win was proved before a move hint was recorded, use a proven winning child as the hint. Recheck the move under the actual history. When already losing outright, any legal move suffices. Length is unrestricted. Record the terminal reason and, on repetition, the prior ply and either cycle balances or the auxiliary ruling.
 - `--show-initial-values` uses the inherited history for every legal `XQ` move and pass. If a [board check](TERMINAL.md#board-checks) settles the root first, the CLI prints the value without any `move` lines. This includes [early decisions](SEARCH_RULES.md#why-history-matters) where the specification would still allow play.
 - By default the CLI shares a budget of ten million evaluations between the value and any requested details. Return `Unknown` before establishing the value, otherwise keep it with `pv=Unknown` or `initial=Unknown` for incomplete detail. Use `--move-budget` and `--stats` for [accounting](benchmarks/README.md#metrics).
 - An interrupted `InitialValues` request preserves exact moves in `Report::initial_progress`. A winning move or a history-compatible proof of a win for the mover also settles the root value. Check `initial_complete` to distinguish a terminal root with no moves from an unfinished list.

@@ -22,6 +22,8 @@ mod move_hints;
 mod move_targets;
 mod replay;
 mod reply_history;
+#[cfg(feature = "rho")]
+mod rho;
 mod similar_order;
 mod spatial_order;
 mod training;
@@ -46,6 +48,8 @@ pub(super) type Result<T> = std::result::Result<T, Stop>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stop {
     Limit,
+    #[cfg(feature = "rho-dfpn")]
+    Deferred,
     RootProven(Side),
     Error(&'static str),
 }
@@ -53,6 +57,8 @@ pub(super) enum Stop {
 impl Stop {
     pub(super) fn message(self) -> &'static str {
         match self {
+            #[cfg(feature = "rho-dfpn")]
+            Self::Deferred => "unexpected deferred probe",
             Self::Limit => "work limit reached",
             Self::RootProven(_) => "unexpected on-demand root proof",
             Self::Error(message) => message,
@@ -752,6 +758,8 @@ pub(super) enum ProofMode {
 }
 
 pub(super) struct Search<'a> {
+    #[cfg(feature = "rho")]
+    rho: rho::Aux<'a>,
     board: BoardContext,
     reply_history: reply_history::ReplyHistory,
     hints: MoveHints,
@@ -780,6 +788,8 @@ pub const MAX_WORK: u64 = 1_000_000_000;
 impl<'a> Search<'a> {
     pub(super) fn new(grid: Grid, remaining: u64, proof_mode: ProofMode) -> Self {
         Self {
+            #[cfg(feature = "rho")]
+            rho: rho::Aux::default(),
             board: BoardContext::new(grid, remaining),
             reply_history: reply_history::ReplyHistory::default(),
             hints: MoveHints::default(),
@@ -833,6 +843,15 @@ impl<'a> Search<'a> {
     }
 
     fn inspect(&mut self, p: Position, epoch: &Epoch) -> Result<Inspection> {
+        self.inspect_query(p, epoch, None, false)
+    }
+    fn inspect_query(
+        &mut self,
+        p: Position,
+        epoch: &Epoch,
+        question: Option<&dfpn::Question>,
+        probe: bool,
+    ) -> Result<Inspection> {
         self.board.charge_rule()?;
         let winner = match p.node {
             Some(id) => self
@@ -846,9 +865,73 @@ impl<'a> Search<'a> {
             return Ok(Inspection::Finish(Ending::Board(board_result(winner))));
         }
         Ok(match epoch.earlier(p) {
-            Some(&before) => p.revisit(before),
+            Some(&before) => self.inspect_cycle(p, before, question, probe)?,
             None => Inspection::Choose,
         })
+    }
+
+    fn inspect_cycle(
+        &mut self,
+        p: Position,
+        before: history::Visit,
+        question: Option<&dfpn::Question>,
+        probe: bool,
+    ) -> Result<Inspection> {
+        #[cfg(not(feature = "rho-lazy"))]
+        let _ = question;
+        #[cfg(not(feature = "rho-dfpn"))]
+        let _ = probe;
+        let rule = p.revisit(before);
+        #[cfg(feature = "rho")]
+        if let Inspection::Retire(_) = rule {
+            let base = p.history.value(before);
+            // Lend the expanding graph to the auxiliary game. Restore it
+            // before propagating errors, including budget exhaustion.
+            #[cfg(feature = "rho-dfpn")]
+            {
+                // A trial prefix can end before solve_open_position builds
+                // its graph. Give that ruling the same on-demand search.
+                if self.graph.is_none() && self.proof_mode == ProofMode::OnDemand {
+                    self.graph = Some(Box::new(BoardBuilder::on_demand(
+                        &mut self.board,
+                        &p,
+                        RootGoal::BestValue,
+                    )?));
+                }
+                self.rho.graph = self.graph.take();
+                self.rho.order = self.move_order.take();
+                if probe {
+                    if let Some(g) = self.rho.graph.as_mut() {
+                        g.rho.probe(self.board.remaining);
+                    }
+                }
+            }
+            let result = match question {
+                #[cfg(feature = "rho-lazy")]
+                // A comparison may stop at a bound. Only exact replay or
+                // reconstruction can emit a user-visible ruling.
+                Some(q) => self
+                    .rho
+                    .bound(&mut self.board, p.config, base, q)
+                    .map(|v| Ending::Cycle(v, before.ply, [0, 0])),
+                _ => self
+                    .rho
+                    .adjudicate(&mut self.board, p.config, base)
+                    .map(|(v, ruling)| Ending::PassLoop(v, before.ply, ruling)),
+            };
+            #[cfg(feature = "rho-dfpn")]
+            {
+                if probe {
+                    if let Some(g) = self.rho.graph.as_mut() {
+                        g.rho.end_probe();
+                    }
+                }
+                self.graph = self.rho.graph.take();
+                self.move_order = self.rho.order.take();
+            }
+            return result.map(Inspection::Finish);
+        }
+        Ok(rule)
     }
 
     // Exact comparisons can return a one-move witness without storing its
@@ -969,6 +1052,15 @@ impl<'a> Search<'a> {
         hint: Option<Move>,
         reply: Option<Move>,
     ) -> CandidateOrder {
+        Self::static_order(&self.board.grid, config, child, hint, reply)
+    }
+    fn static_order(
+        grid: &Grid,
+        config: Config,
+        child: &Child,
+        hint: Option<Move>,
+        reply: Option<Move>,
+    ) -> CandidateOrder {
         let movement = child.movement;
         if child.priority == 0 {
             return CandidateOrder::ImmediateWin;
@@ -979,7 +1071,7 @@ impl<'a> Search<'a> {
         // Filling a single attacking chain's own eye can turn a winning
         // capturing race into seki. Keep the play, but read other plays first.
         if let (Side::Attack, Move::Play(q)) = (config.turn, movement) {
-            if attack_order::fills_own_eye(&self.board.grid, config.board, q) {
+            if attack_order::fills_own_eye(grid, config.board, q) {
                 return CandidateOrder::FillOwnEye;
             }
         }
@@ -1007,7 +1099,7 @@ impl<'a> Search<'a> {
             return CandidateOrder::Pass;
         };
         if config.turn == Side::Defense {
-            let neighbors = self.board.grid.edges[point];
+            let neighbors = grid.edges[point];
             if neighbors & config.board.stones(Side::Defense) == 0
                 && (neighbors & !child.config.board.occupied()).is_power_of_two()
             {

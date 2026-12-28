@@ -1,6 +1,13 @@
 //! First-revisit adjudication and exact resource evaluation from tsumego-spec.
 mod forced_line;
 
+/// Rules and serialized value order used by this build.
+pub const SPEC_VERSION: &str = if cfg!(feature = "rho") {
+    "2.0.0-draft.2"
+} else {
+    "1.0.0"
+};
+
 /// Default evaluation limit for a solve without an explicit budget.
 pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;
 
@@ -23,6 +30,11 @@ pub enum Resource {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum End {
+    #[cfg(feature = "rho")]
+    PassLoop {
+        first_seen_at: usize,
+        ruling: PassLoop,
+    },
     Board,
     Revisit {
         first_seen_at: usize,
@@ -102,8 +114,20 @@ pub enum RevisitReason {
     PassBalance(i128),
     KoBalance(i128),
     BalancedKo,
+    #[cfg(feature = "rho")]
+    BalancedPassLoop(PassLoop),
     NoPassOrThreat,
     BothExhausted,
+}
+
+/// Evidence for an exact balanced pass ruling. At infinite defender delay
+/// the attack start is unnecessary. At zero both delays are zero.
+#[cfg(feature = "rho")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PassLoop {
+    Infinite,
+    Zero { escaped: bool },
+    Finite { attack: u32, defense: u32 },
 }
 
 pub struct Continuation {
@@ -349,9 +373,12 @@ impl Game {
             return Err("unsupported continuation settings");
         }
         let moves = self.engine_moves(prefix)?;
+        // Even a preview can require recursive auxiliary search. A balanced
+        // pass lap includes a pass by each side, possibly separated by moves.
+        let needs_search = output.is_some()
+            || (cfg!(feature = "rho") && prefix.iter().filter(|m| m.is_none()).nth(1).is_some());
         let run = || {
-            // Legal replay alone needs no ranking tables.
-            let mut search = if output.is_some() {
+            let mut search = if needs_search {
                 self.default_search(work).map_err(Stop::message)?
             } else {
                 self.new_search(work, ProofMode::Disabled)
@@ -376,8 +403,7 @@ impl Game {
                     .transpose()?,
             })
         };
-        // Prefix validation and legal move generation are iterative.
-        if output.is_none() {
+        if !needs_search {
             return run();
         }
         on_search_stack(run, SOLVER_ERRORS)?
@@ -611,6 +637,11 @@ impl Game {
                         .collect(),
                     end: match line.end {
                         engine::Ending::Board(_) => End::Board,
+                        #[cfg(feature = "rho")]
+                        engine::Ending::PassLoop(_, first_seen_at, ruling) => End::PassLoop {
+                            first_seen_at,
+                            ruling,
+                        },
                         engine::Ending::Cycle(_, first_seen_at, difference) => End::Revisit {
                             first_seen_at,
                             difference,
@@ -728,6 +759,39 @@ mod tests {
         assert!(saw_partial);
     }
 
+    #[cfg(feature = "rho")]
+    #[test]
+    fn balanced_pass_closes_the_game_without_retiring_resources() {
+        let game = small_ko();
+        for mode in [None, Some(OutputMode::InitialValues)] {
+            let end = game.continue_after(&[None; 2], 100_000, mode).unwrap();
+            assert_eq!(
+                end.revisits,
+                [Revisit {
+                    first_seen_at: 0,
+                    after: 2,
+                    reason: RevisitReason::BalancedPassLoop(PassLoop::Infinite),
+                }]
+            );
+            assert!(end.legal_moves.is_empty());
+            assert!(game.continue_after(&[None; 3], 100_000, mode).is_err());
+            let ba = Some(Point::new(1, 0));
+            let ca = Some(Point::new(2, 0));
+            let ko = game
+                .continue_after(&[ba, ca, ba, ca], 100_000, mode)
+                .unwrap();
+            assert_eq!(
+                ko.revisits,
+                [Revisit {
+                    first_seen_at: 2,
+                    after: 4,
+                    reason: RevisitReason::BalancedKo,
+                }]
+            );
+        }
+    }
+
+    #[cfg(not(feature = "rho"))]
     #[test]
     fn only_played_revisits_are_reported_even_when_solving_all_replies() {
         let game = small_ko();
@@ -832,10 +896,16 @@ mod tests {
             .unwrap();
         assert_eq!(analyse(&[]).initial, fresh.initial);
         analyse(&[None; 2]);
+        #[cfg(not(feature = "rho"))]
         analyse(&[None; 4]);
+        #[cfg(feature = "rho")]
+        assert!(game.continue_after(&[None; 4], 100_000, None).is_err());
         analyse(&[ba]);
         let active = analyse(&[ba, ca]);
+        #[cfg(not(feature = "rho"))]
         assert_eq!(active.value.to_string(), "Ko(0,1/2,0,1/4)");
+        #[cfg(feature = "rho")]
+        assert_eq!(active.value.to_string(), "Ko(0,1/2,0,0,1/4)");
         assert_eq!(
             active.initial,
             vec![(ba, active.value), (None, Value::Alive)]
@@ -847,11 +917,14 @@ mod tests {
         assert_eq!(end.value, active.value);
         assert!(end.initial.is_empty());
 
-        // The same stones, turn and ban have different futures in each phase.
-        let frozen = analyse(&[None, None, ba, ca]);
-        assert_eq!(frozen.value.to_string(), "Ko(-1/2,1/2,-1/4,1/4)");
-        let no_ko = analyse(&[None, None, None, None, ba, ca]);
-        assert_eq!(no_ko.initial, vec![(None, Value::Alive)]);
+        #[cfg(not(feature = "rho"))]
+        {
+            // The same stones, turn and ban have different futures in each phase.
+            let frozen = analyse(&[None, None, ba, ca]);
+            assert_eq!(frozen.value.to_string(), "Ko(-1/2,1/2,-1/4,1/4)");
+            let no_ko = analyse(&[None, None, None, None, ba, ca]);
+            assert_eq!(no_ko.initial, vec![(None, Value::Alive)]);
+        }
     }
 
     #[test]

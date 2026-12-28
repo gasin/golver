@@ -19,7 +19,7 @@ from scripts.gotools_private import private_path, private_root
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = ROOT / "fixtures/benchmarks/spec-v1.json"
+MANIFEST = ROOT / "fixtures/benchmarks/spec-v2.json"
 BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
 COUNTS = ("generated_moves", "board_layouts")
@@ -27,7 +27,7 @@ DETAIL_FLAGS = {
     "value-line": "--show-value-line",
     "initial-values": "--show-initial-values",
 }
-VALUE = re.compile(r"(?:Alive|Dead|Unknown|Ko\(-?\d+(?:/\d+)?(?:,-?\d+(?:/\d+)?){3}\))")
+VALUE = re.compile(r"(?:Alive|Dead|Unknown|Ko\(-?\d+(?:/\d+)?(?:,-?\d+(?:/\d+)?){4}\))")
 BOARD_LIMIT = "ValidationError: spec solver supports up to 128 intersections after trimming empty margins"
 
 
@@ -84,7 +84,7 @@ def manifest_cases(args):
     if args.gotools is None:
         if args.gotools_suite is not None:
             raise ValueError("--gotools-suite requires --gotools")
-        return manifest, "public/spec-v1", {case: (ROOT / path).read_bytes()
+        return manifest, "public/spec-v2", {case: (ROOT / path).read_bytes()
                                             for case, path in manifest["cases"].items()}
     root = private_root(args.gotools)
     if args.output is None or not re.fullmatch(r"gotools-[\w.-]+\.json", args.output.name):
