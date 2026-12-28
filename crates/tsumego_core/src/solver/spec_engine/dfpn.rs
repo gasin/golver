@@ -74,7 +74,7 @@ impl Branch {
             };
             return search
                 .board
-                .legal_child(p.config, p.resources.ko, movement)
+                .legal_child(p.config, p.ko_enabled, movement)
                 .expect("generated move survives suspension");
         };
         let offset = self.offset.expect("graph branch has a parent edge");
@@ -340,7 +340,7 @@ impl Search<'_> {
         let mut shortcut = None;
         if pending.is_none()
             && !reset
-            && parent.resources.ko
+            && parent.ko_enabled
             && matches!(child.movement, Move::Play(pt) if parent.config.ban == Some(pt as u8))
         {
             shortcut = epoch
@@ -378,28 +378,47 @@ impl Search<'_> {
                 return Ok(Some(v));
             }
         }
-        // A suspended frame already passed the immutable terminal test.
-        // Replay resource retirement, then consult any newly available
-        // graph proofs and entry bounds before resuming the same frontier.
+        // Give a balanced pass loop a short try before making its siblings
+        // wait for a full fixed point. Only the first visit can yield. A
+        // deferred leaf has no child list, unlike a suspended comparison.
+        const AUX_WEIGHT: u64 = 8192;
+        let limited = cfg!(feature = "rho-dfpn")
+            && (limit.proof <= AUX_WEIGHT || limit.disproof <= AUX_WEIGHT);
+        if limited && pending.as_ref().is_some_and(|f| f.open.is_empty()) {
+            return Ok(None);
+        }
+        // Suspended frames already passed the immutable terminal test.
         let inspected = if pending.is_some() {
-            epoch
-                .earlier(p)
-                .map_or(Inspection::Choose, |&old| p.revisit(old))
+            match epoch.earlier(p) {
+                Some(&old) => self.inspect_cycle(p, old, Some(q), false),
+                None => Ok(Inspection::Choose),
+            }
         } else {
-            self.inspect(p, epoch)?
+            self.inspect_query(p, epoch, Some(q), limited)
         };
+        #[cfg(feature = "rho-dfpn")]
+        if matches!(inspected, Err(super::Stop::Deferred)) {
+            debug_assert!(limited && pending.is_none());
+            // These are scheduling estimates, never bounds on the value.
+            *pending = Some(Box::new(Frame {
+                numbers: Numbers {
+                    proof: AUX_WEIGHT,
+                    disproof: AUX_WEIGHT,
+                },
+                choice: 0,
+                second: 0,
+                open: Vec::new(),
+                samples: None,
+                best: None,
+                witness: None,
+                sibling: None,
+                unranked: 0..0,
+            }));
+            return Ok(None);
+        }
+        let inspected = inspected?;
         let outcome = match inspected {
             Inspection::Finish(end) => Some(end.value()),
-            Inspection::Retire(next) => self.df_visit(
-                next,
-                &mut Epoch::default(),
-                q,
-                limit,
-                pending,
-                reply,
-                previous,
-                None,
-            )?,
             Inspection::Choose => {
                 if let Some((m, bound)) = shortcut {
                     *reply = Some(m);
@@ -780,7 +799,7 @@ mod tests {
         assert!(!excluded(parent, &child));
         child.irreversible = true;
         assert!(excluded(parent, &child));
-        parent.resources.pass = false;
+        parent.ko_enabled = false;
         assert!(!excluded(parent, &child));
     }
 

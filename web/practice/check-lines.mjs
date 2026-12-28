@@ -13,7 +13,7 @@ globalThis.fetch = url => new Response(readFileSync(url), {
 });
 let response;
 globalThis.self = {postMessage(message) { response = message; }};
-await import(new URL('practice/worker.js', site));
+await import(new URL('v2/practice/worker.js', site));
 
 async function send(data, id) {
   response = undefined;
@@ -30,6 +30,12 @@ for (const {id: collection} of catalog()) {
   // The table contains optimal replies only. Switching to analysis must
   // evaluate every legal move without making an automatic reply.
   const first = puzzles[0];
+  for (const spec_version of [undefined, '1.0.0']) {
+    response = undefined;
+    await self.onmessage({data: {sgf: first.sgf, plan: {...first.plan, spec_version}, moves: []}});
+    assert.equal(response?.error, 'version');
+    assert.equal(response.current, undefined);
+  }
   const root = await send({sgf: first.sgf, plan: first.plan, moves: []}, first.id);
   assert.equal(root.current.initial, undefined);
   const move = root.current.best[0];

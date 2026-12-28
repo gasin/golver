@@ -1,6 +1,6 @@
 # Benchmark inputs
 
-[Public suite v1](spec-v1.json) measures value, line and all first moves for 14 specification examples and seven 6×6 positions. Examples cover seki, four-component ko, resource invalidation by passing, bent four, eternal life and terminal boards. Four variants of the three original small boards vary work or outcome.
+[Public suite v2](spec-v2.json) measures value, line and all first moves for 14 specification examples and seven 6×6 positions. Examples cover seki, five-component ko, balanced pass loops, bent four, eternal life and terminal boards. Four variants of the three original small boards vary work or outcome.
 
 | Added 6×6 case | Change |
 | --- | --- |

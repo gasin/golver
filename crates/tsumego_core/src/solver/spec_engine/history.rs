@@ -10,7 +10,7 @@ impl Rat {
     #[cfg(test)]
     pub(super) const ZERO: Self = Self(0, 1);
 
-    fn new(num: i128, den: i128) -> Self {
+    pub(super) fn new(num: i128, den: i128) -> Self {
         assert!(den > 0);
         let (mut a, mut b) = (num.abs(), den);
         while b != 0 {
@@ -43,10 +43,12 @@ impl fmt::Display for Rat {
     }
 }
 
+pub(super) const WIDTH: usize = 5;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Value {
     Dead,
-    Ko([Rat; 4]),
+    Ko([Rat; WIDTH]),
     Alive,
 }
 
@@ -65,7 +67,16 @@ impl fmt::Display for Value {
         match self {
             Self::Dead => f.write_str("Dead"),
             Self::Alive => f.write_str("Alive"),
-            Self::Ko([p, k, bp, bk]) => write!(f, "Ko({p},{k},{bp},{bk})"),
+            Self::Ko(values) => {
+                write!(f, "Ko(")?;
+                for (i, x) in values.iter().enumerate() {
+                    if i != 0 {
+                        write!(f, ",")?;
+                    }
+                    write!(f, "{x}")?;
+                }
+                write!(f, ")")
+            }
         }
     }
 }
@@ -108,25 +119,10 @@ impl Moments {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct Resources {
-    pub(super) pass: bool,
-    pub(super) ko: bool,
-}
-
-impl Resources {
-    pub(super) fn index(self) -> usize {
-        usize::from(self.pass) + 2 * usize::from(self.ko)
-    }
-}
-
 #[derive(Clone, Copy, Default)]
 pub(super) struct History {
     pass: Moments,
     ko: Moments,
-    frozen_pass: Option<[Rat; 2]>,
-    frozen_ko: Option<[Rat; 2]>,
-    pass_count: u64,
     pub(super) ply: usize,
 }
 
@@ -134,7 +130,6 @@ pub(super) struct History {
 pub(super) struct Visit {
     pass: Moments,
     ko: Moments,
-    pass_count: u64,
     pub(super) ply: usize,
 }
 
@@ -143,22 +138,18 @@ impl History {
         Visit {
             pass: self.pass,
             ko: self.ko,
-            pass_count: self.pass_count,
             ply: self.ply,
         }
     }
 
-    fn step(mut self, state: Config, m: Move, fuel: Resources) -> Self {
+    fn step(mut self, state: Config, m: Move, ko_enabled: bool) -> Self {
         self.ply += 1;
         match m {
             Move::Pass => {
-                self.pass_count += 1;
-                if fuel.pass {
-                    self.pass = self.pass.append(state.turn.sign());
-                }
+                self.pass = self.pass.append(state.turn.sign());
             }
             Move::Play(p) if state.ban == Some(p as u8) => {
-                assert!(fuel.ko);
+                assert!(ko_enabled);
                 self.ko = self.ko.append(-state.turn.sign());
             }
             Move::Play(_) => {}
@@ -166,47 +157,37 @@ impl History {
         self
     }
 
-    pub(super) fn rebase(self, value: Value, resources: Resources, restore: bool) -> Value {
-        let Value::Ko([pm, km, pb, kb]) = value else {
+    pub(super) fn rebase(self, value: Value, restore: bool) -> Value {
+        let Value::Ko([pm, km, rho, pb, kb]) = value else {
             return value;
         };
-        let convert =
-            |active: bool, prefix: Moments, frozen: Option<[Rat; 2]>, mu: Rat, beta: Rat| {
-                if !active {
-                    return if restore {
-                        frozen.expect("inactive resource has a fixed evaluation")
-                    } else {
-                        [Rat::new(0, 1); 2]
-                    };
-                }
-                // Prepending a finite word changes the constant coefficient by its
-                // net sum and the linear coefficient by its own coefficient minus
-                // the word length times the suffix's constant coefficient.
-                if prefix.n == 0 {
-                    return [mu, beta];
-                }
-                let direction = if restore { 1 } else { -1 };
-                let shifted = Rat::new(mu.0 + direction * prefix.s * mu.1, mu.1);
-                let suffix_mu = if restore { mu } else { shifted };
-                let correction =
-                    (prefix.a - prefix.n * prefix.s) * suffix_mu.1 - prefix.n * suffix_mu.0;
-                let shifted_beta = Rat::new(
-                    beta.0 * suffix_mu.1 + direction * correction * beta.1,
-                    beta.1 * suffix_mu.1,
-                );
-                [shifted, shifted_beta]
-            };
-        let [pm, pb] = convert(resources.pass, self.pass, self.frozen_pass, pm, pb);
-        let [km, kb] = convert(resources.ko, self.ko, self.frozen_ko, km, kb);
-        Value::Ko([pm, km, pb, kb])
+
+        let convert = |prefix: Moments, mu: Rat, beta: Rat| {
+            // Prepending a finite word changes the constant coefficient by its
+            // net sum and the linear coefficient by its own coefficient minus
+            // the word length times the suffix's constant coefficient.
+            if prefix.n == 0 {
+                return [mu, beta];
+            }
+            let direction = if restore { 1 } else { -1 };
+            let shifted = Rat::new(mu.0 + direction * prefix.s * mu.1, mu.1);
+            let suffix_mu = if restore { mu } else { shifted };
+            let correction =
+                (prefix.a - prefix.n * prefix.s) * suffix_mu.1 - prefix.n * suffix_mu.0;
+            let shifted_beta = Rat::new(
+                beta.0 * suffix_mu.1 + direction * correction * beta.1,
+                beta.1 * suffix_mu.1,
+            );
+            [shifted, shifted_beta]
+        };
+        let [pm, pb] = convert(self.pass, pm, pb);
+        let [km, kb] = convert(self.ko, km, kb);
+        Value::Ko([pm, km, rho, pb, kb])
     }
 
-    fn value(self, before: Visit) -> Value {
-        let [pm, pb] = self
-            .frozen_pass
-            .unwrap_or_else(|| self.pass.close(before.pass));
-        let [km, kb] = self.frozen_ko.unwrap_or_else(|| self.ko.close(before.ko));
-        Value::Ko([pm, km, pb, kb])
+    pub(super) fn value(self, before: Visit) -> Value {
+        let ([pm, pb], [km, kb]) = (self.pass.close(before.pass), self.ko.close(before.ko));
+        Value::Ko([pm, km, Rat::new(0, 1), pb, kb])
     }
 }
 
@@ -215,19 +196,23 @@ pub(super) struct Position {
     pub(super) config: Config,
     // Present when configurations and transitions come from the prepared graph.
     pub(super) node: Option<u32>,
-    pub(super) resources: Resources,
+    // Main-game play always allows paid recaptures. Board proofs also test free moves alone.
+    pub(super) ko_enabled: bool,
     pub(super) history: History,
 }
 
 impl Position {
+    /// Preserve the trained model's channel layout. Passes always count in v2.
+    pub(super) fn model_phase(self) -> usize {
+        1 + 2 * usize::from(self.ko_enabled)
+            + 4 * usize::from(self.config.turn == super::Side::Defense)
+    }
+
     pub(super) fn root(config: Config) -> Self {
         Self {
             config,
             node: None,
-            resources: Resources {
-                pass: true,
-                ko: true,
-            },
+            ko_enabled: true,
             history: History::default(),
         }
     }
@@ -238,7 +223,7 @@ impl Position {
             node: successor.node,
             history: self
                 .history
-                .step(self.config, successor.movement, self.resources),
+                .step(self.config, successor.movement, self.ko_enabled),
             ..self
         }
     }
@@ -256,22 +241,20 @@ impl Position {
         }
 
         let movement = Move::Play(usize::from(reply));
-        let history = self.history.step(self.config, movement, self.resources);
-        match (Self {
+        let history = self.history.step(self.config, movement, self.ko_enabled);
+        let end = Self {
             history,
             ..previous
-        })
-        .revisit(before)
-        {
-            Inspection::Finish(end) => Some((movement, end.value())),
-            _ => None,
         }
+        .revisit(before)?;
+        Some((movement, end.value()))
     }
 
-    pub(super) fn revisit(self, before: Visit) -> Inspection {
+    /// A balanced pass loop needs the auxiliary game. All other revisits end here.
+    pub(super) fn revisit(self, before: Visit) -> Option<Ending> {
         let h = self.history;
         let diff = [h.pass.s - before.pass.s, h.ko.s - before.ko.s];
-        let finish = |v| Inspection::Finish(Ending::Cycle(v, before.ply, diff));
+        let finish = |v| Some(Ending::Cycle(v, before.ply, diff));
         if diff != [0, 0] {
             return finish(if diff > [0, 0] {
                 Value::Alive
@@ -282,20 +265,10 @@ impl Position {
         if h.ko.n > before.ko.n {
             return finish(h.value(before));
         }
-        if h.pass_count == before.pass_count {
+        if h.pass.n == before.pass.n {
             return finish(Value::Alive);
         }
-        let mut next = self;
-        if self.resources.pass {
-            next.resources.pass = false;
-            next.history.frozen_pass = Some(h.pass.close(before.pass));
-        } else if self.resources.ko {
-            next.resources.ko = false;
-            next.history.frozen_ko = Some(h.ko.close(before.ko));
-        } else {
-            return finish(Value::Alive);
-        }
-        Inspection::Retire(next)
+        None
     }
 }
 
@@ -303,11 +276,13 @@ impl Position {
 pub(in crate::solver) enum Ending {
     Board(Value),
     Cycle(Value, usize, [i128; 2]),
+    PassLoop(Value, usize, crate::solver::tsumego_spec::PassLoop),
 }
 
 impl Ending {
     pub(super) fn value(self) -> Value {
         match self {
+            Self::PassLoop(v, _, _) => v,
             Self::Board(v) | Self::Cycle(v, _, _) => v,
         }
     }
@@ -315,7 +290,6 @@ impl Ending {
 
 pub(super) enum Inspection {
     Finish(Ending),
-    Retire(Position),
     Choose,
 }
 
@@ -324,31 +298,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_finite_prefix_and_frozen_pass_round_trip_a_ko_bound() {
+    fn a_finite_prefix_round_trips_a_ko_bound() {
         let history = History {
             ko: Moments::default().append(1).append(-1).append(1),
-            frozen_pass: Some([Rat::new(13, 2), Rat::new(-3, 4)]),
+            pass: Moments::default().append(1),
             ..History::default()
         };
-        let resources = Resources {
-            pass: false,
-            ko: true,
-        };
         // The infinite ko suffix is (+,-) repeated. The actual ko sequence
-        // prepends (+,-,+), while the earlier pass value is kept as recorded.
+        // prepends (+,-,+), with one pass.
         let relative = Value::Ko([
             Rat::new(0, 1),
             Rat::new(1, 2),
+            Rat::new(7, 2),
             Rat::new(0, 1),
             Rat::new(1, 4),
         ]);
         let absolute = Value::Ko([
-            Rat::new(13, 2),
+            Rat::new(1, 1),
             Rat::new(3, 2),
-            Rat::new(-3, 4),
+            Rat::new(7, 2),
+            Rat::new(0, 1),
             Rat::new(-9, 4),
         ]);
-        assert_eq!(history.rebase(relative, resources, true), absolute);
-        assert_eq!(history.rebase(absolute, resources, false), relative);
+        assert_eq!(history.rebase(relative, true), absolute);
+        assert_eq!(history.rebase(absolute, false), relative);
     }
 }

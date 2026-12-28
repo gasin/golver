@@ -1,11 +1,22 @@
 use serde::{Deserialize, Serialize};
-use tsumego_core::solver::tsumego_spec::{self, End, OutputMode, Resource, Value};
+use tsumego_core::solver::tsumego_spec::{self, End, OutputMode, Value};
 use tsumego_core::{Board, Color, Point, Problem, Stone};
 use tsumego_sgf::{parse_setup, Setup as SgfSetup};
 use wasm_bindgen::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
 mod memory;
+
+/// Static pages read the release pair from the Wasm they package.
+#[wasm_bindgen]
+pub fn golver_version() -> String {
+    tsumego_core::GOLVER_VERSION.to_owned()
+}
+
+#[wasm_bindgen]
+pub fn spec_version() -> String {
+    tsumego_spec::SPEC_VERSION.to_owned()
+}
 
 fn work_budget(explicit: Option<u32>) -> u64 {
     if let Some(work) = explicit {
@@ -26,6 +37,8 @@ struct Intersection {
 
 #[derive(Serialize)]
 struct Preview {
+    golver_version: &'static str,
+    spec_version: &'static str,
     size: u8,
     board: Vec<Option<Intersection>>,
     target: String,
@@ -34,7 +47,7 @@ struct Preview {
     move_points: Option<Vec<String>>,
     sgf: String,
     result: Option<&'static str>,
-    ko: Option<[String; 4]>,
+    ko: Option<[String; 5]>,
     initial: Option<Vec<(String, String)>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     initial_progress: Vec<(String, ValueSummary)>,
@@ -49,7 +62,7 @@ struct Preview {
 #[derive(Serialize)]
 struct ValueSummary {
     result: &'static str,
-    ko: Option<[String; 4]>,
+    ko: Option<[String; 5]>,
 }
 
 #[derive(Serialize)]
@@ -232,33 +245,51 @@ struct Revisit {
     reason: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     balance: Option<i128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ruling: Option<Ruling>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Ruling {
+    Infinite,
+    Zero { escaped: bool },
+    Finite { attack: u32, defense: u32 },
+}
+
+impl From<tsumego_spec::PassLoop> for Ruling {
+    fn from(proof: tsumego_spec::PassLoop) -> Self {
+        use tsumego_spec::PassLoop;
+        match proof {
+            PassLoop::Infinite => Self::Infinite,
+            PassLoop::Zero { escaped } => Self::Zero { escaped },
+            PassLoop::Finite { attack, defense } => Self::Finite { attack, defense },
+        }
+    }
 }
 
 impl From<tsumego_spec::Revisit> for Revisit {
     fn from(event: tsumego_spec::Revisit) -> Self {
         use tsumego_spec::RevisitReason::*;
+        let mut ruling = None;
         let (reason, balance) = match event.reason {
-            Exhausted(Resource::Pass) => ("pass_exhausted", None),
-            Exhausted(Resource::Ko) => ("ko_exhausted", None),
+            BalancedPassLoop(proof) => {
+                ruling = Some(proof.into());
+                ("balanced_pass_loop", None)
+            }
             PassBalance(n) => ("pass_balance", Some(n)),
             KoBalance(n) => ("ko_balance", Some(n)),
             BalancedKo => ("balanced_ko", None),
             NoPassOrThreat => ("no_pass_or_threat", None),
-            BothExhausted => ("both_exhausted", None),
         };
         Self {
             first_seen_at: event.first_seen_at,
             after: event.after,
             reason,
             balance,
+            ruling,
         }
     }
-}
-
-#[derive(Serialize)]
-struct Deactivation {
-    after: usize,
-    resource: &'static str,
 }
 
 #[derive(Serialize)]
@@ -266,7 +297,8 @@ struct Trace {
     steps: Vec<TraceStep>,
     reason: &'static str,
     first_seen_at: Option<usize>,
-    deactivations: Vec<Deactivation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ruling: Option<Ruling>,
 }
 
 impl Trace {
@@ -286,26 +318,23 @@ impl Trace {
                 }
             })
             .collect();
-        let (reason, first_seen_at) = match line.end {
-            End::Board => ("board", None),
-            End::Revisit { first_seen_at, .. } => ("repetition", Some(first_seen_at)),
+        let (reason, first_seen_at, ruling) = match line.end {
+            End::PassLoop {
+                first_seen_at,
+                ruling,
+            } => (
+                "balanced_pass_loop",
+                Some(first_seen_at),
+                Some(ruling.into()),
+            ),
+            End::Board => ("board", None, None),
+            End::Revisit { first_seen_at, .. } => ("repetition", Some(first_seen_at), None),
         };
-        let deactivations = line
-            .deactivations
-            .into_iter()
-            .map(|(after, resource)| Deactivation {
-                after,
-                resource: match resource {
-                    Resource::Pass => "pass",
-                    Resource::Ko => "ko",
-                },
-            })
-            .collect();
         Self {
             steps,
             reason,
             first_seen_at,
-            deactivations,
+            ruling,
         }
     }
 }
@@ -472,6 +501,8 @@ fn evaluate_preview(
 fn initial_preview(setup: &SgfSetup) -> Preview {
     let problem = &setup.problem;
     Preview {
+        golver_version: tsumego_core::GOLVER_VERSION,
+        spec_version: tsumego_spec::SPEC_VERSION,
         size: problem.board.size,
         board: board_cells(&problem.board),
         target: problem.target.to_sgf(),

@@ -47,12 +47,12 @@ target/release/tsumego_cli solve --sgf fixtures/benchmarks/spec-v1/ko-001.sgf --
 ```
 
 ```text
-value=Ko(0,1/2,0,1/4)
+value=Ko(0,1/2,0,0,1/4)
 pv=[ba ca ba* ca*]
 end=Revisit { first_seen_at: 2, difference: [0, 0] }
 ```
 
-The four entries are μ for passes, μ for ko threats, β for passes and β for ko threats. A star marks a recapture paid for with a ko threat. The position after move four repeats the position after move two. Both resource balances over that cycle are zero.
+The five entries are μ for passes, μ for ko threats, resistance ρ, β for passes and β for ko threats. A star marks a recapture paid for with a ko threat. The position after move four repeats the position after move two. Both resource balances over that cycle are zero.
 
 ## Rust API
 

@@ -32,7 +32,7 @@ impl BoardInput {
             ],
             width: grid.width as u8,
             height: (grid.edges.len() / grid.width) as u8,
-            phase: (p.resources.index() + 4 * usize::from(p.config.turn == Side::Defense)) as u8,
+            phase: p.model_phase() as u8,
         }
     }
 }
@@ -109,8 +109,8 @@ struct Comparison {
 pub(super) struct BoardExamples {
     seen: HashSet<Comparison>,
     rows: Vec<(Comparison, u16)>,
-    observed: [[usize; 5]; 4],
-    probed: [u8; 4],
+    observed: [[usize; 5]; 2],
+    probed: [u8; 2],
 }
 
 fn depth_bucket(depth: usize) -> usize {
@@ -125,14 +125,14 @@ fn depth_bucket(depth: usize) -> usize {
 
 impl BoardExamples {
     pub(super) fn wants_observations(&self, p: Position) -> bool {
-        let phase = p.resources.index();
-        let quota = if phase == 3 { 36 } else { 24 };
+        let phase = usize::from(p.ko_enabled);
+        let quota = if p.ko_enabled { 36 } else { 24 };
         self.observed[phase][depth_bucket(p.history.ply)] < quota
     }
 
     pub(super) fn take_probe(&mut self, p: Position) -> bool {
         let bucket = depth_bucket(p.history.ply);
-        let sampled = &mut self.probed[p.resources.index()];
+        let sampled = &mut self.probed[usize::from(p.ko_enabled)];
         if *sampled & (1 << bucket) != 0 {
             return false;
         }
@@ -186,7 +186,8 @@ impl BoardExamples {
                     if self.seen.insert(data) {
                         self.rows
                             .push((data, p.history.ply.min(u16::MAX as usize) as u16));
-                        self.observed[p.resources.index()][bucket] += usize::from(probe.is_none());
+                        self.observed[usize::from(p.ko_enabled)][bucket] +=
+                            usize::from(probe.is_none());
                     }
                 }
             }
@@ -223,7 +224,7 @@ mod tests {
         let q = Question::attain(Side::Defense, Value::Alive);
         let dead = Observation::new(Move::Play(0), Value::Dead, &q, 10).unwrap();
         let alive = Observation::new(Move::Play(1), Value::Alive, &q, 20).unwrap();
-        let ko = Value::Ko([super::super::Rat::ZERO; 4]);
+        let ko = Value::Ko([super::super::Rat::ZERO; super::super::history::WIDTH]);
         let unresolved = Observation::new(Move::Play(2), ko, &q, 30).unwrap();
         assert!(alive.strictly_better(dead, Side::Defense));
         assert!(dead.strictly_better(alive, Side::Attack));
@@ -245,7 +246,7 @@ mod tests {
             ban: None,
         });
         let board = BoardInput::new(&grid, p, grid.region);
-        let ko = Value::Ko([super::super::Rat::ZERO; 4]);
+        let ko = Value::Ko([super::super::Rat::ZERO; super::super::history::WIDTH]);
         let q = Question::attain(Side::Defense, ko);
         let fast = Observation::new(Move::Play(1), Value::Alive, &q, 10).unwrap();
         let slow_same_value = Observation::new(Move::Play(2), Value::Alive, &q, 30).unwrap();

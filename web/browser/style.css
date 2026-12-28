@@ -121,18 +121,13 @@ h3 { font-size: 1rem; }
 .board-header { align-items: center; margin-bottom: 1rem; }
 #workspace[data-mode="edit"] label[for="example"] { display: none; }
 .board-turn { font-variant-numeric: tabular-nums; color: var(--accent); font-size: .875rem; font-weight: 700; }
-.lamp {display:inline-flex; align-items:center; gap:8px; font-weight:600}
-.lamp::before {content:""; width:11px; height:11px; border-radius:50%; box-sizing:border-box;
-  background:#16835b; box-shadow:0 0 0 3px #16835b1c}
-.lamp.off {color:#5b6861}
-.lamp.off::before {background:transparent; border:2px solid #798881; box-shadow:none}
-#analysis-resources {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  font-size: .875rem;
-  color: var(--ink-muted);
-}
+#initial-values td span { white-space: nowrap; }
+#pass-loop, .ruling { font-size: .91rem; line-height: 1.55; }
+#pass-loop > p, .ruling p { margin: .7rem 0 .25rem; color: var(--ink-muted); }
+#pass-loop summary { color: var(--accent); padding: .45rem 0; font-weight: 650; cursor: pointer; }
+.ruling dl { margin: .25rem 0; display: grid; grid-template-columns: 1fr auto; gap: .4rem .8rem;
+  padding: .75rem; border-radius: .55rem; background: #f0f5f1; }
+.ruling dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; font-weight: 650; }
 .board-options { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
 .board-options label { display: inline-flex; align-items: center; gap: .35rem; font-size: .875rem; }
 .notice {
@@ -832,15 +827,8 @@ body:has(.pager[hidden]) .icon-key .pager-key { display: none; }
   }
   .turn-context .variation { display: none; }
   #board-top .turn-context { color: var(--ink-muted); font-size: .83rem; font-weight: 500; }
-  .lamp { gap: .35rem; font-weight: 500; }
-  .lamp::before { width: .48rem; height: .48rem; background: var(--accent); box-shadow: none; }
-  .lamp.off::before { border-width: 1px; }
   #reader, #reader .result-line { display: contents; }
-  #analysis-resources { order: 1; gap: .8rem; margin: 0; font-size: .77rem; }
   #board-top #solve-note { order: 2; }
-  @container (max-width: 24rem) {
-    #analysis-resources { flex-basis: 100%; justify-content: flex-end; padding-bottom: .3rem; }
-  }
   #solve-note { flex-basis: 100%; margin: 0 0 .5rem; }
   #board-top .result-status { position: relative; display: flex; margin: 0; padding-right: 1.3rem; min-height: 2.75rem; align-items: center; }
   #board-top output { padding: 0; font-size: .95rem; background: transparent; color: var(--accent); }

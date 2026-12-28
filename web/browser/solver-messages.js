@@ -16,6 +16,7 @@ export function exampleTitle(fixture, language) {
 
 // Some Wasm diagnostics are already suitable for display in Japanese.
 const moveErrors = {
+  'ページを再読み込みしてください。': 'Reload the page to update the solver.',
   'メモリ上限に達しました。': 'Memory limit reached.',
   'ソルバを読み込めませんでした。もう一度お試しください。': 'Could not load the solver. Please try again.',
   '盤サイズが無効です': 'Invalid board size.',
@@ -44,6 +45,7 @@ const validationErrors = {
   'move point is outside the board': ['盤外の交点が着手範囲に含まれています。', 'The playing area extends beyond the board.'],
   'invalid stone placement': ['石の配置が無効です。', 'Invalid stone placement.'],
   'unsupported continuation settings': ['この設定では手順を再現できません。', 'Cannot replay moves with these settings.'],
+  'rho search depth exceeded': ['補助判定の探索深度が上限に達しました。', 'The pass loop search reached its depth limit.'],
   'work limit reached': ['探索上限に達しました。', 'Search limit reached.'],
 };
 

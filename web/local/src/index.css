@@ -97,6 +97,12 @@ body {
   background: #fafafa;
 }
 
+.solver-version {
+  display: inline-block;
+  margin-left: 1rem;
+  color: #555;
+}
+
 .topnav a {
   color: #0969da;
   text-decoration: none;

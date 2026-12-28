@@ -93,13 +93,13 @@ function readCollection(collection) {
 export function compileReplies(wasm, collection) {
   const data = readCollection(collection);
   const positions = prepare(wasm, collection, data, solvePlan);
-  writeFileSync(data.file, serializeBooks(positions));
+  writeFileSync(data.file, serializeBooks(positions, wasm.spec_version()));
   return positions.length;
 }
 
 export function replayCollection(wasm, collection) {
   const data = readCollection(collection);
-  const plans = loadBooks(data.puzzles, readJSON(data.file), collection.id);
+  const plans = loadBooks(data.puzzles, readJSON(data.file), collection.id, wasm.spec_version());
   return prepare(wasm, collection, data, ({id}) => {
     assert(Object.hasOwn(plans, id), id);
     return plans[id];

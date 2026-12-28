@@ -22,13 +22,13 @@ Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that e
 
 ### Replayed roots
 
-Run `replayed_ko_keeps_bans_resources_and_revisits_for_all_replies` to compare all three modes after trial moves. The test includes an empty prefix, two passes, four passes and ko recaptures. It compares each legal move with a separate continuation and replays the returned line to its terminal value.
+Run `replayed_ko_keeps_bans_resources_and_revisits_for_all_replies` to compare all three modes after trial moves. The test includes an empty prefix, a balanced pass pair, rejection of further passes and paid ko recaptures. It compares each legal move with a separate continuation and replays the returned line to its terminal value.
 
 Compare dynamic expansion with direct df-pn using `registered_and_graph_free_dfpn_agree_after_a_replayed_move`. Run `a_late_proof_cannot_cross_an_active_ancestor` and `child_proofs_respect_revisits_resets_and_the_active_ko_phase` to check proof reuse. Run `detail_budget_can_expire_after_the_value_is_known` to distinguish incomplete output from an unknown value.
 
 ### Checking all first moves
 
-Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all four ko components. On exhaustion, check that reported moves are unique and match completed results.
+Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all five ko components. On exhaustion, check that reported moves are unique and match completed results.
 
 To check a changed line, replay it with [`Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) in `InitialValues` mode. At each prefix, verify that the next move preserves the original value. Strip the CLI’s `*` suffix and let the replay determine threat use. Starting from a fresh SGF at each step would lose the history.
 
@@ -57,7 +57,7 @@ Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset
 
 [Target semantics and rule scope](SEARCH_RULES.md#multiple-targets) apply to the surviving markers at each node.
 
-- `multi_chain_minimax` compares value-only and all-move searches against [direct minimax](../crates/tsumego_core/src/solver/spec_engine/captures_against_oracle.rs) on 3×2 boards. Enumerate all valid placements, marker sets with at least two initial chains, 64 move areas and both turns (20,736 roots). The oracle tests survival by literal attack sequences, checks recapture by restoring the board and keeps the full path within each resource stage. It shares stone placement and resource/revisit arithmetic.
+- `multi_chain_minimax` compares value-only and all-move searches against [direct minimax](../crates/tsumego_core/src/solver/spec_engine/captures_against_oracle.rs) on 3×2 boards. Enumerate all valid placements, marker sets with at least two initial chains, 64 move areas and both turns (20,736 roots). The oracle tests survival by literal attack sequences, checks recapture by restoring the board and keeps the full path until the first revisit. It shares stone placement and resource/revisit arithmetic.
 - [Continuation tests](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs) cover a merge, reoccupation after a paid recapture, and incompatible killing strategies. They also record a coverage difference. After White captures one target at `aa`, enclosure can settle death before Black’s legal `ba` recapture is displayed. Reading all replies also gives death.
 - The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1, K2, K4, X), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
 
@@ -98,7 +98,7 @@ Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded
 
 - Test actual capture from both turns against every legal defense including pass. Disable early cutoffs, pruning and proof tables.
 - Allow unlimited immediate defensive ko recaptures. Attack cannot pass and can take a nontarget only once while connecting to a friendly chain.
-- If inconclusive, start with empty history and no ban at each of three resource stages. Apply revisit rules. While threats remain, restrict attack to capture of the target, wall contact or pass. Require actual capture within 26 plies in this test.
+- If inconclusive, start with empty history and no ban with and without paid recaptures. Apply revisit rules. When paid recaptures are enabled, restrict attack to capture of the target, wall contact or pass. Require actual capture within 26 plies in this test.
 
 ### K2 — Two-point connections
 
@@ -138,7 +138,7 @@ Use `pocket_oracle` to check [X](TERMINAL.md#at-most-one-eye) and its interactio
 
 ### Corner bent four
 
-`corner_bent_four` selects only [A, B and B′](TERMINAL.md#corner-bent-four) among all orientations of four- and five-point corner L shapes with vacancies. Test both turns and all three stages without shortcuts, restrictions or proof tables. While threats remain allow only attacking passes and target captures. Require capture within 32 plies against all replies in this test alone. Also check life by answering a preceding attacking pass with pass.
+`corner_bent_four` selects only [A, B and B′](TERMINAL.md#corner-bent-four) among all orientations of four- and five-point corner L shapes with vacancies. Test both turns with and without paid recaptures without shortcuts, restrictions or proof tables. With paid recaptures enabled, allow only attacking passes and target captures. Require capture within 32 plies against all replies in this test alone. Also check that a second pass leads to death under the auxiliary ruling.
 
 ## State reduction tests
 

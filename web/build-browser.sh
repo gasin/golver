@@ -17,16 +17,20 @@ output="$repo_root/web/dist-static"
 # native search but slows down initial move evaluation on V8.
 cargo build --locked --release -p tsumego_wasm --target wasm32-unknown-unknown \
     --config profile.release.package.tsumego_core.codegen-units=16
-mkdir -p "$output/wasm" "$output/examples"
-wasm-bindgen --target web --no-typescript --out-dir "$output/wasm" \
+runtime="$output/v2"
+# Rebuild the generated site from scratch so retired assets cannot be redeployed.
+rm -rf -- "$output"
+mkdir -p "$runtime/wasm" "$runtime/examples"
+wasm-bindgen --target web --no-typescript --out-dir "$runtime/wasm" \
     "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/tsumego_wasm.wasm"
-cp web/browser/{help.html,references.html,preview.js,i18n.js,solver-messages.js,icons.js,mobile.js,analysis-ui.js,resources.js,move-evaluation.js,initial-values.js,problem.js,transfer.js,setup.js,style.css,worker.js} "$output/"
-cp LICENSE "$output/wasm/LICENSE"
+cp web/browser/{references.html,style.css} "$output/"
+cp web/browser/{preview.js,solver-session.js,i18n.js,solver-messages.js,icons.js,mobile.js,analysis-ui.js,move-evaluation.js,initial-values.js,problem.js,transfer.js,setup.js,worker.js} "$runtime/"
+cp LICENSE "$runtime/wasm/LICENSE"
 cargo about generate --locked --fail --manifest-path crates/tsumego_wasm/Cargo.toml \
     --target wasm32-unknown-unknown --config web/about.toml \
     --output-file "$output/third-party-licenses.html" web/about.hbs
 node web/build-static-license.mjs "$output"
-node web/build-static-fixtures.mjs "$output" "$native"
+node web/build-static-fixtures.mjs "$runtime" "$native"
 node web/practice/build.mjs --site "$output"
 if [[ -n "$native" ]]; then
     node web/practice/check-lines.mjs

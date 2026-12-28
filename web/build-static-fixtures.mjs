@@ -11,6 +11,14 @@ import { calculateInitialValues, initialValueText } from './browser/initial-valu
 const [output, native] = process.argv.slice(2);
 const wasm = await import(pathToFileURL(resolve(output, 'wasm/tsumego_wasm.js')));
 await wasm.default({ module_or_path: await readFile(resolve(output, 'wasm/tsumego_wasm_bg.wasm')) });
+const golverVersion = wasm.golver_version();
+const specVersion = wasm.spec_version();
+const manifest = JSON.parse(await readFile(new URL('../fixtures/benchmarks/spec-v2.json', import.meta.url), 'utf8'));
+assert.equal(specVersion, manifest.spec_version, 'The build and reference suite use different rules');
+if (native) {
+  const cli = execFileSync(native, ['--version'], { encoding: 'utf8' }).trim();
+  assert.equal(cli, `tsumego_cli ${golverVersion} (tsumego-spec ${specVersion})`, 'Native and Wasm releases differ');
+}
 const fixtures = JSON.parse(await readFile(new URL('../fixtures/tsumego-spec.json', import.meta.url), 'utf8'));
 const examples = resolve(output, 'examples');
 const existing = await readdir(examples);
@@ -48,7 +56,7 @@ function verifyTrace(canonical, trace, label) {
     surviving = new Set(step.targets);
     previous = step.board;
   }
-  if (trace.reason === 'repetition') {
+  if (['repetition', 'balanced_pass_loop'].includes(trace.reason)) {
     const earlier = trace.first_seen_at;
     assert.ok(earlier >= 0 && earlier < trace.steps.length, label);
     const previousBoard = earlier === 0 ? canonical.board : trace.steps[earlier - 1].board;
@@ -82,11 +90,24 @@ async function verifySplit(setup, moves, expected) {
   }
 }
 
+// Preview, full analysis and practice replay must all stop at this ply.
+const rulings = {
+  'ko-005': [[[], 'Ko', {kind:'finite', attack:1, defense:2}, '3/2']],
+  'ko-006': [[[], 'Ko', {kind:'finite', attack:2, defense:3}, '5/2']],
+  'seki-001': [[[], 'Alive', {kind:'infinite'}]],
+  'bent-001': [
+    [[], 'Dead', {kind:'zero', escaped:false}],
+    [['ab'], 'Ko', {kind:'zero', escaped:true}, '0'],
+  ],
+};
+
 for (const fixture of fixtures) {
   const { id, title, value, initial } = fixture;
   const sgf = fixture.sgf ?? await readFile(fixture.source, 'utf8');
   const canonical = JSON.parse(wasm.preview_sgf(sgf, undefined, false));
   const setup = JSON.stringify(editorSetup(canonical));
+  assert.equal(canonical.golver_version, golverVersion);
+  assert.equal(canonical.spec_version, specVersion);
   const valueOnly = JSON.parse(wasm.preview_setup(setup, true));
   const valueLine = JSON.parse(wasm.preview_value_line(setup));
   const notifiedMoves = [];
@@ -94,15 +115,47 @@ for (const fixture of fixtures) {
     const [point, value] = JSON.parse(progress);
     notifiedMoves.push([point, initialValueText(value)]);
   }));
+  for (const result of [valueOnly, valueLine, initialValues]) {
+    assert.equal(result.golver_version, golverVersion);
+    assert.equal(result.spec_version, specVersion);
+  }
   assert.deepEqual(readDiagram(initialValues.sgf), editorSetup(canonical), id);
   const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
   assert.equal(notifiedMoves.length, Object.keys(expectedMoves).length, `${id} initial value notifications`);
   assert.deepEqual(Object.fromEntries(notifiedMoves), expectedMoves, `${id} initial value notifications`);
+  for (const [prefix, outcome, ruling, rho] of rulings[id] ?? []) {
+    const moves = [...prefix, null, null];
+    for (const mode of [undefined, 'initial-values']) {
+      const replay = path => JSON.parse(wasm.preview_continuation(setup, JSON.stringify(path), mode));
+      const end = replay(moves);
+      assert.equal(end.result, outcome, id);
+      assert.equal(end.ko?.[2], rho, id);
+      assert.deepEqual(end.revisits, [{
+        first_seen_at: prefix.length, after: moves.length, reason: 'balanced_pass_loop', ruling,
+      }], id);
+      assert.deepEqual(end.legal_moves, [], id);
+      assert.throws(() => replay([...moves, null]), /終端/, id);
+    }
+  }
+  if (id === 'ko-005') {
+    // Captured from v1-web. The fragment identifies the link format, not the rules.
+    const link = await readLink('#v1=eJw1jrsKwlAUBP_lVgoR0liIVWwVfELEZYrzuKmCnf8vibHY7WZnVVb7-0s7Lif1dAdVQ-aoOrJAHigCZaAadL3MUBgaDLmjcDRMCWSJPFEkykQ10ZA8bhP7vM6s_ZcXfjbYb2c2GUpfjPZ7UoN1acrxvGnbbWn0_oxjMxV8AUyhRLs');
+    assert.deepEqual(link.setup, editorSetup(canonical));
+    assert.deepEqual(link.moves, [null, null]);
+    const restored = JSON.parse(wasm.preview_continuation(
+      JSON.stringify(link.setup), JSON.stringify(link.moves)));
+    assert.equal(restored.spec_version, canonical.spec_version);
+    assert.deepEqual(restored.ko, ['-1/2', '0', '3/2', '-1/4', '0']);
+    assert.deepEqual(restored.legal_moves, []);
+  }
   if (id === 'ko-001') {
     await verifySplit(setup, [], initialValues);
-    const prefix = [null, null, 'ba', 'ca'];
+    const prefix = ['ba', 'ca'];
     const replayed = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), 'initial-values'));
     await verifySplit(setup, prefix, replayed);
+    const paid = JSON.parse(wasm.preview_continuation(setup, JSON.stringify([...prefix, ...prefix])));
+    assert.equal(paid.revisits[0].reason, 'balanced_ko');
+    assert.equal(paid.revisits[0].ruling, undefined);
     const url = await problemUrl('https://example.org/solver/', { sgf: initialValues.sgf, moves: prefix });
     const link = await readLink(new URL(url).hash);
     const restored = JSON.parse(wasm.preview_continuation(
@@ -132,6 +185,11 @@ for (const fixture of fixtures) {
     else assert.equal(verified.initial, null, label);
     if (hasTrace) {
       verifyTrace(canonical, trace, label);
+      const played = trace.steps.map(step => step.point);
+      const end = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(played)));
+      assert.deepEqual(end.legal_moves, [], label);
+      assert.equal(initialValueText(end), displayValue(value), label);
+      assert.deepEqual(trace.ruling, end.revisits?.at(-1)?.ruling, label);
       if (trace.steps.length) {
         assert.equal(expectedMoves[trace.steps[0].point ?? 'pass'], displayValue(value), label);
       }
@@ -149,8 +207,6 @@ for (const fixture of fixtures) {
       if (hasTrace) {
         const moves = trace.steps.map(step => (step.point ?? 'pass') + (step.paid_ko ? '*' : '')).join(' ');
         assert.ok(result.includes(`pv=[${moves}]\n`), `${label}: native and Wasm trace differ`);
-        const list = trace.deactivations.map(d => `(${d.after}, ${d.resource === 'pass' ? 'Pass' : 'Ko'})`);
-        if (list.length) assert.ok(result.includes(`deactivations=[${list.join(', ')}]\n`), label);
       } else {
         assert.doesNotMatch(result, /^(pv=|initial=Unknown$)/m, label);
       }

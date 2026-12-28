@@ -102,7 +102,7 @@ fn exhaustive_small_boards_and_restricted_move_domains() {
 fn tiny_moves(grid: &Grid, p: Position) -> impl Iterator<Item = (Move, Position)> + '_ {
     let c = p.config;
     let plays = points(grid.region & !c.board.occupied()).filter_map(move |q| {
-        if !p.resources.ko && c.ban == Some(q as u8) {
+        if !p.ko_enabled && c.ban == Some(q as u8) {
             return None;
         }
         let board = grid.place(c.board, c.turn, q)?;
@@ -136,6 +136,92 @@ fn tiny_moves(grid: &Grid, p: Position) -> impl Iterator<Item = (Move, Position)
         })
 }
 
+// Solve the continuation by literal finite-horizon iteration. No DFPN,
+// pruning, pass omissions, shared proofs or cached rank thresholds.
+pub(super) fn tiny_loop(grid: &Grid, p: Position, base: Value) -> Value {
+    let mut ids = HashMap::from([(p.config, 0)]);
+    let mut configs = vec![p.config];
+    let mut rows = Vec::new();
+    let mut values = Vec::new();
+    const LIVE: i64 = i64::MAX;
+    while rows.len() < configs.len() {
+        let c = configs[rows.len()];
+        let mut edges = Vec::new();
+        let dead = c.goals == 0;
+        let alive = points(c.goals).any(|goal| !literal(grid, c.board, goal, &mut HashMap::new()));
+        if !dead && !alive {
+            for (m, child) in tiny_moves(grid, Position::root(c)) {
+                let next = *ids.entry(child.config).or_insert_with(|| {
+                    configs.push(child.config);
+                    configs.len() - 1
+                });
+                let paid = matches!(m,Move::Play(x) if c.ban==Some(x as u8));
+                edges.push((next, paid, m == Move::Pass));
+            }
+        }
+        values.push(if dead { -1 } else { LIVE });
+        rows.push((c.turn == Side::Defense, edges));
+    }
+    // Start with D unable to pay. Extending the payment horizon can
+    // subsequently change only a loss of -1 into a draw of 0.
+    for allow in [false, true] {
+        loop {
+            let prev = values.clone();
+            for (i, (defense, edges)) in rows.iter().enumerate() {
+                if edges.is_empty() || (allow && prev[i] != -1) {
+                    continue;
+                }
+                let choices = edges.iter().filter_map(|&(j, paid, pass)| {
+                    let x = prev[j];
+                    if paid && *defense {
+                        return allow.then_some(x.min(0));
+                    }
+                    Some(if paid && x != LIVE {
+                        1
+                    } else if *defense && pass && x > 0 {
+                        x.saturating_add(1)
+                    } else {
+                        x
+                    })
+                });
+                values[i] = if *defense {
+                    choices.max()
+                } else {
+                    choices.min()
+                }
+                .unwrap();
+            }
+            if prev == values {
+                break;
+            }
+        }
+    }
+    if rows[0].1.is_empty() {
+        return if values[0] == LIVE {
+            Value::Alive
+        } else {
+            Value::Dead
+        };
+    }
+    let other = values[rows[0].1.last().unwrap().0];
+    let (a, d) = if rows[0].0 {
+        (other, values[0])
+    } else {
+        (values[0], other)
+    };
+    match d {
+        -1 => Value::Dead,
+        LIVE => Value::Alive,
+        _ => {
+            let Value::Ko(mut coef) = base else {
+                unreachable!()
+            };
+            coef[2] = Rat::new(i128::from(a.max(0)) + i128::from(d), 2);
+            Value::Ko(coef)
+        }
+    }
+}
+
 fn tiny_value(
     grid: &Grid,
     p: Position,
@@ -152,9 +238,8 @@ fn tiny_value(
     }
     if let Some(before) = path.iter().find(|v| v.config == c) {
         return match p.revisit(before.history.checkpoint()) {
-            Inspection::Finish(end) => end.value(),
-            Inspection::Retire(next) => tiny_value(grid, next, &mut Vec::new(), initial, collect),
-            Inspection::Choose => unreachable!(),
+            Some(end) => end.value(),
+            None => tiny_loop(grid, p, p.history.value(before.history.checkpoint())),
         };
     }
     path.push(p);
@@ -284,7 +369,7 @@ fn trapped_atari_allows_a_free_capture_after_every_defense() {
                 }
                 checked += 1;
                 for (m, mut next) in tiny_moves(&grid, Position::root(c)) {
-                    next.resources.ko = false;
+                    next.ko_enabled = false;
                     assert!(
                         tiny_moves(&grid, next).any(|(_, end)| end.config.goals == 0),
                         "{c:?} region={region:x} defense={m:?}"

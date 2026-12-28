@@ -13,6 +13,8 @@ pub(super) enum RootGoal {
 }
 
 pub(super) struct BoardBuilder {
+    #[cfg(feature = "rho-dfpn")]
+    pub(super) rho: super::rho::Table,
     index: BoardIndex,
     pub(super) nodes: BoardNodes,
     pub(super) edges: Vec<BoardEdge>,
@@ -41,6 +43,8 @@ impl BoardBuilder {
             ctx.life_cache.remove(&key)
         };
         Ok(Self {
+            #[cfg(feature = "rho-dfpn")]
+            rho: super::rho::Table::default(),
             index,
             nodes,
             edges: Vec::new(),
@@ -58,7 +62,7 @@ impl BoardBuilder {
         goal: RootGoal,
     ) -> Result<Self> {
         let mut graph = Self::new(ctx, root.config, goal)?;
-        graph.proof_ko = root.resources.ko;
+        graph.proof_ko = root.ko_enabled;
         graph.defer_placements = true;
         Ok(graph)
     }
@@ -348,7 +352,7 @@ impl BoardBuilder {
     }
 
     pub(super) fn phase_proof(&self, id: usize, ko: bool) -> Option<BoardProof> {
-        // A revisit can exhaust threats. Continue with df-pn in that phase.
+        // Only reuse proofs with the same ko permissions.
         if ko != self.proof_ko {
             return None;
         }

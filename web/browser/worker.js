@@ -1,10 +1,12 @@
 import init, {
   allocation_failed, preview_continuation, preview_initial_values, preview_setup,
-  preview_sgf, set_memory_stop,
+  preview_sgf, set_memory_stop, spec_version,
 } from './wasm/tsumego_wasm.js';
 
 const pagesPerMiB = 16;
 const bytesPerPage = 65_536;
+// Wasm memory cannot shrink. Keep at most 30 MiB beyond the initial 34 MiB.
+const maxRetainedBytes = 64 * pagesPerMiB * bytesPerPage;
 let ready;
 let memory;
 let memoryLimit;
@@ -41,6 +43,10 @@ self.onmessage = async ({ data }) => {
     });
     await ready;
     if (data.warmup) return;
+    if (data.specVersion !== spec_version()) {
+      self.postMessage({id: data.id, error: 'ページを再読み込みしてください。'});
+      return;
+    }
     initialized = true;
     const result = JSON.parse(preview(data));
     if (result.search_work) {
@@ -48,7 +54,8 @@ self.onmessage = async ({ data }) => {
       result.search_work.memory_limited = !result.initial
         && (allocation_failed() || memory.buffer.byteLength >= stopPages * bytesPerPage);
     }
-    self.postMessage({ id: data.id, preview: result });
+    const reusable = !allocation_failed() && memory.buffer.byteLength <= maxRetainedBytes;
+    self.postMessage({ id: data.id, preview: result, reusable });
   } catch (error) {
     if (data.warmup) return;
     if (initialized && error instanceof WebAssembly.RuntimeError && allocation_failed()) {

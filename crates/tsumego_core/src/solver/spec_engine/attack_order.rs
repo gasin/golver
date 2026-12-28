@@ -57,7 +57,7 @@ pub(super) fn prefer_supported_attacks(grid: &Grid, parent: Config, children: &m
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::solver::spec_engine::{Board, Resources};
+    use crate::solver::spec_engine::Board;
 
     #[test]
     fn a_paid_recapture_demotes_a_suggestion_only_while_ko_is_enabled() {
@@ -80,20 +80,10 @@ mod tests {
             priority: 3,
             large_atari: false,
         };
-        let free_only = Resources {
-            pass: true,
-            ko: false,
-        };
-        assert!(!child.can_be_captured_in_reply(&grid, free_only));
-        assert!(child.can_be_captured_in_reply(
-            &grid,
-            Resources {
-                ko: true,
-                ..free_only
-            },
-        ));
+        assert!(!child.can_be_captured_in_reply(&grid, false));
+        assert!(child.can_be_captured_in_reply(&grid, true));
 
         child.config.ban = None;
-        assert!(child.can_be_captured_in_reply(&grid, free_only));
+        assert!(child.can_be_captured_in_reply(&grid, false));
     }
 }

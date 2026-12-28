@@ -14,7 +14,6 @@ const [arg, target] = process.argv.slice(2);
 const site = arg === '--site';
 
 // Share the board, controls and dialogs across the solver and practice builds.
-const helpDialog = read('../browser/help-dialog.html');
 const playControls = read('../browser/play-controls.html');
 function boardPage(template, about = '') {
   for (const name of ['board-frame', 'reader', 'mobile-panel', 'share-dialog']) {
@@ -38,7 +37,7 @@ function boardPage(template, about = '') {
 function page(collection, positions) {
   // Keep the ordering data offline.
   const ordered = practiceOrder(positions).map(({plan, ...puzzle}) =>
-    ({...puzzle, plan: {value: plan.value, book: plan.book}}));
+    ({...puzzle, plan: {spec_version: wasm.spec_version(), value: plan.value, book: plan.book}}));
   let html = boardPage(read('practice.html'));
   if (positions.length) {
     html = html.replace(/<dt class="target-key"[\s\S]*?<\/dd>/, read('rules.html').trim());
@@ -58,14 +57,16 @@ function buildSite(wasm, root) {
   const withHeader = (template, home) => template.replace('<!-- SITE HEADER -->', () => header.replace('HOME_URL', home));
   writeFileSync(join(root,'index.html'),withHeader(read('../browser/index.html'), './'));
   mkdirSync(join(root,'solver'), {recursive:true});
-  writeFileSync(join(root,'solver/index.html'), boardPage(read('../browser/solver/index.html'),
+  writeFileSync(join(root,'solver/index.html'), boardPage(versioned('../browser/solver/index.html'),
     '<a href="./help.html" data-en="About the solver">ソルバについて</a>'));
   const out = join(root,'practice');
   const cards = [];
   mkdirSync(out,{recursive:true});
-  for (const name of ['worker.js','practice.css','analysis.js']) copyFileSync(new URL(name,import.meta.url),join(out,name));
+  mkdirSync(join(runtime,'practice'),{recursive:true});
+  copyFileSync(new URL('practice.css',import.meta.url),join(out,'practice.css'));
+  for (const name of ['worker.js','analysis.js']) copyFileSync(new URL(name,import.meta.url),join(runtime,'practice',name));
   for (const name of ['practice-reply.js','practice-evaluation.js']) {
-    copyFileSync(new URL('../browser/'+name,import.meta.url),join(root,name));
+    copyFileSync(new URL('../browser/'+name,import.meta.url),join(runtime,name));
   }
   mkdirSync(join(out,'play'),{recursive:true});
   writeFileSync(join(out,'play/index.html'),page({
@@ -87,7 +88,7 @@ function buildSite(wasm, root) {
 function buildReview(wasm, binary, dir, target) {
   const {collection, positions} = reviewRun(wasm, dir);
   const worker = [
-    read('../dist-static/wasm/tsumego_wasm.js').split('async function __wbg_init(')[0],
+    read('../dist-static/v2/wasm/tsumego_wasm.js').split('async function __wbg_init(')[0],
     read('../browser/initial-values.js'),read('../browser/practice-reply.js'),
     read('../browser/move-evaluation.js'),read('analysis.js'),read('../browser/practice-evaluation.js'),read('worker.js'),
   ].join('\n').replace(/^import .* from .*;$/gm,'').replace(/^export /gm,'')
@@ -98,29 +99,37 @@ function buildReview(wasm, binary, dir, target) {
     .replace('</head>',()=>`<style>${read('../browser/style.css')}\n${read('practice.css')}</style></head>`)
     .replace('<a href="./../../">golver</a>', 'golver')
     .replace('<script type="module">',()=>`<template id="license-notices"><pre>${escape(read('../../LICENSE'))}</pre>${notices.slice(notices.indexOf('>')+1)}</template><script>`)
-    .replace("import { t } from '../../i18n.js';",()=>read('../browser/i18n.js').replace(/^export /gm,'')
+    .replace("import { t } from '../../v2/i18n.js';",()=>read('../browser/i18n.js').replace(/^export /gm,'')
       .replace("navigator.language.startsWith('ja') ? 'ja' : 'en'", "'ja'")
       .replace("history.replaceState(null, '', url);", "if (location.protocol.startsWith('http')) window.history.replaceState(null, '', url);"))
-    .replace("import '../../icons.js';", () => read('../browser/icons.js'))
-    .replace("import { boardCoordinate } from '../../setup.js';", () => read('../browser/setup.js').replace(/^export /gm,''))
-    .replace(/^import .* from '..\/..\/analysis-ui.js';$/m, () => read('../browser/analysis-ui.js')
+    .replace("import '../../v2/icons.js';", () => read('../browser/icons.js'))
+    .replace("import { boardCoordinate } from '../../v2/setup.js';", () => read('../browser/setup.js').replace(/^export /gm,''))
+    .replace(/^import .* from '..\/..\/v2\/analysis-ui.js';$/m, () => read('../browser/analysis-ui.js')
       .replace(/^import .*;$/gm,'').replace(/^export /gm,''))
-    .replace("import { showResources } from '../../resources.js';", () => read('../browser/resources.js')
-      .replace(/^import .*;$/gm,'').replace(/^export /gm,''))
-    .replace("import { analysisLine } from '../analysis.js';", () => read('analysis.js').replace(/^export /gm,''))
-    .replace("import { bindMobileLayout } from '../../mobile.js';", () => read('../browser/mobile.js').replace(/^export /gm,''))
-    .replace("new Worker('../worker.js', {type:'module'})", "new Worker(workerUrl)")
+    .replace("import { analysisLine } from '../../v2/practice/analysis.js';", () => read('analysis.js').replace(/^export /gm,''))
+    .replace("import { bindMobileLayout } from '../../v2/mobile.js';", () => read('../browser/mobile.js').replace(/^export /gm,''))
+    .replace("new Worker('../../v2/practice/worker.js', {type:'module'})", "new Worker(workerUrl)")
     .replace('const puzzles =',()=>`const workerUrl = URL.createObjectURL(new Blob([${json(worker)}],{type:'text/javascript'}));\nconst puzzles =`);
   writeFileSync(target,html);
 }
 
 if (!target) throw new Error('Usage: build.mjs --site STATIC_DIR | --plans COLLECTION | CORNER_RUN OUTPUT.html');
 const root = resolve(site ? target : 'web/dist-static');
-const wasm = await import(pathToFileURL(join(root, 'wasm/tsumego_wasm.js')));
-const binary = readFileSync(join(root, 'wasm/tsumego_wasm_bg.wasm'));
+const runtime = join(root, 'v2');
+const wasm = await import(pathToFileURL(join(runtime, 'wasm/tsumego_wasm.js')));
+const binary = readFileSync(join(runtime, 'wasm/tsumego_wasm_bg.wasm'));
 await wasm.default({module_or_path: binary});
 
+// Use the actual Wasm build for both the hosted UI and offline review.
+const golverVersion = escape(wasm.golver_version());
+const specVersion = escape(wasm.spec_version());
+const versioned = file => read(file)
+  .replaceAll('{{GOLVER_VERSION}}', golverVersion)
+  .replaceAll('{{SPEC_VERSION}}', specVersion);
+const helpDialog = versioned('../browser/help-dialog.html');
+
 if (site) {
+  writeFileSync(join(root, 'help.html'), versioned('../browser/help.html'));
   buildSite(wasm, root);
 } else if (arg === '--plans') {
   const collection = catalog().find(c => c.id === target);

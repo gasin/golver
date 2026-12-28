@@ -9,21 +9,24 @@ const planner = ['./plan.mjs', '../browser/practice-reply.js', '../browser/initi
   .map(file => readFileSync(new URL(file, import.meta.url), 'utf8').replaceAll('\r\n','\n'));
 
 // Bind the table to its inputs and ranking policy. Reordering a collection is safe.
-function fingerprint(puzzles, plans) {
+function fingerprint(puzzles, plans, specVersion) {
   const rows = puzzles.map(({id, sgf}) => [id, sgf, plans[id]]);
   rows.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-  return createHash('sha256').update(JSON.stringify([planner, rows])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([specVersion, planner, rows])).digest('hex');
 }
 
-export function serializeBooks(positions) {
+export function serializeBooks(positions, specVersion) {
+  assert(typeof specVersion === 'string' && specVersion.length);
   const plans = Object.fromEntries(positions.map(({id, plan}) => [id, plan]));
   const rows = Object.entries(plans).map(([id, plan]) => JSON.stringify(id)+':'+JSON.stringify(plan));
-  return '{"digest":"'+fingerprint(positions,plans)+'","plans":{\n'+rows.join(',\n')+'\n}}\n';
+  return '{"spec_version":'+JSON.stringify(specVersion)+',"digest":"'+fingerprint(positions,plans,specVersion)+'","plans":{\n'+rows.join(',\n')+'\n}}\n';
 }
 
-export function loadBooks(puzzles, {digest, plans}, id) {
+export function loadBooks(puzzles, {spec_version, digest, plans}, id, specVersion) {
+  assert(specVersion && spec_version === specVersion,
+    'Wrong rules version. Run node web/practice/build.mjs --plans '+id);
   assert.equal(Object.keys(plans).length, puzzles.length, id);
-  assert.equal(digest, fingerprint(puzzles,plans),
+  assert.equal(digest, fingerprint(puzzles,plans,specVersion),
     'Stale replies. Run node web/practice/build.mjs --plans '+id);
   return plans;
 }

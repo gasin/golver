@@ -160,7 +160,7 @@ impl Search<'_> {
         }
         let moves: Vec<_> = self
             .board
-            .plays_with_walls(c, p.resources.ko, extra_region, walls, false)
+            .plays_with_walls(c, p.ko_enabled, extra_region, walls, false)
             .take_while(|child| child.movement != Move::Pass)
             .collect();
         for movement in moves {

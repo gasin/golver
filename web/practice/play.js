@@ -27,9 +27,13 @@ details.ontoggle = () => {
   } catch { /* Keep the in-page preference when storage is unavailable. */ }
 };
 
-function showKoDetails(value) {
-  details.hidden = value?.[0] !== 'Ko';
-  renderKoTable(details.querySelector('table'), details.hidden ? null : value.slice(1));
+function showVerdictDetails(current) {
+  const value = current?.value;
+  const ruling = current?.revisits?.at(-1)?.ruling;
+  const ko = value?.[0] === 'Ko' ? value.slice(1) : null;
+  details.hidden = !ko && !ruling;
+  renderKoTable(details.querySelector('table'), ko);
+  renderRuling(details.querySelector('.ruling'), ruling, ko?.[2]);
 }
 
 function select(n, shared) {
@@ -66,13 +70,13 @@ function requestPosition(request) {
 }
 
 function createWorker() {
-  const w = new Worker('../worker.js', {type:'module'});
+  const w = new Worker('../../v2/practice/worker.js', {type:'module'});
   w.onerror = () => { if (worker === w) error(); };
   let replyReady;
   w.onmessage = async ({data}) => {
     // A trial move may finish after returning to practice or starting a new line.
     if (worker !== w || data.analysis !== analysis?.id) return;
-    if (data.error) return error();
+    if (data.error) return error(data.error);
     if (data.restored) {
       const restored = data.restored;
       if (data.restore === 'analysis') {
@@ -88,7 +92,6 @@ function createWorker() {
     const state = line().at(-1);
     if (data.played) {
       state.board = data.played;
-      state.revisits = data.revisits;
       render();
       // Let the player see the move and captures while the worker reads.
       replyReady = new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 200)));
@@ -111,10 +114,12 @@ function createWorker() {
   return w;
 }
 
-function error() {
+function error(reason) {
   busy = false;
   failed = true;
-  announce(t('計算を完了できませんでした。最初からやり直してください。','Calculation failed. Please restart the problem.'), true);
+  announce(reason === 'version'
+    ? t('問題とソルバのバージョンが異なります。ページを再読み込みしてください。', 'The problem and solver versions differ. Reload the page.')
+    : t('計算を完了できませんでした。最初からやり直してください。','Calculation failed. Please restart the problem.'), true);
   render();
 }
 
@@ -130,12 +135,11 @@ function play(move) {
     next = [...state.moves.slice(0,-1), move];
     state.moves = next;
     state.board = current.board;
-    state.revisits = current.revisits;
     state.current = undefined;
   } else {
     next = [...state.moves, move];
     const wrong = !analysis && (state.wrong || !current.best.includes(move));
-    line().push({moves:next,board:current.board,wrong,revisits:current.revisits});
+    line().push({moves:next,board:current.board,wrong});
   }
   busy = true;
   render();
@@ -146,8 +150,8 @@ function verdict(current, solved, variation) {
   const judge = variation ? '' : solved ? t('正解 ','Correct · ') : t('不正解 ','Incorrect · ');
   const text = judge+outcome(current.value[0]);
   const event = current.revisits?.at(-1);
-  // Resource exhaustion alone does not end the game.
-  if (!event || event.reason==='pass_exhausted' || event.reason==='ko_exhausted') return text;
+  if (!event) return text;
+  if (event.ruling) return text + t('（パスによる補助判定）', ' (pass loop ruling)');
   const earlier = event.first_seen_at ? event.first_seen_at+'手目' : '初期局面';
   const back = event.first_seen_at ? 'after move '+event.first_seen_at : 'at the start';
   const line = text+t('（'+earlier+'再訪）',' (repeat of position '+back+')');
@@ -181,9 +185,10 @@ function renderStatus(current, moves, white) {
   }
   renderResult(analysis && busy ? 'Analyzing' : status);
   const settledKo = settled && status === 'Ko' ? current.value.slice(1) : null;
-  renderValues(size, status ? current.initial : [], marks, settledKo);
+  const ruling = settled ? current.revisits?.at(-1)?.ruling : null;
+  renderValues(size, status ? current.initial : [], marks, settledKo, ruling);
   const incomplete = status && current.incomplete;
-  note.hidden = !incomplete && (!settled || !!settledKo);
+  note.hidden = !incomplete && (!settled || !!settledKo || !!ruling);
   note.classList.toggle('settled', settled);
   note.textContent = incomplete
     ? t('探索上限に達したため、一部の手の評価は未確定です。', 'Search limit reached. Some moves remain unevaluated.')
@@ -250,12 +255,11 @@ function render(showAnswer=false) {
   }
   const passNote = moves.at(-1) === null ? t('パス','Pass') : '';
   if (el('pass-note').textContent !== passNote) el('pass-note').textContent = passNote;
-  showResources(current ? current.revisits : state.revisits);
   const msg=el('msg');
   msg.className=variation ? 'variation' : graded && wrong ? 'bad' : '';
   msg.textContent=!analysis && ended && !failed ? verdict(current, solved, !graded) : '';
   el('ko-hint').hidden = !(graded && wrong && current.betterKo);
-  showKoDetails(!analysis && ended && !failed ? current.value : null);
+  showVerdictDetails(!analysis && ended && !failed ? current : null);
   el('pass').hidden=ended || failed || (active && !current.legal.includes(null));
   el('pass').disabled=!active || el('pass').hidden;
   markPass(el('pass'), marks?.get('pass'), showAnswer && current.best.includes(null));
@@ -336,8 +340,8 @@ async function startPractice() {
   let shared;
   // The offline, single-file collection does not support sharing.
   if (site) {
-    const {readLink} = await import('../../problem.js');
-    const {bindShare} = await import('../../transfer.js');
+    const {readLink} = await import('../../v2/problem.js');
+    const {bindShare} = await import('../../v2/transfer.js');
     if (custom || location.hash.startsWith('#v1=')) shared = await readLink(location.hash, puzzles);
     if (custom) {
       document.querySelector('.pager').hidden = true;

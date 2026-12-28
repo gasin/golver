@@ -1,4 +1,4 @@
-import init, { preview_sgf, preview_continuation, set_memory_stop } from '../wasm/tsumego_wasm.js';
+import init, { spec_version, preview_sgf, preview_continuation, set_memory_stop } from '../wasm/tsumego_wasm.js';
 import { chooseReply, historyKey } from '../practice-reply.js';
 import { replayLine } from './analysis.js';
 import { evaluatedMoves } from '../practice-evaluation.js';
@@ -15,7 +15,11 @@ function position(moves, played, analyze = false) {
   // Practice uses the published reply order. Analysis needs the value of
   // every legal move, including moves outside the reply table.
   const stored = analyze ? undefined : plan?.book[historyKey(moves)];
-  const state = stored ? played ?? replay(moves) : replay(moves, 'initial-values');
+  // Trial replay already computes the exact ruling at a terminal. There
+  // are no moves left to grade and no need to repeat the auxiliary search.
+  const state = stored ? played ?? replay(moves)
+    : played?.legal_moves.length === 0 ? {...played, initial: []}
+    : replay(moves, 'initial-values');
   const movesInfo = stored ? {best: stored} : evaluatedMoves(state, defender, analyze);
   const result = stored ? plan.value : state;
   if (stored && (stored.some(m => !state.legal_moves.includes(m)) ||
@@ -44,6 +48,11 @@ self.onmessage = async ({data}) => {
     await ready;
     set_memory_stop(Math.floor(4096 * 0.85));
     if (data.sgf) {
+      if (data.plan && data.plan.spec_version !== spec_version()) {
+        setup = plan = initialKo = undefined;
+        self.postMessage({error: 'version', analysis: data.analysis});
+        return;
+      }
       const {board, size, targets, turn, move_points} = data.setup ?? JSON.parse(preview_sgf(data.sgf, undefined, false));
       const [x,y] = [...targets[0]].map(c => c.charCodeAt(0)-97);
       defender = board[y*size+x].color;
@@ -70,7 +79,7 @@ self.onmessage = async ({data}) => {
     let played;
     if (moves.length) {
       played = replay(moves);
-      self.postMessage({played: played.board, revisits: played.revisits, analysis});
+      self.postMessage({played: played.board, analysis});
     }
     const current = position(moves, played, !!analysis);
     if (analysis || moves.length % 2 === 0 || !current.best.length) {
