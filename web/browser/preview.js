@@ -5,7 +5,6 @@ import {
   addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass,
   renderBoardCoordinates, renderResult, renderTurn, renderValues, settledMessage, stoneColor,
 } from './analysis-ui.js';
-import { showResources } from './resources.js';
 import { bindMobileLayout } from './mobile.js';
 import {
   calculateInitialValues as readInitialValues, initialValueText, orderedInitialValues,
@@ -13,7 +12,10 @@ import {
 import { boardCoordinate, connectedPoints, editorSetup, sgfPoint } from './setup.js';
 import { moveEvaluation } from './move-evaluation.js';
 import { readLink, readSavedProblems } from './problem.js';
+import { SolverWorker, VariationCache } from './solver-session.js';
 import { bindTransfer } from './transfer.js';
+
+const specVersion = document.querySelector('meta[name="tsumego-spec"]')?.content;
 
 let defaults = [
   {
@@ -61,7 +63,9 @@ let activeTool = 'moves';
 let points = null;
 let savedId = null;
 let busy = false;
-let boardWorker = null;
+const boardWorker = new SolverWorker();
+const analysisWorker = new SolverWorker();
+const variations = new VariationCache();
 let activeCalculation = null;
 let requestId = 0;
 let branchBase = null;
@@ -205,7 +209,7 @@ function solveMessage() {
   if (!current.targets.length && !branchBase) return t('対象石を指定してください。', 'Select a target stone.');
   if (points === null) return t('着手範囲を指定してください。', 'Select the playing area.');
   if (isSettled() && current.result) {
-    return current.result === 'Ko' ? '' : settledMessage();
+    return current.result === 'Ko' || current.revisits?.at(-1)?.ruling ? '' : settledMessage();
   }
   if (current.search_work?.memory_limited) {
     const limit = current.search_work.memory_limit_mib;
@@ -252,31 +256,10 @@ function updateControls() {
   solveNote.classList.toggle('settled', isSettled());
 }
 
-function createWorker() {
-  return new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-}
-
-function releaseWorker(worker) {
-  worker.terminate();
-  if (worker === boardWorker) boardWorker = null;
-}
-
-function startBoardWorker() {
-  const worker = createWorker();
-  worker.addEventListener('error', () => {
-    if (worker === boardWorker) releaseWorker(worker);
-  }, { once: true });
-  return worker;
-}
-
-function warmBoardWorker(memoryLimit) {
-  if (boardWorker) return;
-  try {
-    boardWorker = startBoardWorker();
-    boardWorker.postMessage({ warmup: true, memoryLimit });
-  } catch {
-    if (boardWorker) releaseWorker(boardWorker);
-  }
+function warmWorkers() {
+  const limit = Number(memoryLimit.value);
+  boardWorker.warm(limit);
+  analysisWorker.warm(limit);
 }
 
 function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
@@ -285,9 +268,11 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
   const limit = Number(memoryLimit.value);
   return new Promise((resolve, reject) => {
     const unavailable = () => t('ソルバを読み込めませんでした。もう一度お試しください。', 'Could not load the solver. Please try again.');
+    // Split retries can also request a board replay under the analysis signal.
+    const slot = signal ? analysisWorker : boardWorker;
     let activeWorker;
     try {
-      activeWorker = input.calculate ? createWorker() : (boardWorker ??= startBoardWorker());
+      activeWorker = slot.get();
     } catch {
       reject(new DisplayError(unavailable()));
       return;
@@ -305,7 +290,7 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
       else resolve(preview);
     }
     function restart(message) {
-      releaseWorker(activeWorker);
+      slot.discard(activeWorker);
       finish(new DisplayError(message));
     }
     function onMessage({ data }) {
@@ -314,7 +299,7 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
         onProgress?.(data.initialValue);
         return;
       }
-      if (input.calculate || data.memoryLimit !== undefined) releaseWorker(activeWorker);
+      if (!data.reusable) slot.discard(activeWorker);
       if (data.memoryLimit !== undefined && input.calculate) {
         finish(null, {
           ...current, move_points: [...points], initial: null,
@@ -327,15 +312,14 @@ function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
     }
     function onError() { restart(unavailable()); }
     function onAbort() {
-      releaseWorker(activeWorker);
+      slot.discard(activeWorker);
       finish(signal.reason);
     }
     signal?.addEventListener('abort', onAbort, { once: true });
     activeWorker.addEventListener('message', onMessage);
     activeWorker.addEventListener('error', onError);
     try {
-      activeWorker.postMessage({ id, ...input, memoryLimit: limit });
-      if (input.calculate) warmBoardWorker(limit);
+      activeWorker.postMessage({ id, ...input, memoryLimit: limit, specVersion });
     } catch {
       restart(unavailable());
     }
@@ -388,7 +372,7 @@ function displayedInitialValues(preview) {
 function renderInitialValues() {
   const moves = displayedInitialValues(current);
   const settledKo = isSettled() && current.result === 'Ko' ? current.ko : null;
-  renderValues(current.size, moves, moveEvaluations(current, moves), settledKo);
+  renderValues(current.size, moves, moveEvaluations(current, moves), settledKo, current.revisits?.at(-1)?.ruling);
 }
 
 function boardIndex(point, size) {
@@ -434,7 +418,6 @@ function renderBoard() {
   renderBoardCoordinates(current.size);
   const lastMove = branchMoves.at(-1);
   renderTurn(turn, current.turn, branchMoves, isSettled());
-  showResources(current.revisits);
   const stonesByColor = { B: [], W: [] };
   const targets = new Set(current.targets);
   const playable = canPlay();
@@ -559,6 +542,7 @@ function resizeBoard(size) {
 function clearEvaluation() {
   current.result = current.ko = current.initial = current.search_work = current.legal_moves = null;
   current.initial_progress = null;
+  current.revisits = [];
   renderResult();
   renderInitialValues();
 }
@@ -575,10 +559,15 @@ function requestBoard(calculate = false, signal, onProgress) {
   }, signal, onProgress);
 }
 
-function requestBranch(base, moves, calculate = false, signal, onProgress) {
-  return requestAnalysis({
-    setup: JSON.stringify(editorSetup(base)), moves, calculate,
-  }, signal, onProgress);
+async function requestBranch(base, moves, calculate = false, signal, onProgress) {
+  const setup = JSON.stringify(editorSetup(base));
+  if (!calculate) {
+    const cached = variations.get(setup, moves);
+    if (cached) return cached;
+  }
+  const preview = await requestAnalysis({ setup, moves, calculate }, signal, onProgress);
+  if (!signal?.aborted) variations.save(setup, moves, preview);
+  return preview;
 }
 
 function stopCalculation() {
@@ -640,10 +629,17 @@ async function loadFixture(fixture) {
   const solution = fixture.initial_values;
   let sgf;
   try {
-    const response = await fetch(solution?.url ?? fixture.url);
+    const response = await fetch(new URL(solution?.url ?? fixture.url, import.meta.url));
     if (!response.ok) throw new Error();
-    if (solution) return await response.json();
-    sgf = await response.text();
+    if (solution) {
+      const saved = await response.json();
+      if (specVersion && saved.spec_version === specVersion) return saved;
+      // A cached result from another version can contain four ko fields
+      // and obsolete legal moves. Reuse only the setup and solve it again.
+      sgf = saved.sgf;
+    } else {
+      sgf = await response.text();
+    }
   } catch {
     throw new DisplayError(t('例題を読み込めませんでした。', 'Could not load this example.'));
   }
@@ -775,7 +771,11 @@ example.addEventListener('change', () => {
 });
 toggleSolveSettings.addEventListener('click', () => solveSettings.showModal());
 memoryLimit.addEventListener('change', () => {
-  if (boardWorker) releaseWorker(boardWorker);
+  stopCalculation();
+  boardWorker.discard();
+  analysisWorker.discard();
+  variations.clear();
+  warmWorkers();
   if (!current?.initial) calculateInitialValues(true);
 });
 playPass.addEventListener('click', () => tryMove(null));
@@ -837,8 +837,10 @@ document.addEventListener('golver-language', () => {
   updateControls();
 });
 
+// Built-in examples load precomputed results. Start Wasm in parallel.
+warmWorkers();
 try {
-  const response = await fetch('./examples/index.json');
+  const response = await fetch(new URL('./examples/index.json', import.meta.url));
   if (!response.ok) throw new Error();
   const fixtures = await response.json();
   if (!Array.isArray(fixtures) || !fixtures.length) throw new Error();

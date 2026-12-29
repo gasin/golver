@@ -4,7 +4,7 @@ use std::{collections::HashSet, io, sync::OnceLock};
 use super::{
     board_order,
     spatial_order::{self, ResidualWeights, SpatialBoard, SpatialWeights},
-    Bits, Child, Grid, Move, Position, Side,
+    Bits, Child, Grid, Move, Position,
 };
 
 pub(super) const CHANNELS: usize = 6;
@@ -237,7 +237,7 @@ impl<'a> MoveOrder<'a> {
     }
 
     fn phase(p: Position) -> usize {
-        p.resources.index() + 4 * usize::from(p.config.turn == Side::Defense)
+        p.model_phase()
     }
 
     fn input(&self, p: Position, point: usize, region: Bits) -> [u8; PATCH] {
@@ -445,7 +445,7 @@ fn quantize(score: f32) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{history::History, Board, Config, Resources};
+    use super::super::{history::History, Board, Config, Side};
     use super::*;
 
     #[test]
@@ -486,10 +486,7 @@ mod tests {
         let position = Position {
             config,
             node: Some(0),
-            resources: Resources {
-                pass: true,
-                ko: true,
-            },
+            ko_enabled: true,
             history: History::default(),
         };
         let mut weights = [0.0_f32; (PATCH * CHANNELS + 2 * PHASES) * HIDDEN];

@@ -428,13 +428,13 @@ fn an_immediate_paid_ko_return_resolves_the_comparison_without_expanding_the_rep
             Side::Defense,
             Board([ko_stones, other_stones]),
             1 << 7,
-            "Ko(0,-1/2,0,-1/4)",
+            "Ko(0,-1/2,0,0,-1/4)",
         ),
         (
             Side::Attack,
             Board([other_stones, ko_stones]),
             1 << 16,
-            "Ko(0,1/2,0,1/4)",
+            "Ko(0,1/2,0,0,1/4)",
         ),
     ] {
         let config = Config {
@@ -770,7 +770,7 @@ fn an_upper_bound_of_dead_is_an_exact_cached_value() {
     assert_eq!(search.dfpn_value(p, &mut Epoch::default()), Ok(Value::Dead));
     assert_eq!(search.board.metrics.rule_states, evaluated);
     assert_eq!(
-        search.entries.winner(0, p.resources.index()),
+        search.entries.winner(0, usize::from(p.ko_enabled)),
         Some(Side::Attack)
     );
 }
@@ -1476,8 +1476,8 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
     grid.validate(root.board, root.goals).unwrap();
     let mut search = Search::new(grid, 100, ProofMode::OnDemand);
     let mut position = Position::root(root);
-    position.resources.pass = false;
-    position.resources.ko = false;
+
+    position.ko_enabled = false;
     position.node = Some(0);
     let graph = BoardBuilder::on_demand(&mut search.board, &position, RootGoal::AllMoves).unwrap();
     search.graph = Some(Box::new(graph));
@@ -1568,7 +1568,7 @@ fn opponent_capture_promotes_the_current_play_at_the_same_point() {
         ..config
     };
     let mut p = Position::root(banned);
-    p.resources.ko = false;
+    p.ko_enabled = false;
     let mut children = search.children(p).unwrap();
     assert_eq!(search.prefer_threat_points(banned, &mut children), 0);
     assert!(!children.iter().any(|child| child.movement == Move::Play(7)));

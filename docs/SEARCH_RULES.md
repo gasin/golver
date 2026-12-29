@@ -9,13 +9,13 @@ Classify a rule by what it changes. Its [proof status](#proof-status) is a separ
 | [Value shortcut](#value-shortcuts) | Can the solver determine the value while play remains open? | Still evaluate each legal move |
 | [State reduction](#state-reduction) | Which information can the solver discard or share? | Preserve the result of each legal move |
 
-[Repetition](SPEC_SEARCH.md#repetition) uses the history and can end play or disable a resource. [Move ordering](SPEC_SEARCH.md#comparisons-and-ordering) changes which candidate search tries first.
+[Repetition](SPEC_SEARCH.md#repetition) ends play at the first repeated configuration. [Move ordering](SPEC_SEARCH.md#comparisons-and-ordering) changes which candidate search tries first.
 
 ## What must be preserved
 
-The [formal model](https://gasin.github.io/tsumego-spec/spec/formal-model.html) ends a board when all targets have been captured or at least one survivor is unconditionally alive. An earlier decision relying on alternating play needs a separate argument.
+The [formal model](https://gasin.github.io/tsumego-spec/v2/formal-model.html) ends a board when all targets have been captured or at least one survivor is unconditionally alive. An earlier decision relying on alternating play needs a separate argument.
 
-Let $h$ denote a legal history and its state, including ko ban, resources, revisits and the sequence used to value resources. Write $L(h)$ for the legal moves, $h \cdot a$ for the state after move $a$, $V(h)$ for the optimal value under the specification and $V_S(h)$ for the value under rule set $S$. Equality of established values includes all four ko components. It excludes budget exhaustion, line length and tie breaking.
+Let $h$ denote a legal history and its state, including ko ban, resources, revisits and the sequence used to value resources. Write $L(h)$ for the legal moves, $h \cdot a$ for the state after move $a$, $V(h)$ for the optimal value under the specification and $V_S(h)$ for the value under rule set $S$. Equality of established values includes all five ko components. It excludes budget exhaustion, line length and tie breaking.
 
 | Output | Obligation |
 | --- | --- |
@@ -76,7 +76,7 @@ Black attacks the marked white stone. Only the top left two points are playable.
 (;SZ[3]PL[B]AB[ca][ab][bb][cb]AW[aa]TR[aa]XQ[aa][ba])
 ```
 
-Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. In a comparison that disables the early decision and continues under the specification, repeated passes invalidate the pass resource on move two and the ko resource on move four. After Black passes on move five, White can pass to repeat and live. The same stones can therefore have different values under different histories.
+Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. If the shortcut is disabled, the second consecutive pass at the root ends play by auxiliary adjudication under v2. For an example of history changing the legal continuations, compare the start of `KO-005` with the same board after two passes. The latter has no legal moves.
 
 ### Move pruning
 
@@ -110,7 +110,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 
 ### Value shortcuts
 
-[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, with an empty revisit interval and no ko ban. Forms A, B and B′ apply to both turns and all resource stages. A previous pass may allow life by repetition. See [capture tests](VERIFICATION.md#corner-bent-four).
+[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, with an empty revisit interval and no ko ban. Forms A, B and B′ apply to both turns. The auxiliary game adjudicates a balanced pass loop before the shortcut applies. See [capture tests](VERIFICATION.md#corner-bent-four).
 
 A compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a winning child can also settle a value. The position stays open for trial play and first-move comparison. Individual moves can have different values.
 
@@ -147,7 +147,7 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | Move pruning | D1 | Skip whole-region dame for any chain and point dame for the sole target |
 | Move pruning | D2 | Use the same two scopes as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
 | Move pruning | D3 | Exactly one marker must remain. Merging chains preserves all their markers |
-| Move pruning | D4, D5 | Skip the exchange if the defense joins any marked chain |
+| Move pruning | D4, D5 | Never prune a defense that joins a marked chain under these rules |
 | Move pruning | R1 | Flood from all surviving markers. Distinct components can both contain targets |
 | Move pruning | R2 | Keep a play reachable from any current marker after the proposed cut |
 | Move pruning | R3 | A single hypothetical wall extension must separate the defense from every surviving marker |

@@ -88,7 +88,7 @@ marker identifies the largest chain, breaking ties by the first SGF point
    remaining black chains together. If any eligible replacement preserves
    the unique opening and exact value, reject the original.
 4. Solve the opening again for the largest chain alone. Require the same
-   unique move and exact value, including all four ko components. Include
+   unique move and exact value, including all five ko components. Include
    pass. Skip this check for a single chain. Count a difference at this step
    as `joint_opening_changed` and an unfinished check as `unresolved`.
 5. Require **one correct player move on plies 1, 3 and 5** along the selected
@@ -173,8 +173,11 @@ player moves, automatic replies, exact value and terminal position.
 After changing solver rules, ranking or puzzles, rebuild Wasm and regenerate
 the affected tables with `--plans`. This solves every opening and all histories
 visited by the planner. Review the diff and commit the tables with the inputs.
-The build rejects changed puzzles, ranking scripts or table contents when
-their digest differs. Changes to Rust code require a manual refresh.
+The digest covers the rules version, puzzles, ranking scripts and table
+contents. The build rejects a missing or mismatched `spec_version`. The
+practice worker checks the embedded plan against Wasm before grading.
+Changes to the solver within the same rules version still require a manual
+refresh if they affect a solution or where trial play ends.
 
 ```sh
 node web/practice/build.mjs --plans corner4
@@ -194,7 +197,7 @@ node web/practice/check-targets.mjs target/pilot > target/targets.jsonl
 ```
 
 Grade only the player's moves. Accept every move that preserves the current
-optimal value, including all four ko components. Replay the actual history from the setup for legality, captures and revisits. An incomplete
+optimal value, including all five ko components. Replay the actual history from the setup for legality, captures and revisits. An incomplete
 evaluation stops play without grading the missing result.
 
 The player can replace the last automatic reply with any legal move, including
@@ -271,7 +274,7 @@ python3 -m scripts.generation.generate_forced "$out/branches" --cli "$cli" --poo
 ## Forced moves and refutations
 
 For one problem run `target/release/tsumego_cli forced-line --sgf problem.sgf --budget 4000000 --refutations`.
-Replay history at each step and compare all legal moves including pass and all four ko components.
+Replay history at each step and compare all legal moves including pass and all five ko components.
 
 `score` counts unique moves needed by the starting player to preserve the optimum. Stop at a choice for that player or a terminal.
 The generator uses the [forced-run ranking](#prepare-practice-replies) before the extra build-time comparison.

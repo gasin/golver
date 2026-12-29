@@ -10,11 +10,11 @@
         <dt class="target-key" data-en="Target">対象石</dt>
         <dd data-en="The result applies to the group containing this stone.">この石を含む連の死活を判定します。</dd>
         <dt data-evaluation="best" data-en="Best move">最善手</dt>
-        <dd data-en="Best moves are blue, even when they lead to ko.">コウになる場合も最善手は青で示します。</dd>
+        <dd data-en="Blue marks the best moves, including those that lead to ko.">コウになる手も含め、最善手を青で示します。</dd>
         <dt data-evaluation="ko" data-en="Ko">コウ</dt>
         <dd data-en="Other moves that lead to ko.">最善手以外でコウになる手です。</dd>
         <dt data-evaluation="loss" data-en="Losing move">負ける手</dt>
-        <dd data-en="The player to move loses.">手番側が負ける手です。</dd>
+        <dd data-en="Red marks a loss for the player to move. If every move loses, all moves tie for best and appear in red.">手番側が負ける手は赤で示します。どの手でも負ける場合は、全て同じ評価のため青い手はありません。</dd>
       </dl>
     </section>
     <details>
@@ -24,25 +24,24 @@
     </details>
     <details>
       <summary data-en="Passes and ko threats">パスとコウ材</summary>
-      <p data-en="A pass represents a move elsewhere on the board. Passes count only while the pass light is on.">パスは詰碁の外で一手打つことを表します。「パス」のランプが点いている間だけ、パスの回数を数えます。</p>
-      <p data-en="Recapturing a ko immediately costs one ko threat. When the ko light is off, immediate recapture is not allowed.">コウをすぐに取り返すと、コウ材を1つ使います。「コウ材」のランプが消えると、すぐには取り返せません。</p>
+      <p data-en="A pass represents a move elsewhere. An immediate ko recapture costs one ko threat.">パスは局所の外に一手打つことを表します。コウをすぐに取り返すと、コウ材を 1 つ使います。</p>
+      <p data-en="Compare μ, then ρ, then β. Both pairs list passes before ko threats. The defender prefers the higher value at the first difference.">コウは μ、ρ、β の順に比べます。μ と β はそれぞれパス、コウ材の順です。最初に差がついた値が大きいほど守り側に有利です。</p>
     </details>
     <details>
       <summary data-en="Repeated positions">同じ局面に戻ったとき</summary>
-      <p data-en="The stones, player to move, ko ban and both lights must all match. Count only what happened in that loop.">石の配置、手番、コウの禁止点、両方のランプが同じなら「再訪」です。前にその局面が現れてからの一周だけを比べます。</p>
+      <p data-en="Play ends when the stones, remaining targets, turn and ko ban all repeat. Count only the moves in that loop.">石の配置、残った対象石、手番、コウの禁止点がすべて同じ局面に戻ると終局です。一周の手順を次の順に判定します。</p>
       <ol>
-        <li data-en="The player with more counted passes wins.">パスの回数が多い側の勝ちです。</li>
+        <li data-en="The player with more passes wins.">パスの回数が多い側の勝ちです。</li>
         <li data-en="If tied, whoever used fewer ko threats wins.">同じなら、使ったコウ材が少ない側の勝ちです。</li>
-        <li data-en="If both spent the same nonzero number of ko threats, the result is ko.">双方がコウ材を使い、その数も同じならコウです。</li>
+        <li data-en="If both spent the same nonzero number of ko threats, the result is ko with ρ = 0.">双方がコウ材を使い、その数が同じならコウ（ρ = 0）です。</li>
+        <li data-en="With no ko threats and no passes, the group lives.">コウ材もパスもなければ生きです。</li>
+        <li data-en="Otherwise the solver evaluates the pass loop automatically. Open the ruling details to see why.">万年コウのように、双方が同じ回数パスし、コウ材を使わなかった場合は「万年判定」を行います。</li>
       </ol>
-
-      <h4 data-en="When the lights go out">ランプが消える条件</h4>
-      <p data-en="If the loop includes a pass, the pass counts are equal and neither player uses a ko threat, one light goes out and play continues. The pass light goes out first, then the ko light. You can still pass after the light goes out, but the pass no longer counts.">一周にパスが含まれ、数えたパスの回数が同じで、どちらもコウ材を使わなかった場合、ランプが1つ消えて対局が続きます。「パス」「コウ材」の順に消えます。「パス」が消えた後もパスはできますが、回数には含めません。</p>
-      <p data-en="The group lives if both lights were already off or if the loop involved neither passes nor ko threats.">両方のランプが消えた後の再訪や、パスもコウ材の使用もない繰り返しは、生きです。</p>
+      <p>Golver {{GOLVER_VERSION}} · tsumego-spec {{SPEC_VERSION}}</p>
     </details>
     <nav id="help-links" aria-label="関連リンク" data-en-label="Related links">
       <!-- ABOUT -->
-      <a href="https://gasin.github.io/tsumego-spec/ja/" data-en-href="https://gasin.github.io/tsumego-spec/" data-en="Specification" target="_blank" rel="noopener">詰碁仕様</a>
+      <a href="https://gasin.github.io/tsumego-spec/ja/" data-en-href="https://gasin.github.io/tsumego-spec/" data-en="Tsumego Specification" target="_blank" rel="noopener">詰碁仕様</a>
     </nav>
   </div>
 </dialog>

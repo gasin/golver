@@ -1,3 +1,14 @@
+export interface Version {
+  golver_version: string;
+  spec_version: string;
+}
+
+export async function fetchVersion(): Promise<Version> {
+  const res = await fetch("/api/version", { cache: "no-store" });
+  if (!res.ok) throw new Error(`GET /api/version failed: ${res.status}`);
+  return res.json();
+}
+
 export interface CaseSummary {
   id: number;
   slug: string;

@@ -12,7 +12,7 @@ import numpy as np
 from scripts.gotools_private import private_path, private_root
 
 from . import train_board_order as CNN
-HEADER = b"golver-private-gotools\nspec-move-targets-v1\n"
+HEADER = b"golver-private-gotools\nspec-move-targets-v2\n"
 CHANNELS, HIDDEN, PHASES = CNN.CHANNELS, CNN.HIDDEN, CNN.PHASES
 
 

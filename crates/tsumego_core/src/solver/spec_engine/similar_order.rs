@@ -24,7 +24,7 @@ impl Record {
             board: p.config.board,
             goals: p.config.goals,
             ban: p.config.ban,
-            phase: p.resources.index() as u8 + 4 * p.config.turn as u8,
+            phase: p.model_phase() as u8,
             point: point as u8,
             sequence,
         }
@@ -115,7 +115,7 @@ impl SimilarOrder {
                 let i = children.iter().position(|child| {
                     child.movement == Move::Play(usize::from(candidate.point))
                         && (p.config.turn != Side::Attack
-                            || !child.can_be_captured_in_reply(grid, p.resources))
+                            || !child.can_be_captured_in_reply(grid, p.ko_enabled))
                 })?;
                 Some((distance, Reverse(candidate.sequence), i))
             })
@@ -188,10 +188,10 @@ mod tests {
         order.prefer(&grid, query, &mut children, &losses);
         assert_eq!(children[0].movement, Move::Play(3));
         losses[6] = false;
-        query.resources.ko = !query.resources.ko;
+        query.ko_enabled = !query.ko_enabled;
         order.prefer(&grid, query, &mut children, &losses);
         assert_eq!(children[0].movement, Move::Play(3));
-        query.resources.ko = !query.resources.ko;
+        query.ko_enabled = !query.ko_enabled;
         // All three changes miss the third partition. A fourth change
         // still hits its bucket but must fail the full distance check.
         query.config.board.0[0] |= 1 << 4;

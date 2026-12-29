@@ -53,16 +53,46 @@ export function stoneColor(value) {
   return value === 'B' ? t('黒', 'Black') : t('白', 'White');
 }
 
-function koPairs([passMean, koMean, passOrder, koOrder]) {
-  return [`(${passMean}, ${koMean})`, `(${passOrder}, ${koOrder})`];
+function koFields([passMean, koMean, rho, passOrder, koOrder]) {
+  return [`(${passMean}, ${koMean})`, rho, `(${passOrder}, ${koOrder})`];
 }
 
 export function renderKoTable(table, ko) {
   table.hidden = !ko;
-  const [mu, beta] = ko ? koPairs(ko) : ['', ''];
-  const cells = table.tBodies[0].rows[0].cells;
-  cells[0].textContent = mu.replaceAll('-', '−');
-  cells[1].textContent = beta.replaceAll('-', '−');
+  const fields = ko ? koFields(ko) : [];
+  for (const cell of table.tBodies[0].rows[0].cells) {
+    cell.textContent = fields[cell.cellIndex]?.replaceAll('-', '−') ?? '';
+  }
+}
+
+// Display only certified results from the played prefix. A positive ρ in an
+// initial move evaluation does not imply that the user reached a pass loop.
+export function renderRuling(container, ruling, rho) {
+  container.hidden = !ruling;
+  container.replaceChildren();
+  if (!ruling) return;
+  const rows = document.createElement('dl');
+  function row(label, value) {
+    const key = document.createElement('dt');
+    const entry = document.createElement('dd');
+    key.textContent = label;
+    entry.textContent = value;
+    rows.append(key, entry);
+  }
+  const attack = t('攻め番δ', 'Attacker to move · δ');
+  const defense = t('守り番δ', 'Defender to move · δ');
+  if (ruling.kind === 'infinite') {
+    row(defense, '∞');
+  } else if (ruling.kind === 'zero') {
+    row(attack, 0);
+    row(defense, 0);
+    row(t('守り側の脱出', 'Defender can escape'), ruling.escaped ? t('可能', 'Yes') : t('不可', 'No'));
+  } else {
+    row(attack, ruling.attack);
+    row(defense, ruling.defense);
+    row(t('抵抗力 ρ', 'Resistance ρ'), `(${ruling.attack} + ${ruling.defense}) / 2 = ${rho}`);
+  }
+  container.append(rows);
 }
 
 export function renderResult(status) {
@@ -73,7 +103,11 @@ export function renderResult(status) {
   result.dataset.outcome = ['Alive','Dead','Ko','Unknown'].includes(status) ? status : '';
 }
 
-export function renderValues(size, moves, evaluations, settledKo) {
+export function renderValues(size, moves, evaluations, settledKo, ruling) {
+  const loop = document.getElementById('pass-loop');
+  loop.hidden = !ruling;
+  if (!ruling) loop.querySelector('details').open = false;
+  renderRuling(loop.querySelector('.ruling'), ruling, settledKo?.[2]);
   renderKoTable(document.getElementById('settled-ko'), settledKo);
   const initialValues = document.getElementById('initial-values');
   initialValues.hidden = !moves.length;
@@ -87,8 +121,12 @@ export function renderValues(size, moves, evaluations, settledKo) {
     const score = row.insertCell();
     const ko = /^Ko\(([^)]+)\)$/.exec(value)?.[1];
     if (ko) {
-      const [mu, beta] = koPairs(ko.split(','));
-      score.textContent = `${t('コウ', 'Ko')} μ ${mu} · β ${beta}`;
+      score.append(t('コウ ', 'Ko '));
+      for (const [i, field] of koFields(ko.split(',')).entries()) {
+        const part = document.createElement('span');
+        part.textContent = ['μ ', ' · ρ ', ' · β '][i] + field;
+        score.append(part);
+      }
     } else {
       score.textContent = outcome(value);
     }

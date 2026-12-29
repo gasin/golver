@@ -37,8 +37,6 @@ main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px}
 #ko-details th, #ko-details td {padding:7px 3px}
 #ko-details tbody td {border-top:1px solid #e2e8e3}
 #ko-details thead {background:#e6ede4}
-#ko-details a {display:inline-block; background:none; border:0; padding:8px 0; font-size:14px;
-  text-decoration:underline; text-underline-offset:3px}
 #controls button:not([hidden]) {display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap}
 @media (min-width:48rem) {
   #controls button {font-size:.875rem; padding:.4rem .55rem}
@@ -100,7 +98,6 @@ main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px}
   }
   .practice-page > section { flex: 1 0 auto; display: flex; flex-direction: column; }
   #play #board-top { flex: none; }
-  #play:not(.analyzing) #analysis-resources { flex-basis: auto; padding-bottom: 0; }
   #play:not(.analyzing) #play-bar { gap: .5rem; }
   .practice-actions { flex: none; }
   #msg { margin: .3rem 0; padding: .4rem .65rem; font-size: .875rem; }

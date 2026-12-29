@@ -1,5 +1,8 @@
 //! Go board types and the tsumego-spec solver.
 
+/// Application release, independent of the rules used for evaluation.
+pub const GOLVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod display;
 pub mod problem;
 pub mod solver;

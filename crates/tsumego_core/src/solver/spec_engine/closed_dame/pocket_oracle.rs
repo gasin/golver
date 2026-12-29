@@ -1,6 +1,6 @@
 use super::*;
 use crate::solver::spec_engine::defense_order::defensive_dame;
-use crate::solver::spec_engine::{Epoch, Inspection, Move, Position, ProofMode, Search, Value};
+use crate::solver::spec_engine::{Epoch, Move, Position, ProofMode, Search, Value};
 use std::collections::{HashMap, HashSet};
 
 // Literal play, without any early life/death rules. Give defense every
@@ -366,8 +366,13 @@ fn corner_capture<const CONNECT: bool>(
     }
     if let Some(&before) = epoch.earlier(p) {
         return match p.revisit(before) {
-            Inspection::Retire(next) => {
-                corner_capture::<CONNECT>(search, next, &mut Epoch::default(), left)
+            None => {
+                // Prove the continuation without the shortcut being tested.
+                super::super::captures_against_oracle::tiny_loop(
+                    &search.board.grid,
+                    p,
+                    p.history.value(before),
+                ) == crate::solver::spec_engine::Value::Dead
             }
             _ => false,
         };
@@ -377,7 +382,7 @@ fn corner_capture<const CONNECT: bool>(
     let mut moves =
         search
             .board
-            .generate_legal_children_in(p.config, p.resources.ko, search.board.grid.region);
+            .generate_legal_children_in(p.config, p.ko_enabled, search.board.grid.region);
     let mut wins = |mv| {
         let child = search.board.generated_child(p.config, mv, None);
         corner_capture::<CONNECT>(search, p.child(&child), epoch, left - 1)
@@ -387,7 +392,7 @@ fn corner_capture<const CONNECT: bool>(
         Side::Attack => moves.any(|mv| {
             let connects = CONNECT && matches!(mv.movement, Move::Play(q)
                 if search.board.grid.edges[q] & search.board.grid.current_walls(p.config.board)[0] != 0);
-            (mv.config.goals == 0 || mv.movement == Move::Pass || !p.resources.ko || connects)
+            (mv.config.goals == 0 || mv.movement == Move::Pass || !p.ko_enabled || connects)
                 && wins(mv)
         }),
     };
@@ -446,14 +451,14 @@ fn corner_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
                         ban: Some(free.trailing_zeros() as u8),
                         ..c
                     }));
-                    for (pass, ko) in [(true, true), (false, true), (false, false)] {
+                    for ko in [true, false] {
                         let mut p = Position::root(c);
-                        p.resources.ko = ko;
-                        p.resources.pass = pass;
+                        p.ko_enabled = ko;
+
                         let search = Search::new(grid.clone(), 10_000, ProofMode::Disabled);
                         assert!(
                             corner_capture::<false>(&search, p, &mut Epoch::default(), 32),
-                            "area={area:x} free={free:x} turn={turn:?} pass={pass} ko={ko}"
+                            "area={area:x} free={free:x} turn={turn:?} ko={ko}"
                         );
                     }
                 }
@@ -464,9 +469,7 @@ fn corner_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
 }
 
 #[test]
-fn corner_bent_four_does_not_override_a_pass_revisit() {
-    // Same bent four with all resources off. Attack has just passed:
-    // a defending pass now wins instead of starting a fresh ko fight.
+fn corner_bent_four_checks_the_pass_revisit() {
     let area = 0x4f;
     let mut grid = Grid::new(6, 6, area).unwrap();
     let board = Board([7, grid.on_board & !area]);
@@ -479,12 +482,10 @@ fn corner_bent_four_does_not_override_a_pass_revisit() {
         turn: Side::Attack,
         ban: None,
     };
-    let mut before = Position::root(c);
-    before.resources.pass = false;
-    before.resources.ko = false;
+    let before = Position::root(c);
     let pass = search
         .board
-        .generate_children(c, false)
+        .generate_children(c, before.ko_enabled)
         .find(|m| m.movement == Move::Pass)
         .unwrap();
     let after = before.child(&search.board.generated_child(c, pass, None));
@@ -493,7 +494,8 @@ fn corner_bent_four_does_not_override_a_pass_revisit() {
     assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Dead));
     assert_eq!(search.board.metrics.generated_moves.get(), before_moves);
     epoch.push(before);
-    assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Alive));
+    let expected = Value::Dead;
+    assert_eq!(search.dfpn_value(after, &mut epoch), Ok(expected));
 }
 
 #[test]
@@ -658,13 +660,13 @@ fn check_enclosed_corner(width: usize) {
                     turn,
                     ban: None,
                 };
-                for (pass, ko) in [(true, true), (false, true), (false, false)] {
+                for ko in [true, false] {
                     let mut p = Position::root(config);
-                    p.resources.pass = pass;
-                    p.resources.ko = ko;
+
+                    p.ko_enabled = ko;
                     assert!(
                         corner_capture::<true>(&search, p, &mut Epoch::default(), 26),
-                        "board={:?} goal={goal:x} turn={turn:?} pass={pass} ko={ko}",
+                        "board={:?} goal={goal:x} turn={turn:?} ko={ko}",
                         board.0,
                     );
                 }

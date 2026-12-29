@@ -1,4 +1,4 @@
-//! Visits on one path since the last irreversible move or resource retirement.
+//! Visits on one path since the last irreversible move.
 //! The graph is shared across paths. Its IDs never replace the visit checkpoints.
 use std::collections::HashMap;
 

@@ -256,7 +256,7 @@ fn killing_each_chain_separately_does_not_prove_a_joint_kill() {
     }
     for prefix in [&[][..], &[bc], &[bc, bd]] {
         let reference = values(&mut game, prefix, REFERENCE).unwrap();
-        assert_eq!(reference.value.to_string(), "Ko(0,-1/2,0,-1/4)");
+        assert_eq!(reference.value.to_string(), "Ko(0,-1/2,0,0,-1/4)");
         let normal = Bypass::default();
         for mode in [
             normal,

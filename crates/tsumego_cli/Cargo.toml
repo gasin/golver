@@ -14,4 +14,4 @@ path = "src/main.rs"
 [dependencies]
 tsumego_core = { path = "../tsumego_core" }
 tsumego_sgf = { path = "../tsumego_sgf" }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "string"] }

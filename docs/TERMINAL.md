@@ -224,7 +224,7 @@ Answer an invaded pair at its partner, prioritize K4 responses, otherwise connec
 
 ### Corner bent four
 
-After revisit handling, with empty interval history and no ban, the solver assumes death for these five-point corner forms and their symmetries for either turn and any resource stage. Keep all first moves. The board remains open for trial play. All targets share one enclosing chain. The L lies entirely inside the area, stops short of other corners and leaves no external target liberties or other playable vacancies.
+After revisit handling, with empty interval history and no ban, the solver assumes death for these five-point corner forms and their symmetries for either turn. Keep all first moves. The board remains open for trial play. All targets share one enclosing chain. The L lies entirely inside the area, stops short of other corners and leaves no external target liberties or other playable vacancies.
 
 ![Upper-left corner forms A, B and B′. A has unequal arms, B has equal arms and B′ leaves the corner empty.](images/corner-bent-four.svg)
 
