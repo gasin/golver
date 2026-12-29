@@ -1198,7 +1198,7 @@ fn attack_dame_yields_only_to_a_wall_liberty_of_the_same_chain() {
     grid.anchor_walls(open, root.goals);
     let wall = grid.current_walls(open)[Side::Attack as usize];
     assert_eq!(
-        defense_order::redundant_attack_dame(&grid, open, wall, root.goals, domain),
+        defense_order::redundant_attack_dame(&grid, open, wall, domain),
         0b11000011 << 16
     );
     for point in [16, 17, 22, 23] {
@@ -1269,7 +1269,6 @@ fn a_region_containing_a_non_liberty_is_not_dame() {
             &grid,
             root.board,
             grid.current_walls(root.board)[0],
-            root.goals,
             grid.region
         ) & (0b11 << 10),
         0
@@ -1670,23 +1669,23 @@ fn point_dame_respects_the_eye_frontier_and_keeps_legal_openings() {
         grid.anchor_walls(board, goals);
         let expected = if c5 == 0 { first_two } else { 0 };
         assert_eq!(
-            defense_order::defensive_dame(&grid, board, wall, goals, grid.region),
+            defense_order::defensive_dame(&grid, board, wall, grid.region),
             expected
         );
-        // An unmarked chain still requires the entire empty component.
+        // D5 still needs a whole region on the hypothetical board.
         assert_eq!(
-            defense_order::defensive_dame(&grid, board, wall, 0, grid.region),
+            defense_order::whole_dame(&grid, board, wall, grid.region),
             0
         );
         assert_eq!(
-            defense_order::redundant_attack_dame(&grid, board, wall, goals, grid.region),
+            defense_order::redundant_attack_dame(&grid, board, wall, grid.region),
             expected
         );
         if c5 == 0 {
             // Without D4 in the candidates retain only B4. Geometry still
             // uses all of XQ, so C4 does not cease to be dame.
             assert_eq!(
-                defense_order::redundant_attack_dame(&grid, board, wall, goals, grid.region & !d4),
+                defense_order::redundant_attack_dame(&grid, board, wall, grid.region & !d4),
                 1 << 23
             );
         }
@@ -1732,7 +1731,7 @@ fn point_dame_respects_the_eye_frontier_and_keeps_legal_openings() {
 }
 
 #[test]
-fn point_dame_requires_one_current_target_chain_for_both_sides() {
+fn point_dame_applies_to_unmarked_split_and_merged_chains() {
     // F7 and G6 separate G7 from A7. Connecting at F7 puts both markers
     // on one chain without changing the dame frontier at B4 and C4.
     let mut grid = Grid::new(7, 7, (1 << 35) - 1).unwrap();
@@ -1747,19 +1746,30 @@ fn point_dame_requires_one_current_target_chain_for_both_sides() {
     let b4_c4 = 0b11 << 22;
     grid.validate(split, a7 | g7).unwrap();
     grid.anchor_walls(split, a7 | g7);
-    for (board, goals, expected) in [
-        (split, a7 | g7, 0),
-        (split, g7, 0),
-        (split, a7, b4_c4),
-        (merged, a7 | g7, b4_c4),
+    for (board, goals) in [
+        (split, a7 | g7),
+        (split, g7),
+        (split, a7),
+        (merged, a7 | g7),
     ] {
-        assert_eq!(
-            defense_order::defensive_dame(&grid, board, wall, goals, grid.region),
-            expected
-        );
-        assert_eq!(
-            defense_order::redundant_attack_dame(&grid, board, wall, goals, grid.region),
-            expected
-        );
+        for turn in [Side::Attack, Side::Defense] {
+            let c = Config {
+                board,
+                turn,
+                goals,
+                ban: None,
+            };
+            let ctx = BoardContext::new(grid.clone(), 100_000);
+            for q in points(b4_c4 | (1 << 24)) {
+                let at_q = |child: BoardMove| child.movement == Move::Play(q);
+                assert!(ctx
+                    .generate_legal_children_in(c, false, grid.region)
+                    .any(at_q));
+                assert_eq!(
+                    ctx.generate_children_in(c, false, grid.region).any(at_q),
+                    q == 24
+                );
+            }
+        }
     }
 }

@@ -69,8 +69,11 @@ Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset
 [Target semantics and rule scope](SEARCH_RULES.md#multiple-targets) apply to the surviving markers at each node.
 
 - `multi_chain_minimax` compares value-only and all-move searches against [direct minimax](../crates/tsumego_core/src/solver/spec_engine/captures_against_oracle.rs) on 3×2 boards. Enumerate all valid placements, marker sets with at least two initial chains, 64 move areas and both turns (20,736 roots). The oracle tests survival by literal attack sequences, checks recapture by restoring the board and keeps the full path until the first revisit. It shares stone placement and resource/revisit arithmetic.
-- [Continuation tests](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs) cover a merge, reoccupation after a paid recapture, and incompatible killing strategies. They also record a coverage difference. After White captures one target at `aa`, enclosure can settle death before Black’s legal `ba` recapture is displayed. Reading all replies also gives death.
-- The optional corpus test disables D1–D3, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1, K2, K4, X), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+- [Continuation tests](../crates/tsumego_core/src/solver/tsumego_spec/pruning_checks.rs) cover a merge, reoccupation after a paid recapture, and incompatible killing strategies. After White captures one target at `aa`, check that Black’s legal `ba` recapture remains visible and the entire move table agrees with the reference.
+- `losing_a_chain_can_open_external_air_for_another_target` checks three first moves on two 4×3 shapes. Extending the enclosure through all targets outside the move mask preserved the root optimum but turned life into ko twice and death once.
+- The optional corpus test disables D1–D5, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1, K2, K4, X), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+
+For a [joint enclosure](TERMINAL.md#sealed-components) at the root, require the same death value as the reference and no first moves. If the reference has legal moves, reopen the root by disabling enclosure and compare the full move list as well. The `sealed_groups` tests cover separate rooms, one or two direct liberties, immediate recapture and ko, and a blocked wall connection. Test the same room with one marker and with both chains marked. In an invaded pocket, verify that a blocked path from the vacancy cannot hide a connection from the enclosing chain.
 
 From the repository root, run the optional check on all valid 3×3 corner fillings with a white wall and multiple black chains. Use `--varied` for 5,000 sampled 4×3 cases in both turns, or pass one or more corner `puzzles.jsonl` paths to check all initial black chains together.
 
@@ -105,7 +108,7 @@ White restores the initial stones and turn. The pass balance of +1 decides the r
 
 Use `suicide_bridge` for the [virtual wall](TERMINAL.md#virtual-walls) and small-corner tests. Check priority for two chains over one and immediate connection against every reply. Exclude defensive captures at the bridge and conflicting spare liberties.
 
-Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded on the right and bottom by attacking walls. Try each legal defending chain as target. Among death decisions check K4 reservations, K1 virtual merges and capturable exterior attackers. Leave one point vacant at a time and verify surrounding reachability, regional liberty sets and agreement with chain-by-chain merging. Whole dame regions must be disjoint from regions containing potential eyes. For pointwise dame, only the omitted point itself must lie outside the set of potential eyes.
+Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded on the right and bottom by attacking walls. Try each legal defending chain as target. Check the pointwise dame predicate separately from whole-region dame. Only whole dame regions must be disjoint from components containing potential eyes. For death decisions with a K4 reservation or where excluding defending stones removes the last nonadjacent pair, run the following checks.
 
 - Test actual capture from both turns against every legal defense including pass. Disable early cutoffs, pruning and proof tables.
 - Allow unlimited immediate defensive ko recaptures. Attack cannot pass and can take a nontarget only once while connecting to a friendly chain.
@@ -115,7 +118,7 @@ Enumerate empty, attacking and defending points in 3×3 and 4×3 corners bounded
 
 Use `closed_dame::tests` for [two-point connections](TERMINAL.md#two-point-connections). Check that chains can share a predecessor but never a reserved point, within or across layers. For the two- and three-layer examples, play reserved connections against every defense including pass until capture or insufficient eye potential against actual walls. Earlier revisit history is excluded.
 
-When changing K2, also check the one-layer limit and the extra conditions for initially open regions.
+The test `shared_room_extends_the_wall_across_target_chains` covers multiple surviving chains, one shared K4 bridge with distinct spares, and a two-layer K2 connection. Check that a route out of the move region prevents K1. The `room_geometry` test checks removal of each eye candidate. The `defenders_are_paths` test distinguishes a usable path from a vacant eye.
 
 ### L1 and L2
 
@@ -131,7 +134,7 @@ Use `pocket_oracle` to check [X](TERMINAL.md#at-most-one-eye) and its interactio
 
 - Compare the table against the central-board recursion on all 307 shapes, with and without outside dame. For each orientation at the center, edge and corner, check actual capture from both turns with zero to two simple outside dame and the attack limits above.
 - Check that all 14 four-point paths with two middle attackers use the table. A path spanning opposite edges must remain undecided by X in both directions. Run `only_the_middle_pair` for both turns and all attacker pairs on representative paths.
-- Vary exterior false-eye connectivity around a fixed four-point pocket in `table_and_direct_shapes_use_the_same_exterior_eye_test`. Check whether removing an attacker creates an eye. Arbitrary histories, ko bans and exterior ko remain open.
+- Vary exterior false-eye connectivity around a fixed four-point pocket in `table_and_direct_shapes_use_the_same_exterior_eye_test`. Check whether removing an attacker creates an eye. With unprotected attackers in two pockets, leave the decision to search even when one pocket has a false eye. Use `an_open_room_uses_wall_fill` to check the wall fill against direct minimax from both turns. Arbitrary histories, ko bans and exterior ko remain open.
 
 ## Move pruning tests
 
@@ -139,7 +142,7 @@ Use `pocket_oracle` to check [X](TERMINAL.md#at-most-one-eye) and its interactio
 | --- | --- | --- |
 | D1 | `defending_dame` | Exclude dame on marked and unmarked chains. Keep every legal first move, including after trial play |
 | D2 | `attack_dame` | Keep one dame per chain unless a non-dame liberty of that chain touches the attacking wall inside the search area. Test disconnected dame, unmarked chains and merges. Report every legal first move and preserve separate ko recaptures |
-| D1, D2 | `point_dame` | Check both sides before and after target chains merge. Keep moves next to potential eyes. At the root and after pass, check that all legal moves appear and solve each filtered point independently with the same history |
+| D1, D2 | `point_dame` | Check the point test on both sides for unmarked chains and before and after target chains merge. Keep D5 restricted to whole regions. Keep moves next to potential eyes. At the root and after pass, check that all legal moves appear and solve each filtered point independently with the same history |
 | D3 | `small_target_eyes` | Keep fills and captures with multiple surviving markers, including after a merge. Resume pruning at one marker. Trial moves and first moves remain legal |
 | R1 | `outside_the_search_region` | First moves include legal placements outside the reduced area |
 | R2 | `wall_cut` | Check chains absorbed by a wall extension, competing cuts, multiple markers, all first moves and trial play |
@@ -149,7 +152,7 @@ Use `pocket_oracle` to check [X](TERMINAL.md#at-most-one-eye) and its interactio
 
 ### Corner bent four
 
-`corner_bent_four` selects only [A, B and B′](TERMINAL.md#corner-bent-four) among all orientations of four- and five-point corner L shapes with vacancies. Test both turns with and without paid recaptures without shortcuts, restrictions or proof tables. With paid recaptures enabled, allow only attacking passes and target captures. Require capture within 32 plies against all replies in this test alone. Also check that a second pass leads to death under the auxiliary ruling.
+`corner_bent_four` selects only [A, B and B′](TERMINAL.md#corner-bent-four) among all orientations of four- and five-point corner L shapes with vacancies. Test both turns with and without paid recaptures without shortcuts, restrictions or proof tables. With paid recaptures enabled, allow only attacking passes and target captures. Require capture within 32 plies against all replies in this test alone. Also check that a second pass leads to death under the auxiliary ruling. The test `bent_four_is_an_eye_bound_only_in_fresh_value_search` covers an additional target, an outside liberty, a ko ban and a separate eye.
 
 ## State reduction tests
 

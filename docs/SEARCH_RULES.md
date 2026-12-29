@@ -44,7 +44,7 @@ The specification covers capture and unconditional life. Golver also declares ea
 | ID | Rule | Status | Remaining question or limitation |
 | --- | --- | --- | --- |
 | A1 | [Trapped atari](#trapped-atari) under optimal play from the initial position | Assumed | [Fixed trial prefix](VERIFICATION.md#trapped-atari) gives death where the reference gives life. |
-| K1 | [Insufficient eye potential](TERMINAL.md#eye-potential) | Assumed | Can a capture or ko in an excluded region, seki or a revisit before virtual connection save the group? |
+| K1 | [Sealed components](TERMINAL.md#sealed-components), one or more chains | Experimental | Can a captured defending stone become a needed eye? Can a recapture, ko, false eye or assumed wall fill prevent a joint kill? |
 | K2 | [Two-point connections](TERMINAL.md#two-point-connections) in one or more layers | Assumed | Can life, a revisit or a resource change intervene before all connections are played? Does K1 hold afterwards? |
 | K4 | [Reserve an unplayable bridge](TERMINAL.md#virtual-walls) and spare liberties in a closed region | Assumed | Check life and revisits before connecting, including interactions with K1 and K2 |
 | X | [At most one eye](TERMINAL.md#at-most-one-eye) in a pocket of up to six points | Assumed | Can edge play, passes, false eyes or exterior ko invalidate the local responses? |
@@ -110,7 +110,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 
 ### Value shortcuts
 
-[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, with an empty revisit interval and no ko ban. Forms A, B and B′ apply to both turns. The auxiliary game adjudicates a balanced pass loop before the shortcut applies. See [capture tests](VERIFICATION.md#corner-bent-four).
+[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, with an empty revisit interval and no ko ban. Forms A, B and B′ apply to both turns. The extension to a single pocket within a larger sealed position is experimental. The auxiliary game adjudicates a balanced pass loop before the shortcut applies. See [capture tests](VERIFICATION.md#corner-bent-four).
 
 A compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a winning child can also settle a value. The position stays open for trial play and first-move comparison. Individual moves can have different values.
 
@@ -141,11 +141,12 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | Role | Check | Scope with multiple markers |
 | --- | --- | --- |
 | Board terminal | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
-| Board terminal | A1, K1, K2, K4, X | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
+| Board terminal | A1 | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
+| Board terminal | K1 and X | Every marked component must pass. Only a chain carrying all surviving markers can extend the [test area](TERMINAL.md#sealed-components) outside `XQ`. Several defending chains may bound one pocket. Reserve K4 and K2 connections jointly per component |
 | Board terminal | L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
-| Value shortcut | Corner bent four | All surviving markers must share the enclosing chain |
-| Move pruning | D1 | Skip whole-region dame for any chain and point dame for the sole target |
-| Move pruning | D2 | Use the same two scopes as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
+| Value shortcut | Corner bent four | Allow one matching pocket in the shared eye test only at a fresh interval without a ko ban. Every marked component must pass |
+| Move pruning | D1 | Test dame point by point for every defending chain, including unmarked chains |
+| Move pruning | D2 | Use the same point test as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
 | Move pruning | D3 | Exactly one marker must remain. Merging chains preserves all their markers |
 | Move pruning | D4, D5 | Never prune a defense that joins a marked chain under these rules |
 | Move pruning | R1 | Flood from all surviving markers. Distinct components can both contain targets |
@@ -222,10 +223,7 @@ Each defense is tested independently. If two points cut each other off, both def
 
 ### Dame regions
 
-The default search applies D1 on defense and D2 on attack. Both use the following tests on the current board.
-
-- **Any chain.** Apply the whole-region test to every defending chain, including unmarked chains.
-- **Sole target.** Apply the additional point test only to a chain $C$ containing all surviving markers, $\varnothing \ne G \subseteq C$. While targets are separate, no chain qualifies. After they merge or only one survives, that chain qualifies.
+D1 and D2 classify points for every current defending chain, independent of the number and location of target markers. D5 alone requires a complete dame region on a hypothetical board.
 
 A maximal component $R$ of $E \cap M$ is a **dame region** if every point touches both the attacking wall and the same defending chain $C$, and these stones account for its entire on-board boundary.
 
@@ -234,7 +232,7 @@ R \subseteq N(W_A) \cap N(C),
 \qquad \partial R \subseteq W_A \cup C
 ```
 
-Write $\mathrm{Comp}(D)$ for the current defending chains. For the sole target chain $C$, test **target dame** point by point. Let $P_C$ contain its empty liberties in the move area adjacent to the attacking wall.
+Write $\mathrm{Comp}(D)$ for the current defending chains. For each such chain $C$, test **dame** point by point. Let $P_C$ contain its empty liberties in the move area adjacent to the attacking wall.
 
 ```math
 P_C = E \cap M \cap N(C) \cap N(W_A),\qquad
@@ -242,9 +240,9 @@ D_C = M_{\mathrm{search}} \cap
 \lbrace p \in P_C \mid N(\lbrace p\rbrace) \subseteq C \cup W_A \cup P_C \rbrace
 ```
 
-Use all of $P_C$ when checking neighbors, even if a neighbor fails the final test. Only on-board neighbors count. For every other chain, $D_C$ is the union of its dame regions intersected with the search area. In both cases apply the search area restriction last.
+Use all of $P_C$ when checking neighbors, even if a neighbor fails the final test. Only on-board neighbors count. Apply the search area restriction last. The test includes whole dame regions and can also classify just part of an open region.
 
-D1 and D2 are experimental for both whole regions and individual points. A point omitted by the additional test can share a component with an eye candidate. Never discard the entire component in a terminal test on that basis.
+D1 and D2 are experimental. An omitted point can share a component with an eye candidate. Never discard the entire component in a terminal test on that basis.
 
 ### Small pockets
 
@@ -282,7 +280,7 @@ Assume that for each initial state the defender has a history-dependent strategy
 
 ### Hypothetical wall replies
 
-D4 and D5 run after R3 only on defense with an empty ko ban. Both are enabled
+D4 and D5 run after R3 only on defense with an empty ko ban, regardless of how many targets remain. Both are enabled
 by default and keep pass, legal replay and displayed first moves. See the
 [benchmark comparison](benchmarks/wall-dame.md) for the measured tradeoffs.
 
@@ -295,7 +293,7 @@ joins no marked chain. The reply must preserve all original defenders.
   a defensive dame fill if the attacker played y first.
 - **D5** (`tsumego_core/wall-dame-areas`, includes D4) also considers connected
   areas and places far from y. Extend the wall through every attacker joined
-  by y. Test the affected unmarked chains using D1's whole-region criterion.
+  by y. Test the affected unmarked chains using the [whole-region test](#dame-regions). The point test alone is insufficient.
   Require a surviving liberty after the fill.
 
 In the dame case, swapping x and y preserves the stones. An adjacent attacker

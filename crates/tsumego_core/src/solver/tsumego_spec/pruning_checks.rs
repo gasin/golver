@@ -129,7 +129,22 @@ fn wall_replies_preserve_exact_values_after_replay() {
         let [x, y]: [Point; 2] = list("wall_reply").try_into().unwrap();
         let mut exchange = prefix.clone();
         exchange.extend([Some(x), Some(y)]);
+        if id == "wall-single" {
+            // This move now ends the game. Check the cutoff before replaying
+            // the hypothetical reply solely to verify its geometry.
+            let cut = game
+                .continue_after(
+                    &exchange[..prefix.len() + 1],
+                    100_000,
+                    Some(OutputMode::Value),
+                )
+                .unwrap();
+            assert!(cut.legal_moves.is_empty());
+            assert_eq!(cut.report.unwrap().solution.unwrap().value, Value::Dead);
+            game.grid.bypass.enclosure = true;
+        }
         let after = game.continue_after(&exchange, 100_000, None).unwrap();
+        game.grid.bypass = Bypass::default();
         assert_eq!(
             after.board.cell(x).unwrap().is_none(),
             id == "wall-capture",
@@ -220,6 +235,24 @@ fn compare_multi_corpus() {
             incomplete += 1;
             eprintln!("incomplete reference {row}");
             continue;
+        };
+        // A joint board cutoff settles the value but suppresses the
+        // entire list. Check that decision, then compare every move with
+        // only the enclosure test disabled on the production side.
+        let a = if a.initial.is_empty() && !b.initial.is_empty() {
+            assert_eq!(a.value, Value::Dead, "{row}");
+            assert_eq!(a.value, b.value, "{row}");
+            values(
+                &mut game,
+                &[],
+                Bypass {
+                    enclosure: true,
+                    ..Default::default()
+                },
+            )
+            .expect("reopened joint position")
+        } else {
+            a
         };
         complete += 1;
         moves += b.initial.len();
@@ -313,24 +346,16 @@ fn capture_then_paid_recapture_does_not_restore_a_target() {
 }
 
 #[test]
-fn after_partial_capture_enclosure_can_hide_legal_replies() {
+fn after_partial_capture_the_ko_recapture_remains_visible() {
     let mut game = fixture("closed W abacba bbcaaebecedadbdcddde abba aaabacadbabbbcbdcacbcccd");
     let capture = [Some(Point::new(0, 0))];
     let a = values(&mut game, &capture, Bypass::default()).unwrap();
     let b = values(&mut game, &capture, REFERENCE).unwrap();
-    let open = values(
-        &mut game,
-        &capture,
-        Bypass {
-            enclosure: true,
-            ..Bypass::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(open.initial, b.initial);
+    // The separate intruder is unresolved. K1 now keeps the reply
+    // available, even though the joint value is still death.
     assert_eq!(a.value, b.value);
     assert_eq!(a.value, Value::Dead);
-    assert!(a.initial.is_empty());
+    assert_eq!(a.initial, b.initial);
     assert!(b.initial.iter().any(|(m, _)| *m == Some(Point::new(1, 0))));
 }
 
@@ -468,4 +493,86 @@ fn trapped_atari_ends_play_before_a_reference_revisit() {
             reason: RevisitReason::PassBalance(1),
         }]
     );
+}
+
+#[test]
+fn sealed_groups_with_one_direct_liberty_agree_with_reference() {
+    // Black ac takes just ad, so a ko recapture must be considered.
+    for turn in ["B", "W"] {
+        let mut game = fixture_on(
+            6,
+            &format!("one {turn} dadbdcbdcdddaebecede bacaabbbcbbcccad bbad aabacaabbbcbacbcccad"),
+        );
+        let early = values(&mut game, &[], Bypass::default()).unwrap();
+        assert_eq!(early.value, Value::Dead);
+        assert!(early.initial.is_empty());
+        let reference = values(&mut game, &[], REFERENCE).unwrap();
+        assert!(!reference.initial.is_empty());
+        assert_eq!(reference.value, early.value);
+    }
+}
+
+#[test]
+fn sealed_groups_share_the_pocket_test_across_marker_sets() {
+    // aa-ab is a two-point pocket. Keeping ca empty isolates da.
+    for goals in ["ba", "da", "bada"] {
+        for turn in ["B", "W"] {
+            let mut game = fixture(&format!(
+                "room {turn} badabbcbacbcccdc dbeaebecedadbdcddd {goals} aabacadaabbbcbdbacbcccdc"
+            ));
+            let result = values(&mut game, &[], Bypass::default()).unwrap();
+            assert!(result.initial.is_empty());
+            assert_eq!(result.value, Value::Dead);
+            assert_eq!(
+                values(&mut game, &[], REFERENCE).unwrap().value,
+                result.value
+            );
+        }
+    }
+}
+
+#[test]
+fn sealed_groups_use_the_real_chain_around_an_invaded_pocket() {
+    // The attackers block aa, but dc is still a potential eye: ec
+    // can connect to the enclosing chain through ed without filling dc.
+    for goals in ["ca", "caec"] {
+        let mut game = fixture(&format!("invaded B cacbdbacbccceccddd badaeaabbbebadbdfafbfcfdfeaebecedeee {goals} aabacadaeaabbbcbdbebacbcccdcecadbdcddded"));
+        let result = values(&mut game, &[], Bypass::default()).unwrap();
+        assert!(!result.initial.is_empty());
+        assert_eq!(result.value, Value::Alive);
+        assert_eq!(
+            values(&mut game, &[], REFERENCE).unwrap().value,
+            result.value
+        );
+    }
+}
+
+#[test]
+fn losing_a_chain_can_open_external_air_for_another_target() {
+    // Outside XQ, a captured stone leaves a permanent vacancy. Counting
+    // every marked chain as a fixed boundary changes these first moves
+    // despite preserving both root optima.
+    for (row, first) in [
+        (
+            "split B acbcdadbdc adbdcdddeaebeced acda aaabacbabbbccacbccdc",
+            "bb",
+        ),
+        (
+            "split W acbcdadbdc adbdcdddeaebeced acda aaabacbabbbccacbccdc",
+            "ab",
+        ),
+        (
+            "span W acbacbdb adbdcdddeaebeced accb aaabacbabbbccacbccdadc",
+            "ca",
+        ),
+    ] {
+        let mut game = fixture(row);
+        let expected = values(&mut game, &[], REFERENCE).unwrap();
+        assert!(expected
+            .initial
+            .contains(&(Some(points(first)[0]), Value::Alive)));
+        let actual = values(&mut game, &[], Bypass::default()).unwrap();
+        assert_eq!(actual.value, expected.value, "{row}");
+        assert_eq!(actual.initial, expected.initial, "{row}");
+    }
 }

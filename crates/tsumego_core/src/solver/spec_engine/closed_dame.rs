@@ -7,13 +7,10 @@ const MAX_POCKET: u32 = 6;
 static LIVE_POCKETS: &[(u32, u64)] = include!(concat!(env!("OUT_DIR"), "/live_pocket_table.rs"));
 static POCKET_TABLE: &[(u32, u64)] = include!(concat!(env!("OUT_DIR"), "/pocket_table.rs"));
 
-// Local to the replies of one attacking position. A surviving target
-// chain cannot split, and extending a wall can only shrink its room.
+// The actual chain is reusable between sibling attacks until captured.
+// Never cache the room or its eyes: a sibling can change the wall.
 #[derive(Default)]
-pub(super) struct AttackRoom {
-    target: Bits,
-    base: Option<(Bits, bool, bool)>,
-}
+pub(super) struct CachedTargetChain(Bits);
 
 impl Grid {
     // All surviving markers are in target and its sole liberty is playable.
@@ -54,7 +51,7 @@ impl Grid {
     /// The attacker can kill the enclosed target, even if the defender plays first.
     pub(super) fn enclosed_target_is_dead(&self, board: Board, goals: Bits) -> bool {
         let wall = self.external_stones(board, self.on_board & !board.occupied(), Side::Attack);
-        self.attack_encloses(board, goals, wall, wall, &mut AttackRoom::default())
+        self.attack_encloses(board, goals, wall, &mut CachedTargetChain::default())
     }
 
     pub(super) fn attack_encloses(
@@ -62,8 +59,7 @@ impl Grid {
         board: Board,
         goals: Bits,
         wall: Bits,
-        original: Bits,
-        cache: &mut AttackRoom,
+        cached: &mut CachedTargetChain,
     ) -> bool {
         #[cfg(test)]
         if self.bypass.enclosure {
@@ -72,255 +68,291 @@ impl Grid {
         if goals == 0 {
             return false;
         }
-        if cache.target & goals == 0 {
-            cache.target = self.block(goals.trailing_zeros() as usize, board.stones(Side::Defense));
-            cache.base = None;
+        // A1 alone needs one real chain carrying every surviving marker.
+        if cached.0 & goals == 0 {
+            cached.0 = self.block(goals.trailing_zeros() as usize, board.stones(Side::Defense));
         }
-        let target = cache.target;
+        let target = cached.0;
         let empty = self.on_board & !board.occupied();
-        let liberties = self.adjacent(target) & empty;
-        if goals & !target != 0 || liberties & !self.region != 0 {
-            return false;
+        if goals & !target == 0 {
+            let liberties = self.adjacent(target) & empty;
+            if liberties & !self.region == 0
+                && liberties.is_power_of_two()
+                && self.trapped_in_atari(board, target, liberties, wall)
+            {
+                return true;
+            }
         }
+        self.sealed_groups_dead(board, goals, target, wall, empty, 0)
+    }
 
-        if liberties.is_power_of_two() && self.trapped_in_atari(board, target, liberties, wall) {
-            return true;
-        }
-
-        // Working assumption: in this enclosed domain, insufficient eye
-        // candidates imply the attacker can force capture, including in ko.
-        let wall_neighbors = self.adjacent(wall);
-        // The union is local to this board. Sibling moves can change the
-        // shared liberties even when the real target and wall do not change.
-        let joined = self.virtual_target(board, target, liberties, wall, wall_neighbors);
-        let joined_liberties = if joined == target {
-            liberties
-        } else {
-            self.adjacent(joined) & empty
-        };
-        if let Some((outside, has_inner_eye)) =
-            self.enclosure_shape(board, joined, empty, joined_liberties, wall)
-        {
-            return !self.has_enough_eyes(joined, outside, wall_neighbors, has_inner_eye);
-        }
-        // The shape test above and the connection test below depend on
-        // the stones in the room. Only this geometric test is shareable.
-        let inspect = |area: Bits| {
-            let reachable = self.connected(target, area & !wall);
-            let enclosed = self.target_is_enclosed(target, reachable, wall);
-            let dead = enclosed
-                && !self.has_enough_eyes(target, reachable & !target, wall_neighbors, false);
-            (reachable, enclosed, dead)
-        };
-        let (reachable, enclosed, dead) = if wall == original {
-            *cache.base.get_or_insert_with(|| inspect(self.region))
-        } else {
-            inspect(
-                cache
-                    .base
-                    .map_or(self.region, |(area, _, _)| area & self.region),
-            )
-        };
-        // Both bridge tests need a non-wall attacker in the reachable area.
-        if dead || reachable & board.stones(Side::Attack) == 0 {
-            return dead;
-        }
-
-        // Reserve direct, unplayable bridges before the ordinary pairs.
-        // Keep every reservation, even for chains outside the reduced room.
+    // One reservation set for the entire sealed component. K4 runs before
+    // K2. All markers seed the flood even when a connection splits the room.
+    fn extend_closed_wall(
+        &self,
+        board: Board,
+        empty: Bits,
+        mut wall: Bits,
+        mut area: Bits,
+        seeds: Bits,
+    ) -> (Bits, Bits) {
         let mut available = empty;
-        let mut area = reachable;
-        let mut wall = wall;
-        if enclosed {
-            let (added, reserved) = self.reserve_suicide_bridges(board, empty, area, wall);
+        let mut layer = self.reserve_suicide_bridges(board, empty, area, wall);
+        loop {
+            let (added, links) = layer;
             if added != 0 {
                 wall |= added;
-                available &= !reserved;
-                area = self.connected(target, area & self.region & !wall);
-            }
-        }
-        loop {
-            let (added, links) = self.reserve_wall_connections(board, available, area, wall);
-            if added == 0 {
-                break;
-            }
-            wall |= added;
-            available &= !links;
-            area = self.connected(target, area & self.region & !wall);
-
-            // If the room was open, keep only the original one-round shortcut.
-            // Later rounds cannot be used to rule out an escape to the outside.
-            if !enclosed {
-                let room = area & !target;
-                let neighbors = self.adjacent(wall);
-                return area == reachable & !added
-                    && links & !room == 0
-                    && room & !self.adjacent(target) == 0
-                    && (room & neighbors & empty).count_ones() >= 2
-                    && self.target_is_enclosed(target, area, wall)
-                    && !self.has_enough_eyes(target, room, neighbors, false);
+                available &= !links;
+                area = self.connected(seeds, area & !wall);
             }
             if area & board.stones(Side::Attack) == 0 || (area & available).count_ones() < 2 {
                 break;
             }
-        }
-        // A closed room only shrinks. Check the final wall once, without
-        // searching defensive replies or changing the actual board.
-        available != empty
-            && !self.has_enough_eyes(target, area & !target, self.adjacent(wall), false)
-    }
-
-    // Test each component before joining any defenders. Even a false eye
-    // can keep the target alive while another chain in that component falls.
-    fn eye_region_liberties(
-        &self,
-        target: Bits,
-        room: Bits,
-        mut liberties: Bits,
-        wall_neighbors: Bits,
-    ) -> Bits {
-        let mut keep = 0;
-        while let Some(p) = points(liberties).next() {
-            let area = self.block(p, room);
-            if area & !self.region != 0
-                || self
-                    .eye_candidates(target, area, wall_neighbors)
-                    .next()
-                    .is_some()
-            {
-                keep |= area & liberties;
+            layer = self.reserve_wall_connections(board, available, area, wall);
+            if layer.0 == 0 {
+                break;
             }
-            liberties &= !area;
         }
-        keep
+        (wall, area)
     }
 
-    // Use the original liberties once, never chain the test on the union.
-    fn virtual_target(
+    // Every surviving target must lie in a sealed component that the
+    // attacker can clear. Do not combine separate single-target verdicts:
+    // their winning strategies need not be compatible.
+    fn sealed_groups_dead(
         &self,
         board: Board,
+        mut goals: Bits,
         target: Bits,
-        liberties: Bits,
         wall: Bits,
-        wall_neighbors: Bits,
-    ) -> Bits {
-        let detached = board.stones(Side::Defense) & !target;
-        if detached == 0 {
-            return target;
-        }
-        let shared = liberties & self.adjacent(detached);
-        if shared == 0 {
-            return target;
-        }
-        let room = self.on_board & !(target | wall);
-        // Every retained liberty must touch the same detached chain. If
-        // all liberties belong to components containing an unshared one,
-        // each such component either blocks the join or is discarded whole.
-        let unshared = liberties & !shared;
-        if unshared != 0 && shared & !self.fill_until(unshared, room, shared) == 0 {
-            return target;
-        }
-        let liberties = self.eye_region_liberties(target, room, liberties, wall_neighbors);
-        if liberties == 0 {
-            return target;
-        }
-        let mut adjacent = self.edges[liberties.trailing_zeros() as usize] & detached;
-        let mut retained = 0;
-        while let Some(p) = points(adjacent).next() {
-            let chain = self.block(p, detached);
-            if liberties & !self.adjacent(chain) == 0 {
-                retained |= chain;
-            }
-            adjacent &= !chain;
-        }
-        if retained & !self.region != 0 {
-            return target;
-        }
-        target | retained
-    }
-
-    fn enclosure_shape(
-        &self,
-        board: Board,
-        target: Bits,
         empty: Bits,
-        liberties: Bits,
-        wall: Bits,
-    ) -> Option<(Bits, bool)> {
-        if liberties == 0 || target & self.walls[Side::Defense as usize].stones != 0 {
-            return None;
+        bent: Bits,
+    ) -> bool {
+        // Only the last target chain is a fixed boundary outside XQ.
+        // Losing one of several chains can expose an unfillable liberty
+        // for a survivor. Keep the original move mask in that case.
+        let defense = board.stones(Side::Defense);
+        let mut area = self.region & !wall;
+        if goals & !target == 0 {
+            area |= target;
         }
-
-        let intruders = board.stones(Side::Attack) & !wall;
-        // A separate defender can join the target or be captured. Its points
-        // cannot block a route to an outside liberty in this test.
-        let detached_defenders = board.stones(Side::Defense) & !target;
-        let interior = empty | intruders | detached_defenders;
-        // Only components touching the target can affect this enclosure.
-        // A removable attacker may touch it without sharing a liberty.
-        let mut remaining = liberties | (self.adjacent(target) & intruders);
-        let mut outside = 0;
-        let mut pocket = 0;
-        while let Some(point) = points(remaining).next() {
-            // Any path out of the region has a first exterior point.
-            // Check the seed and the border instead of filling beyond it.
-            let area = self.block(point, interior & self.region);
-            let border = self.adjacent(area) & !(area | target);
-            if (area | (border & interior)) & !self.region != 0 {
-                return None;
+        let attackers = board.stones(Side::Attack);
+        let outside = self.on_board & !(area | wall);
+        let wall_neighbors = self.adjacent(wall);
+        if goals & !area != 0 {
+            return false;
+        }
+        while let Some(p) = points(goals).next() {
+            let room = self.block(p, area);
+            if room & self.walls[Side::Defense as usize].stones != 0
+                || self.adjacent(room) & outside != 0
+            {
+                return false;
             }
-            if border == 0 {
-                if pocket != 0 || area & detached_defenders != 0 || area.count_ones() > MAX_POCKET {
-                    return None;
-                }
-                pocket = area;
+            let seeds = goals & room;
+            goals &= !room;
+            let defenders = room & defense;
+            if !self.room_can_fit_two_eyes(room, wall_neighbors, defenders) {
+                continue;
+            }
+            let inside = room & attackers;
+            let holes = room & empty & !wall_neighbors & !self.adjacent(inside);
+            if holes.count_ones() > MAX_POCKET + 1 {
+                return false;
+            }
+            // A direct pair always uses wall-adjacent points. No such
+            // point can belong to a pocket enclosed by a defending chain.
+            let loose = if inside == 0 {
+                0
             } else {
-                // Even after capture, an eyeless component cannot supply
-                // another eye. Test the whole component, including the stones.
-                if area & intruders != 0
-                    && self
-                        .eye_candidates(target, area, self.adjacent(wall))
-                        .next()
-                        .is_some()
-                {
-                    return None;
-                }
-                outside |= area;
+                inside & !self.reserve_wall_connections(board, empty, room, wall).0
+            };
+            // K2/K4 change protection only. The eye test must keep the
+            // original room, paths and holes on both attempts.
+            let bounded = |unprotected| {
+                self.room_has_at_most_one_eye(room, defenders, inside, holes, unprotected, bent)
+            };
+            if bounded(loose)
+                || self.one_eye_after_wall_fill(room & !defenders, inside, wall_neighbors)
+            {
+                continue;
             }
-            remaining &= !area;
+            if loose == 0 {
+                return false;
+            }
+            let (extended, _) = self.extend_closed_wall(board, empty, wall, room, seeds);
+            let left = inside & !extended;
+            if left == loose || !bounded(left) {
+                return false;
+            }
         }
-
-        // Classify the pocket independently of the exterior. The caller
-        // checks the remaining eye candidates in both cases.
-        if pocket != 0 && !self.at_most_one_eye(pocket, pocket & intruders) {
-            return None;
-        }
-        Some((outside, pocket != 0))
+        true
     }
 
-    // The pocket table uses only internal adjacency. These corner positions
-    // instead require a fresh history, no ko ban and no other playable space.
-    // Use only for a minimax value, never as a board terminal or graph proof.
+    // For the death bound only, give every vacant point alongside
+    // the real attacking wall to the defender. No actual moves are made.
+    fn one_eye_after_wall_fill(&self, space: Bits, inside: Bits, wall_neighbors: Bits) -> bool {
+        let margin = space & wall_neighbors & !inside;
+        let pocket = space & !margin;
+        if margin == 0
+            || pocket & !inside == 0
+            || pocket.count_ones() > MAX_POCKET
+            || self.adjacent(pocket) & margin == 0
+            || self.block(pocket.trailing_zeros() as usize, pocket) != pocket
+        {
+            return false;
+        }
+        // A virtual fill that captures an attacker changes the shape.
+        // Leave such cases to search.
+        let mut remaining = inside;
+        while let Some(p) = points(remaining).next() {
+            let chain = self.block(p, inside);
+            if self.adjacent(chain) & pocket & !inside == 0 {
+                return false;
+            }
+            remaining &= !chain;
+        }
+        self.at_most_one_eye(pocket, inside)
+    }
+
+    // K1 excludes occupied defending points as eyes, not as paths.
+    // A removable attacker can still become an eye. Test connectivity
+    // after removing the candidate itself, without merging real chains.
+    fn room_eye_candidates(
+        &self,
+        room: Bits,
+        wall_neighbors: Bits,
+        defenders: Bits,
+    ) -> impl Iterator<Item = usize> + '_ {
+        points(room & !(wall_neighbors | defenders)).filter(move |&p| {
+            let neighbors = self.edges[p];
+            let seed = neighbors & neighbors.wrapping_neg();
+            self.connects_around(p, seed, room)
+        })
+    }
+
+    fn room_can_fit_two_eyes(&self, room: Bits, wall_neighbors: Bits, defenders: Bits) -> bool {
+        self.has_separate_eyes(self.room_eye_candidates(room, wall_neighbors, defenders))
+    }
+
+    // Every unprotected attacker must belong to the same bounded pocket.
+    fn room_has_at_most_one_eye(
+        &self,
+        room: Bits,
+        defenders: Bits,
+        inside: Bits,
+        holes: Bits,
+        loose: Bits,
+        bent: Bits,
+    ) -> bool {
+        let paths = room & !inside;
+        if loose == 0 {
+            if holes.count_ones() <= 1 {
+                return true;
+            }
+            if holes.count_ones() == 2 && self.adjacent(holes) & holes == 0 {
+                return points(holes).any(|p| !self.connects_around(p, holes, paths));
+            }
+        }
+
+        // A loose attacker fixes the only possible pocket. Without one,
+        // we still require all but at most one hole to be in the pocket.
+        let mut seeds = if loose != 0 {
+            loose & loose.wrapping_neg()
+        } else {
+            holes
+        };
+        for _ in 0..2 {
+            let Some(p) = points(seeds).next() else { break };
+            let pocket = self.block(p, room & !defenders);
+            seeds &= !pocket;
+            let other = holes & !pocket;
+            if loose & !pocket != 0
+                || pocket.count_ones() > MAX_POCKET
+                || (loose == 0 && other.count_ones() > 1)
+            {
+                continue;
+            }
+            let border = self.adjacent(pocket) & !pocket;
+            if border == 0 || border & !defenders != 0 {
+                continue;
+            }
+            // Treat the pocket's bordering chains as one only for this
+            // upper bound. An exterior eye can connect to any of them.
+            if pocket != bent && !self.at_most_one_eye(pocket, pocket & loose) {
+                continue;
+            }
+            if other.count_ones() <= 1 {
+                if other == 0
+                    || !self.connects_around(other.trailing_zeros() as usize, border, paths)
+                {
+                    return true;
+                }
+                continue;
+            }
+            // With several exterior holes, require isolated false eyes.
+            // Even allowing all intruders to disappear and all other holes
+            // to be filled, each point must be needed to connect its rim.
+            return self.adjacent(other) & !defenders == 0
+                && points(other).all(|q| !self.connects_around(q, border, room));
+        }
+        false
+    }
+
+    fn connects_around(&self, point: usize, seed: Bits, paths: Bits) -> bool {
+        let keep = !(1 << point);
+        let neighbors = self.edges[point];
+        neighbors & !self.fill_until(seed & keep, paths & keep, neighbors) == 0
+    }
+
+    // A bent four counts as one eye only for a fresh minimax query.
+    // Keep ordinary board terminal checks and first-move lists independent.
     pub(super) fn corner_bent_four_dead(&self, c: Config) -> bool {
         #[cfg(test)]
         if self.bypass.bent_four {
             return false;
         }
-        let free = self.region & !c.board.occupied();
-        let n = free.count_ones();
-        if c.ban.is_some() || !matches!(n, 2 | 3) {
+        if c.ban.is_some() || c.goals == 0 {
             return false;
         }
         let defenders = c.board.stones(Side::Defense);
-        let area = self.block(free.trailing_zeros() as usize, self.on_board & !defenders);
+        let empty = self.on_board & !c.board.occupied();
+        let free = self.region & empty;
+        let top = (1 << self.width) - 1;
+        let corners =
+            (top | (top << (self.edges.len() - self.width))) & !(self.has_east & self.has_west);
+        // The corner and the first point of each arm are all non-defenders.
+        let candidates = corners & self.region & !(defenders | self.adjacent(defenders));
+        for q in points(candidates) {
+            let area = self.block(q, self.on_board & !defenders);
+            if area & !self.region != 0 || !self.bent_four_pocket(area, area & free) {
+                continue;
+            }
+            // Preserve the original shortcut even if the enclosing target
+            // itself extends outside the move area.
+            let target = self.block(c.goals.trailing_zeros() as usize, defenders);
+            if free & !area == 0
+                && c.goals & !target == 0
+                && self.adjacent(area) & !(area | target) == 0
+                && self.adjacent(target) & empty & !area == 0
+            {
+                return true;
+            }
+            let wall = self.external_stones(c.board, empty, Side::Attack);
+            if self.sealed_groups_dead(c.board, c.goals, target, wall, empty, area) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn bent_four_pocket(&self, area: Bits, free: Bits) -> bool {
         if area.count_ones() != 5
-            || free & !area != 0
-            || area & !self.region != 0
+            || !matches!(free.count_ones(), 2 | 3)
             || self.spans_opposite_edges(area)
         {
             return false;
         }
-
         // Both arms run along edges from one corner, ending before the
         // next corner. The arms have lengths 1+3 or 2+2.
         let mut corner = 0;
@@ -341,13 +373,7 @@ impl Grid {
         // A and B have two open ends. Only B (equal arms) also
         // qualifies with the corner empty and two separated attackers.
         let open_corner = free == (ends | corner) && self.adjacent(corner) & ends == 0;
-        if (free != ends && !open_corner) || c.goals == 0 {
-            return false;
-        }
-        let target = self.block(c.goals.trailing_zeros() as usize, defenders);
-        c.goals & !target == 0
-            && self.adjacent(area) & !(area | target) == 0
-            && self.adjacent(target) & !c.board.occupied() & !area == 0
+        free == ends || open_corner
     }
 
     // Rule X bounds the pocket alone. K1 also checks exterior eyes.
@@ -426,55 +452,15 @@ impl Grid {
             .is_ok_and(|i| table[i].1 & (1u64 << stones) != 0)
     }
 
-    fn target_is_enclosed(&self, target: Bits, reachable: Bits, attack_wall: Bits) -> bool {
-        // A path to a permanent defending chain would also reach an outside
-        // liberty, or leave the move region before getting there.
-        self.adjacent(reachable) & !(self.region | target | attack_wall) == 0
-    }
-
-    fn has_enough_eyes(
-        &self,
-        target: Bits,
-        room: Bits,
-        excluded: Bits,
-        has_inner_eye: bool,
-    ) -> bool {
-        let mut eyes = self.eye_candidates(target, room, excluded);
+    fn has_separate_eyes(&self, mut eyes: impl Iterator<Item = usize>) -> bool {
         let Some(first) = eyes.next() else {
             return false;
         };
-        if has_inner_eye {
-            return true;
-        }
         let Some(second) = eyes.next() else {
             return false;
         };
         // No three intersections on the square grid are pairwise adjacent.
         self.edges[first] & (1 << second) == 0 || eyes.next().is_some()
-    }
-
-    fn eye_candidates(
-        &self,
-        target: Bits,
-        room: Bits,
-        excluded: Bits,
-    ) -> impl Iterator<Item = usize> + '_ {
-        // Filling all other points starts with the same first layer around
-        // the target. Each candidate excludes only itself from that layer.
-        let reachable = target | room;
-        let first = target | (self.adjacent(target) & room);
-        points(room & !excluded).filter(move |&point| {
-            let neighbors = self.edges[point];
-            if neighbors & !first == 0 {
-                return true;
-            }
-            if neighbors & !reachable != 0 {
-                return false;
-            }
-            let keep = !(1 << point);
-            let filled = self.fill_until(first & keep, reachable & keep, neighbors);
-            neighbors & !filled == 0
-        })
     }
 
     // A bridge to the real wall surrounded by attackers is suicidal for

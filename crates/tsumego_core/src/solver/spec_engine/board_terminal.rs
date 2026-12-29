@@ -1,8 +1,8 @@
 //! Board-only life and death checks. Revisit adjudication belongs to Search::inspect.
 
 use super::{
-    closed_dame::AttackRoom, points, Bits, Board, BoardContext, Config, Grid, Placement, Result,
-    Side,
+    closed_dame::CachedTargetChain, points, Bits, Board, BoardContext, Config, Grid, Placement,
+    Result, Side,
 };
 use smallvec::SmallVec;
 
@@ -23,7 +23,7 @@ impl Grid {
         c: Config,
         placed: &Placement,
         captured: Bits,
-        attack: Option<(Bits, &mut AttackRoom)>,
+        attack: Option<(Bits, &mut CachedTargetChain)>,
     ) -> Option<Side> {
         if c.goals == 0 {
             return Some(Side::Attack);
@@ -31,7 +31,7 @@ impl Grid {
         let chain = placed.local_chain;
         let liberties = placed.liberties;
         let outside = placed.on_wall || liberties & !self.region != 0;
-        if let Some((original, room)) = attack {
+        if let Some((original, target)) = attack {
             debug_assert_eq!(c.turn, Side::Defense);
             // Captures outside the region can expose other attacking chains.
             let wall = if captured & !self.region != 0 {
@@ -42,7 +42,7 @@ impl Grid {
             #[cfg(any(test, debug_assertions))]
             assert_eq!(wall, self.current_walls(c.board)[Side::Attack as usize]);
             return self
-                .attack_encloses(c.board, c.goals, wall, original, room)
+                .attack_encloses(c.board, c.goals, wall, target)
                 .then_some(Side::Attack);
         }
         if c.turn != Side::Attack || chain & c.goals == 0 {

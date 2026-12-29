@@ -3,11 +3,10 @@ use super::{points, Bits, Board, Child, Grid, Move, Side};
 
 /// Evaluate the full move area before intersecting with the search candidates.
 /// A point is shared when it touches both this chain and the attacking wall.
-fn for_each_dame_chain(
+fn for_each_dame_chain<const WHOLE_REGION: bool>(
     grid: &Grid,
     board: Board,
     wall: Bits,
-    goals: Bits,
     candidates: Bits,
     mut visit: impl FnMut(Bits, Bits, Bits),
 ) {
@@ -20,10 +19,9 @@ fn for_each_dame_chain(
         let shared = available & grid.adjacent(chain);
         let outside = grid.on_board & !(chain | wall | shared);
         let exposed = shared & grid.adjacent(outside);
-        // All chains qualify for whole-region dame. Only the sole target
-        // gets the point test. Merged chains can carry several markers.
-        let sole_target = goals != 0 && goals & !chain == 0;
-        let excluded = if exposed != 0 && !sole_target {
+        // D1/D2 inspect each point on every chain. Only D5 needs
+        // whole components on the hypothetical board after the reply.
+        let excluded = if WHOLE_REGION && exposed != 0 {
             grid.connected(exposed, shared)
         } else {
             exposed
@@ -37,30 +35,18 @@ fn for_each_dame_chain(
 }
 
 /// Defense cannot fill dame in the reduced search, even on unmarked chains.
-pub(super) fn defensive_dame(
-    grid: &Grid,
-    board: Board,
-    wall: Bits,
-    goals: Bits,
-    region: Bits,
-) -> Bits {
+pub(super) fn defensive_dame(grid: &Grid, board: Board, wall: Bits, region: Bits) -> Bits {
     let mut omitted = 0;
-    for_each_dame_chain(grid, board, wall, goals, region, |dame, _, _| {
+    for_each_dame_chain::<false>(grid, board, wall, region, |dame, _, _| {
         omitted |= dame & region
     });
     omitted
 }
 
 /// Keep the first dame only when no other wall liberty of this chain survives.
-pub(super) fn redundant_attack_dame(
-    grid: &Grid,
-    board: Board,
-    wall: Bits,
-    goals: Bits,
-    region: Bits,
-) -> Bits {
+pub(super) fn redundant_attack_dame(grid: &Grid, board: Board, wall: Bits, region: Bits) -> Bits {
     let mut omitted = 0;
-    for_each_dame_chain(grid, board, wall, goals, region, |dame, other, _| {
+    for_each_dame_chain::<false>(grid, board, wall, region, |dame, other, _| {
         let dame = dame & region;
         let other = other & region;
         omitted |= if other == 0 { dame & (dame - 1) } else { dame };
@@ -103,23 +89,15 @@ pub(super) fn new_wall_dame(
         let mut first = board;
         first.0[Side::Attack as usize] |= bit;
         let mut found = 0;
-        // Expand complete shared regions from the affected chains. Retain D1's
-        // full-region test for unmarked chains, never the sole-target shortcut.
-        for_each_dame_chain(
-            grid,
-            first,
-            wall | bit | joined,
-            c.goals,
-            seeds,
-            |dame, _, chain| {
-                if chain & c.goals == 0 {
-                    let liberties = grid.adjacent(chain) & !first.occupied();
-                    if !liberties.is_power_of_two() {
-                        found |= dame & pending;
-                    }
+        // Expand the whole shared region even if only a seed touches y.
+        for_each_dame_chain::<true>(grid, first, wall | bit | joined, seeds, |dame, _, chain| {
+            if chain & c.goals == 0 {
+                let liberties = grid.adjacent(chain) & !first.occupied();
+                if !liberties.is_power_of_two() {
+                    found |= dame & pending;
                 }
-            },
-        );
+            }
+        });
         // Reject replies capturing old defenders. Any mutable attacker
         // bordering a found area has liberty y before the reply, so x
         // captures nothing and both orders leave identical stones.
@@ -131,6 +109,16 @@ pub(super) fn new_wall_dame(
             }
         }
     }
+    omitted
+}
+
+/// Whole-region reference for the hypothetical wall reply and eye tests.
+#[cfg(test)]
+pub(super) fn whole_dame(grid: &Grid, board: Board, wall: Bits, region: Bits) -> Bits {
+    let mut omitted = 0;
+    for_each_dame_chain::<true>(grid, board, wall, region, |dame, _, _| {
+        omitted |= dame & region;
+    });
     omitted
 }
 
@@ -218,11 +206,11 @@ mod tests {
         let wall = grid.current_walls(board)[0];
         let x = 1 << 15;
         assert_eq!(wall, 1 << 4);
-        assert_eq!(defensive_dame(&grid, board, wall, c.goals, x), 0);
+        assert_eq!(defensive_dame(&grid, board, wall, x), 0);
         assert_eq!(new_wall_dame(&grid, c, wall, x, 1 << 8), x);
         let after = grid.place(board, Side::Attack, 8).unwrap();
         assert_eq!(
-            defensive_dame(&grid, after, grid.current_walls(after)[0], c.goals, x),
+            defensive_dame(&grid, after, grid.current_walls(after)[0], x),
             x
         );
         let w = grid.place(board, Side::Defense, 15).unwrap();
@@ -275,7 +263,7 @@ mod tests {
 
     fn dame_regions(grid: &Grid, board: Board) -> Bits {
         let wall = grid.current_walls(board)[Side::Attack as usize];
-        defensive_dame(grid, board, wall, 0, grid.region)
+        whole_dame(grid, board, wall, grid.region)
     }
 
     #[test]

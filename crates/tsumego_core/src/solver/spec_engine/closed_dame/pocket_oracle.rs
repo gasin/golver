@@ -1,5 +1,5 @@
 use super::*;
-use crate::solver::spec_engine::defense_order::defensive_dame;
+use crate::solver::spec_engine::defense_order::{defensive_dame, whole_dame};
 use crate::solver::spec_engine::{Epoch, Move, Position, ProofMode, Search, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -270,7 +270,7 @@ fn a_room_spanning_opposite_sides_is_not_an_ordinary_corner() {
 }
 
 #[test]
-fn a_room_open_to_the_attack_wall_does_not_use_the_pocket_table() {
+fn an_open_room_uses_wall_fill_instead_of_the_full_pocket() {
     // . A A . W
     // D D D D W
     // W W . . W
@@ -281,7 +281,31 @@ fn a_room_open_to_the_attack_wall_does_not_use_the_pocket_table() {
     let goal = 1 << 8;
     grid.validate(board, goal).unwrap();
     grid.anchor_walls(board, goal);
-    assert!(!grid.enclosed_target_is_dead(board, goal));
+    // Only after granting the defender the wall-facing point is the
+    // three-point pocket bounded. Check the actual capture independently.
+    let neighbors = grid.adjacent(grid.current_walls(board)[0]);
+    assert!(grid.one_eye_after_wall_fill(grid.region, 6, neighbors));
+    check_literal_death(&grid, board, goal);
+    assert!(grid.enclosed_target_is_dead(board, goal));
+}
+
+fn check_literal_death(grid: &Grid, board: Board, goals: Bits) {
+    for turn in [Side::Defense, Side::Attack] {
+        let c = Config {
+            board,
+            goals,
+            turn,
+            ban: None,
+        };
+        let result = super::super::captures_against_oracle::tiny_value(
+            grid,
+            Position::root(c),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            false,
+        );
+        assert_eq!(result, Value::Dead, "{turn:?}");
+    }
 }
 
 #[test]
@@ -322,13 +346,10 @@ fn table_and_direct_shapes_use_the_same_exterior_eye_test() {
         let target = grid.block(11, board.stones(Side::Defense));
         let empty = grid.on_board & !board.occupied();
         let wall = grid.external_stones(board, empty, Side::Attack);
-        let liberties = grid.adjacent(target) & empty;
-        let (room, inner) = grid
-            .enclosure_shape(board, target, empty, liberties, wall)
-            .unwrap();
-        assert!(inner);
+        let room = grid.connected(target, (region | target) & !wall);
         let eyes = grid
-            .eye_candidates(target, room, grid.adjacent(wall))
+            .room_eye_candidates(room, grid.adjacent(wall), board.stones(Side::Defense))
+            .filter(|&p| (1 << p) & outside != 0)
             .collect::<Vec<_>>();
         assert_eq!(eyes, if open { vec![d8] } else { vec![] });
         assert_eq!(grid.enclosed_target_is_dead(board, goal), !open);
@@ -342,9 +363,16 @@ fn table_and_direct_shapes_use_the_same_exterior_eye_test() {
         let empty = grid.on_board & !board.occupied();
         let wall = grid.external_stones(board, empty, Side::Attack);
         assert_eq!(wall & (1 << d8), 0);
-        let shape = grid.enclosure_shape(board, target, empty, grid.adjacent(target) & empty, wall);
-        assert_eq!(shape, (!open).then_some((outside, true)));
-        assert_eq!(grid.enclosed_target_is_dead(board, goal), !open);
+        let possible = grid
+            .room_eye_candidates(room, grid.adjacent(wall), board.stones(Side::Defense))
+            .any(|p| p == d8);
+        assert_eq!(possible, open);
+        // Two distinct pockets contain unprotected attackers. Even if the
+        // exterior is a false eye, K1 leaves the capture to search.
+        assert!(!grid.enclosed_target_is_dead(board, goal));
+        if !open {
+            check_literal_death(&grid, board, goal);
+        }
     }
 }
 
@@ -519,7 +547,7 @@ fn corner_bent_four_excludes_other_liberties_and_other_plays() {
 // defending. Check each defending chain in turn, for both starting turns.
 // The capture oracle does not use virtual walls or eye estimates.
 #[test]
-fn suicide_bridge_and_shared_defender_deaths_allow_capture_in_small_corners() {
+fn suicide_bridge_and_room_deaths_allow_capture_in_small_corners() {
     for width in [3, 4] {
         check_enclosed_corner(width);
     }
@@ -533,9 +561,7 @@ fn check_enclosed_corner(width: usize) {
     let unanchored = grid.clone();
     let mut checked = 0;
     let mut beyond_geometry = 0;
-    let mut retained = 0;
-    let mut merged = 0;
-    let mut exterior_attacks = 0;
+    let mut excluded_defenders = 0;
     for mut code in 0..3usize.pow(region.count_ones()) {
         let mut board = Board([wall, 0]);
         for p in points(region) {
@@ -570,79 +596,52 @@ fn check_enclosed_corner(width: usize) {
                 unanchored.has_two_sealed_pockets(board, target, liberties)
             );
 
-            // Independently leave each potential eye empty, fill from the
-            // real target, then collect all liberties connected to any eye.
+            // Check pointwise and whole-region dame independently of K1.
             let neighbors = grid.adjacent(real);
             let room = grid.on_board & !(target | real);
-            let mut eyes = 0;
-            for q in points(room & !neighbors) {
-                let filled = grid.connected(target, room & !(1 << q));
-                if grid.edges[q] & !filled == 0 {
-                    eyes |= 1 << q;
-                }
-            }
+            let eyes = points(room & !neighbors)
+                .filter(|&q| {
+                    let filled = grid.connected(target, room & !(1 << q));
+                    grid.edges[q] & !filled == 0
+                })
+                .fold(0, |mask, p| mask | (1 << p));
             let shared = liberties & grid.connected(eyes, room);
-            assert_eq!(
-                grid.eye_region_liberties(target, room, liberties, neighbors),
-                shared
-            );
             // Only complete dame components are disjoint from eye-bearing
             // regions. A point omitted by the move filter may share a
             // component with an eye, but cannot be that eye itself.
-            let whole = defensive_dame(&grid, board, real, 0, region);
+            let whole = whole_dame(&grid, board, real, region);
             assert_eq!(whole & shared, 0);
-            let mut expected_dame = whole;
-            for p in points(liberties & region) {
-                if grid.edges[p] & real != 0
-                    && points(grid.edges[p] & !(target | real)).all(|q| {
-                        (1 << q) & empty & region != 0
-                            && grid.edges[q] & target != 0
-                            && grid.edges[q] & real != 0
-                    })
-                {
+            let mut expected_dame = 0;
+            for p in points(empty & region & grid.adjacent(real)) {
+                let friends = grid.edges[p] & board.stones(Side::Defense);
+                if friends == 0 {
+                    continue;
+                }
+                let chain = grid.block(
+                    friends.trailing_zeros() as usize,
+                    board.stones(Side::Defense),
+                );
+                if points(grid.edges[p] & !(chain | real)).all(|q| {
+                    (1 << q) & empty & region != 0
+                        && grid.edges[q] & chain != 0
+                        && grid.edges[q] & real != 0
+                }) {
                     expected_dame |= 1 << p;
                 }
             }
-            let omitted = defensive_dame(&grid, board, real, goal, region);
+            let omitted = defensive_dame(&grid, board, real, region);
+            assert_eq!(whole & !omitted, 0);
             assert_eq!(omitted, expected_dame);
             assert_eq!(omitted & eyes, 0);
-            let joined = grid.virtual_target(board, target, liberties, real, neighbors);
-            let mut expected = target;
-            let mut others = board.stones(Side::Defense) & !target;
-            while shared != 0 && others != 0 {
-                let chain = grid.block(others.trailing_zeros() as usize, others);
-                if shared & !grid.adjacent(chain) == 0 {
-                    expected |= chain;
-                }
-                others &= !chain;
-            }
-            assert_eq!(joined, expected);
-            let joined_liberties = grid.adjacent(joined) & empty;
-            let shape = grid.enclosure_shape(board, joined, empty, joined_liberties, real);
-            let exterior_attack =
-                shape.is_some_and(|(outside, _)| outside & board.stones(Side::Attack) != 0);
-            if protected == 0 && joined == target && !exterior_attack {
+            let excludes = grid.room_can_fit_two_eyes(area, neighbors, 0)
+                && !grid.room_can_fit_two_eyes(area, neighbors, board.stones(Side::Defense));
+            if (protected == 0 && !excludes) || !grid.enclosed_target_is_dead(board, goal) {
                 continue;
             }
-            if !grid.enclosed_target_is_dead(board, goal) {
-                continue;
-            }
-            if exterior_attack {
-                exterior_attacks += 1;
-            }
-            if joined != target {
-                retained += 1;
-                if shape.is_some()
-                    && grid
-                        .enclosure_shape(board, target, empty, liberties, real)
-                        .is_none()
-                {
-                    merged += 1;
-                }
-            }
+            excluded_defenders += usize::from(excludes);
             if protected != 0 {
                 checked += 1;
-                if grid.has_enough_eyes(target, area & !target, grid.adjacent(real), false) {
+                if !excludes {
                     beyond_geometry += 1;
                 }
             }
@@ -673,17 +672,11 @@ fn check_enclosed_corner(width: usize) {
             }
         }
     }
-    eprintln!(
-        "{width}x3 suicide bridge deaths: {checked}, beyond geometric check: {beyond_geometry}"
-    );
-    eprintln!("{width}x3 deaths with shared defenders: {retained}, virtual shapes: {merged}");
-    eprintln!("{width}x3 deaths with removable exterior attackers: {exterior_attacks}");
-    assert!(beyond_geometry > 0 && retained > 0 && merged > 0 && exterior_attacks > 0);
+    assert!(checked > 0 && beyond_geometry > 0 && excluded_defenders > 0);
 }
 
-// Verify L2 using full placements and captures. There are no outside
-// liberties. The defender waits on a pass, and always joins the real
-// target in reply to a local move. Each pair strictly grows the target.
+// Read local attacks after filling outside liberties.
+// Each reply must join the real target, so every pair grows it.
 fn survives_local_attacks(grid: &Grid, board: Board, goal: Bits) -> bool {
     let target = board.stones(Side::Defense);
     let liberties = grid.adjacent(target) & !board.occupied();

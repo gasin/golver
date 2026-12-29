@@ -244,7 +244,7 @@ impl BoardContext {
             return 0;
         }
         if c.turn == Side::Defense {
-            let dame = defense_order::defensive_dame(&self.grid, c.board, attack, c.goals, region);
+            let dame = defense_order::defensive_dame(&self.grid, c.board, attack, region);
             // An eye fill can matter to another target.
             return if c.goals.is_power_of_two() {
                 dame | defense_order::small_target_eyes(&self.grid, c.board, c.goals)
@@ -258,7 +258,7 @@ impl BoardContext {
         if empty == 0 || empty.is_power_of_two() {
             return 0;
         }
-        defense_order::redundant_attack_dame(&self.grid, c.board, attack, c.goals, region)
+        defense_order::redundant_attack_dame(&self.grid, c.board, attack, region)
     }
 
     #[cfg(test)]
@@ -316,7 +316,7 @@ impl BoardContext {
         // for a different opposing chain.
         let mut captures = OpponentCaptures::default();
         let mut forced_connections = None;
-        let mut room = closed_dame::AttackRoom::default();
+        let mut target = closed_dame::CachedTargetChain::default();
         let plays = points(region & !c.board.occupied()).filter_map(move |q| {
             if !ko_enabled && c.ban == Some(q as u8) {
                 return None;
@@ -377,7 +377,7 @@ impl BoardContext {
                 config,
                 &placement,
                 captured,
-                check_death.then_some((walls[Side::Attack as usize], &mut room)),
+                check_death.then_some((walls[Side::Attack as usize], &mut target)),
             );
             Some(BoardMove {
                 movement: Move::Play(q),
@@ -512,13 +512,7 @@ mod wall_dame_tests {
                     found[0] += 1;
                     expected |= 1 << x;
                 } else if grid.place(b, Side::Defense, x) == Some(after)
-                    && defense_order::defensive_dame(
-                        grid,
-                        b,
-                        grid.current_walls(b)[0],
-                        c.goals,
-                        1 << x,
-                    ) != 0
+                    && defense_order::whole_dame(grid, b, grid.current_walls(b)[0], 1 << x) != 0
                 {
                     found[1] += 1;
                     expected |= 1 << x;
@@ -564,8 +558,7 @@ mod wall_dame_tests {
                 if b.stones(Side::Defense) != white {
                     continue;
                 }
-                let dame =
-                    defense_order::defensive_dame(g, b, g.current_walls(b)[0], c.goals, region);
+                let dame = defense_order::whole_dame(g, b, g.current_walls(b)[0], region);
                 for x in points(kept & !(1 << y)) {
                     let Some(w) = g.place(board, Side::Defense, x) else {
                         continue;
