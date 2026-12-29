@@ -13,11 +13,18 @@ smallvec = "1.15"
 thiserror = "2"
 
 [features]
-# All feature combinations use the same rules. These flags only tune search.
-default = ["rho-dfpn", "rho-lazy", "rho-reuse"]
+default = ["rho-dfpn", "rho-lazy", "rho-reuse", "wall-dame-areas"]
+# Experimental defensive pruning after a hypothetical wall reply.
+wall-dame = []
+wall-dame-areas = ["wall-dame"]
+
+# These flags only tune the auxiliary search.
 # Independent switches so threshold reuse can be measured separately.
 rho-lazy = []
 rho-reuse = []
 rho-dfpn = []
 # Reuse certified no-escape subtrees during free capture proofs.
 rho-safety = ["rho-dfpn"]
+
+[dev-dependencies]
+serde_json = "1"

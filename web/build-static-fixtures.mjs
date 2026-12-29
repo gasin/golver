@@ -25,6 +25,7 @@ const existing = await readdir(examples);
 const displayValue = v => Array.isArray(v) ? `Ko(${v.join(',')})` : v;
 const index = [];
 const published = new Set();
+let continuations = 0;
 
 // Exercise the same Wasm entry point used when switching from Edit to Analyze.
 // A changed diagnostic must not silently fall back to a generic error.
@@ -103,6 +104,22 @@ const rulings = {
 
 for (const fixture of fixtures) {
   const { id, title, value, initial } = fixture;
+  const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
+  // Fixed continuations are regressions only. Publishing their starting
+  // diagrams with the values after replay would describe a different game.
+  if (fixture.prefix) {
+    const { board, turn, targets, move_points, prefix } = fixture;
+    const setup = JSON.stringify({
+      size: board.length, turn, targets, move_points,
+      board: [...board.join('')].map(color => color === '.' ? null : { color, fixed: false }),
+    });
+    const replayed = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), 'initial-values'));
+    assert.equal(replayed.result, Array.isArray(value) ? 'Ko' : value, id);
+    assert.deepEqual(replayed.ko, Array.isArray(value) ? value : null, id);
+    assert.deepEqual(Object.fromEntries(replayed.initial), expectedMoves, id);
+    continuations++;
+    continue;
+  }
   const sgf = fixture.sgf ?? await readFile(fixture.source, 'utf8');
   const canonical = JSON.parse(wasm.preview_sgf(sgf, undefined, false));
   const setup = JSON.stringify(editorSetup(canonical));
@@ -120,7 +137,6 @@ for (const fixture of fixtures) {
     assert.equal(result.spec_version, specVersion);
   }
   assert.deepEqual(readDiagram(initialValues.sgf), editorSetup(canonical), id);
-  const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
   assert.equal(notifiedMoves.length, Object.keys(expectedMoves).length, `${id} initial value notifications`);
   assert.deepEqual(Object.fromEntries(notifiedMoves), expectedMoves, `${id} initial value notifications`);
   for (const [prefix, outcome, ruling, rho] of rulings[id] ?? []) {
@@ -236,3 +252,4 @@ for (const file of existing) {
 }
 await writeFile(resolve(examples, 'index.json'), JSON.stringify(index, null, 2) + '\n');
 console.log(`Verified all three modes for ${index.length} current-spec fixtures in Wasm${native ? ' and native CLI' : ''}`);
+console.log(`Verified ${continuations} fixed continuations in Wasm`);

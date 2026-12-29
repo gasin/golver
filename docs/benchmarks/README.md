@@ -10,6 +10,8 @@ The [public suite](../../fixtures/benchmarks/spec-v2.json) contains 21 positions
 
 The [v1 snapshot](spec-v1-three-modes.json) remains available for historical comparisons. The input diagrams are unchanged. Compare v2 runs against the v2 baseline. The baseline predates the final specification revision.
 
+See [wall-reply pruning](wall-dame.md) for a comparison of D4 and D5 against the same solver with both rules disabled.
+
 ## Reproduce the comparison
 
 Run in a POSIX shell from the root of a Git checkout with Rust and Python 3.11 or later. The benchmark records the commit and refuses to overwrite a snapshot. Use a fresh directory for each comparison.

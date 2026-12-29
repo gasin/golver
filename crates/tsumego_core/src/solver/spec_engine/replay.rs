@@ -107,6 +107,20 @@ impl Search<'_> {
         Ok((p.config, legal, result))
     }
 
+    #[cfg(test)]
+    pub(in crate::solver) fn candidates_after(
+        &mut self,
+        root: Config,
+        moves: &[Move],
+    ) -> Vec<Move> {
+        let (p, _, end) = self.replay(root, moves, &mut Vec::new()).unwrap();
+        assert!(end.is_none());
+        self.board
+            .generate_children(p.config, p.ko_enabled)
+            .map(|child| child.movement)
+            .collect()
+    }
+
     fn replay(
         &mut self,
         root: Config,

@@ -154,6 +154,10 @@ pub(super) struct Grid {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Bypass {
     pub(super) moves: bool,
+    #[cfg(feature = "wall-dame")]
+    pub(super) wall_dame: bool,
+    #[cfg(feature = "wall-dame-areas")]
+    pub(super) wall_dame_areas: bool,
     pub(super) regions: bool,
     pub(super) enclosure: bool,
     pub(super) bent_four: bool,
