@@ -119,16 +119,16 @@ export function renderValues(size, moves, evaluations, settledKo, ruling) {
     move.scope = 'row';
     move.textContent = point === 'pass' ? t('パス', 'Pass') : boardCoordinate(point, size);
     const score = row.insertCell();
-    const ko = /^Ko\(([^)]+)\)$/.exec(value)?.[1];
+    const ko = value.ko;
     if (ko) {
       score.append(t('コウ ', 'Ko '));
-      for (const [i, field] of koFields(ko.split(',')).entries()) {
+      for (const [i, field] of koFields(ko).entries()) {
         const part = document.createElement('span');
         part.textContent = ['μ ', ' · ρ ', ' · β '][i] + field;
         score.append(part);
       }
     } else {
-      score.textContent = outcome(value);
+      score.textContent = outcome(value.result);
     }
     row.prepend(move);
     return row;

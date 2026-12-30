@@ -769,10 +769,7 @@ fn an_upper_bound_of_dead_is_an_exact_cached_value() {
     let evaluated = search.board.metrics.rule_states;
     assert_eq!(search.dfpn_value(p, &mut Epoch::default()), Ok(Value::Dead));
     assert_eq!(search.board.metrics.rule_states, evaluated);
-    assert_eq!(
-        search.entries.winner(0, usize::from(p.ko_enabled)),
-        Some(Side::Attack)
-    );
+    assert_eq!(search.entries.winner(0), Some(Side::Attack));
 }
 
 #[test]

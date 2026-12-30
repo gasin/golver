@@ -7,6 +7,7 @@ mod board_builder;
 mod board_context;
 mod board_graph;
 mod board_order;
+mod board_proofs;
 mod board_terminal;
 mod closed_dame;
 mod cnn_order;
@@ -15,11 +16,13 @@ mod dfpn;
 mod entry_cache;
 mod epoch;
 mod eye_order;
+mod grid;
 mod history;
 mod initial_values;
 mod move_generation;
 mod move_hints;
 mod move_targets;
+mod normalization;
 mod replay;
 mod reply_history;
 mod rho;
@@ -28,8 +31,8 @@ mod spatial_order;
 mod training;
 use board_builder::{BoardBuilder, RootGoal};
 use board_context::BoardContext;
-use board_graph::BoardProof;
 use board_order::BoardExamples;
+use board_proofs::BoardProof;
 use cnn_order::MoveOrder;
 pub use cnn_order::{MoveRanker, OrderExamples, DEFAULT_CNN_MIN_CANDIDATES};
 use entry_cache::EntryCache;
@@ -220,455 +223,6 @@ impl OpponentCaptures {
             .iter()
             .filter(|&&(last, _)| last == liberty)
             .fold(0, |all, &(_, chain)| all | chain)
-    }
-}
-
-impl Grid {
-    pub(super) fn contains_move_point(&self, point: usize) -> bool {
-        point < Bits::BITS as usize && self.region & (1 << point) != 0
-    }
-
-    pub(super) fn new(
-        width: usize,
-        height: usize,
-        region: Bits,
-    ) -> std::result::Result<Self, &'static str> {
-        let size = width.checked_mul(height).ok_or("invalid size")?;
-        if size == 0 || size > 128 || width > 26 || height > 26 {
-            return Err("reference grid needs 1–128 intersections and SGF coordinates");
-        }
-        if size < 128 && region >> size != 0 {
-            return Err("region is outside grid");
-        }
-        let mut edges = vec![0; size];
-        let mut has_west = 0;
-        let mut has_east = 0;
-        for (i, neighbors) in edges.iter_mut().enumerate() {
-            if i % width > 0 {
-                *neighbors |= 1 << (i - 1);
-                has_west |= 1 << i;
-            }
-            if i % width + 1 < width {
-                *neighbors |= 1 << (i + 1);
-                has_east |= 1 << i;
-            }
-            if i >= width {
-                *neighbors |= 1 << (i - width);
-            }
-            if i + width < size {
-                *neighbors |= 1 << (i + width);
-            }
-        }
-        let on_board = Bits::MAX >> (Bits::BITS as usize - size);
-        let diagonals = (0..size)
-            .map(|p| {
-                let bit = 1u128 << p;
-                let horizontal = ((bit & has_west) >> 1) | ((bit & has_east) << 1);
-                ((horizontal << width) | (horizontal >> width)) & on_board
-            })
-            .collect();
-        Ok(Self {
-            diagonals,
-            edges,
-            region,
-            width,
-            on_board,
-            has_west,
-            has_east,
-            walls: [Wall::default(); 2],
-            terminal_area: None,
-            #[cfg(test)]
-            bypass: Bypass::default(),
-        })
-    }
-
-    pub(super) fn anchor_walls(&mut self, board: Board, goals: Bits) {
-        // These outside liberties can never be filled. Every initial chain
-        // touching one is permanent, even at its points inside the move area.
-        let outside_air = self.on_board & !self.region & !board.occupied();
-        self.walls = board.0.map(|stones| {
-            let permanent = self.connected(self.adjacent(outside_air) & stones, stones);
-            Wall {
-                stones: permanent,
-                adjacent: self.adjacent(permanent),
-            }
-        });
-        let permanent = self.walls[0].stones | self.walls[1].stones;
-        let open = self.on_board & !(permanent | outside_air);
-        let target_area = self.connected(goals & open, open);
-        // A move in another component cannot touch a mutable target-side
-        // chain. A chain spanning components through a wall is already safe.
-        self.terminal_area =
-            (self.region & open & !target_area != 0).then_some(target_area | permanent);
-    }
-
-    /// Canonicalize the back of an attacking wall at a fresh interval.
-    /// Keep any component that can still affect a target or external air.
-    fn project_sealed_area(&self, c: Config) -> Config {
-        #[cfg(test)]
-        if self.bypass.regions {
-            return c;
-        }
-        let empty = self.on_board & !c.board.occupied();
-        let outside = empty & !self.region;
-        if outside == 0 || c.goals == 0 {
-            return c;
-        }
-        let wall = self.external_stones(c.board, empty, Side::Attack);
-        let open = self.on_board & !(wall | outside);
-        // A capture of one of several targets can leave a ko ban in
-        // the detached area. Its recapture point must stay empty.
-        let ban = c.ban.map_or(0, |q| 1 << q);
-        let seeds = c.goals | ban | !self.region | self.adjacent(outside);
-        let local = self.connected(seeds & open, open);
-        // Encode the entire sealed side as solid wall. Its shape behind
-        // the boundary disappears, but the boundary still has a path to
-        // outside air, even when its original connecting stones were hidden.
-        let sealed = open & !local;
-        let board = Board([
-            c.board.stones(Side::Attack) | sealed,
-            c.board.stones(Side::Defense) & !sealed,
-        ]);
-        Config { board, ..c }
-    }
-
-    fn terminal_key(&self, config: Config) -> (Board, Bits) {
-        #[cfg(test)]
-        if self.bypass.regions {
-            return (config.board, config.goals);
-        }
-        let area = self.terminal_area.unwrap_or(Bits::MAX);
-        (
-            Board(config.board.0.map(|stones| stones & area)),
-            config.goals,
-        )
-    }
-
-    fn current_walls(&self, board: Board) -> [Bits; 2] {
-        let empty = self.on_board & !board.occupied();
-        [Side::Attack, Side::Defense].map(|side| self.external_stones(board, empty, side))
-    }
-
-    fn region_with_walls(&self, config: Config, walls: [Bits; 2]) -> Bits {
-        let outside = self.on_board & !config.board.occupied() & !self.region;
-        #[cfg(test)]
-        if self.bypass.regions {
-            return self.region;
-        }
-        if outside == 0 {
-            return self.region;
-        }
-        let walls = walls[0] | walls[1];
-        // Removable stones can leave a path open once they are captured.
-        let open = self.on_board & !(outside | walls);
-        self.region & self.connected(config.goals & open, open)
-    }
-
-    fn external_stones(&self, board: Board, empty: Bits, side: Side) -> Bits {
-        let stones = board.stones(side);
-        let anchored = self.walls[side as usize].stones;
-        if stones == anchored {
-            return anchored;
-        }
-        self.connected(
-            anchored | (self.adjacent(empty & !self.region) & stones),
-            stones,
-        )
-    }
-
-    fn forced_connections(&self, c: Config, walls: [Bits; 2]) -> Bits {
-        let empty = self.on_board & !c.board.occupied();
-        let defense =
-            walls[Side::Defense as usize] | self.connected(c.goals, c.board.stones(Side::Defense));
-        let attack = walls[Side::Attack as usize];
-        let protected = [attack, defense];
-        let own = protected[c.turn as usize];
-        let opponent = protected[c.turn.other() as usize];
-        if own == 0 || opponent == 0 {
-            return 0;
-        }
-
-        // Look backwards from our protected chains through empty points
-        // bordering the opposing protected chains. Capturing a chain that
-        // touches this set must extend a protected chain or fill a path to ours.
-        let forced = self.region & empty & self.adjacent(opponent);
-        let connected = self.connected(self.adjacent(own) & forced, forced);
-        connected | self.adjacent(connected)
-    }
-
-    #[inline(always)]
-    fn adjacent(&self, block: Bits) -> Bits {
-        if self.on_board <= u64::MAX as Bits {
-            return Bits::from(self.neighbors64(block as u64) & self.on_board as u64);
-        }
-        self.neighbors128(block) & self.on_board
-    }
-
-    // Like neighbors64, leave masking the last row to the caller.
-    #[inline]
-    fn neighbors128(&self, block: Bits) -> Bits {
-        // Grid::new caps the width at 26. Tell the compiler the shift
-        // cannot move a full 64-bit word, even on a two-word board.
-        let stride = self.width & 63;
-        ((block & self.has_west) >> 1)
-            | ((block & self.has_east) << 1)
-            | (block >> stride)
-            | (block << stride)
-    }
-
-    // The caller masks out the row below the board.
-    #[inline]
-    fn neighbors64(&self, block: u64) -> u64 {
-        ((block & self.has_west as u64) >> 1)
-            | ((block & self.has_east as u64) << 1)
-            | (block >> self.width)
-            | (block << self.width)
-    }
-
-    fn block(&self, p: usize, side: Bits) -> Bits {
-        // The neighbor table gives the first expansion for a single seed.
-        let seed = 1 << p;
-        let neighbors = self.edges[p] & side;
-        if neighbors == 0 {
-            return seed;
-        }
-        self.connected(seed | neighbors, side)
-    }
-
-    #[inline]
-    fn connected(&self, block: Bits, side: Bits) -> Bits {
-        self.fill_until(block, side, 0)
-    }
-
-    // A nonzero goal permits an early return once all requested points
-    // are reached. With no goal the caller needs the entire component.
-    #[inline(always)]
-    fn fill_until(&self, mut block: Bits, side: Bits, goal: Bits) -> Bits {
-        let allowed = side & self.on_board;
-        if (block | allowed | goal) <= u64::MAX as Bits {
-            let mut reached = block as u64;
-            loop {
-                let next = reached | (self.neighbors64(reached) & allowed as u64);
-                if next == reached || (goal != 0 && goal as u64 & !next == 0) {
-                    return Bits::from(next);
-                }
-                reached = next;
-            }
-        }
-        loop {
-            let next = block | (self.neighbors128(block) & allowed);
-            if next == block || (goal != 0 && goal & !next == 0) {
-                return next;
-            }
-            block = next;
-        }
-    }
-
-    fn place(&self, b: Board, side: Side, p: usize) -> Option<Board> {
-        self.place_with_liberties(b, side, p)
-            .map(|placement| placement.board)
-    }
-
-    fn place_with_liberties(&self, mut b: Board, side: Side, p: usize) -> Option<Placement> {
-        let bit = 1 << p;
-        if bit & self.region & !b.occupied() == 0 {
-            return None;
-        }
-        let own = side as usize;
-        let opp = side.other() as usize;
-        b.0[own] |= bit;
-        let opponent_wall = self.walls[opp];
-        let mut candidates =
-            self.edges[p] & b.0[opp] & !opponent_wall.stones & !opponent_wall.adjacent;
-        // All other opposing blocks keep their liberties on a valid board.
-        while let Some(q) = points(candidates).next() {
-            let block = self.block(q, b.0[opp] & !opponent_wall.stones);
-            candidates &= !block;
-            if block & opponent_wall.adjacent == 0 && self.adjacent(block) & !b.occupied() == 0 {
-                b.0[opp] &= !block;
-            }
-        }
-        self.finish_placement(b, side, p)
-    }
-
-    fn finish_placement(&self, b: Board, side: Side, p: usize) -> Option<Placement> {
-        let own_wall = self.walls[side as usize];
-        let local_chain = self.block(p, b.stones(side) & !own_wall.stones);
-        let on_wall = local_chain & own_wall.adjacent != 0;
-        let liberties = self.adjacent(local_chain) & !b.occupied();
-        (on_wall || liberties != 0).then_some(Placement {
-            board: b,
-            local_chain,
-            liberties,
-            on_wall,
-        })
-    }
-
-    fn has_two_sealed_pockets(&self, board: Board, target: Bits, liberties: Bits) -> bool {
-        self.sealed_life::<false>(board, target, liberties)
-    }
-
-    fn sealed_life<const LOCAL_REPLIES: bool>(
-        &self,
-        board: Board,
-        target: Bits,
-        liberties: Bits,
-    ) -> bool {
-        // Each pocket is bounded entirely by the target and the board edge.
-        // While the target survives, filling the last liberty in either pocket
-        // leaves the attackers inside it with no liberties.
-        let attackers = board.stones(Side::Attack);
-        let wall = self.walls[Side::Attack as usize];
-        // A vacancy bordering anything outside the pocket and target
-        // cannot start a sealed pocket. Keep it traversable: a flood
-        // from elsewhere must still see the opening on its boundary.
-        let inside = liberties | (attackers & !wall.stones);
-        let outside = self.on_board & !(inside | target);
-        let mut remaining = liberties & !self.adjacent(outside);
-        let mut found = false;
-        while let Some(point) = points(remaining).next() {
-            let pocket = self.block(point, inside);
-            remaining &= !pocket;
-            if self.adjacent(pocket) & !(pocket | target) == 0 {
-                if found || (LOCAL_REPLIES && self.live_pocket(target, pocket, pocket & attackers))
-                {
-                    return true;
-                }
-                found = true;
-            }
-        }
-        false
-    }
-
-    fn touches_multiple_edges(&self, region: Bits) -> bool {
-        let top = (1 << self.width) - 1;
-        let bottom = top << (self.edges.len() - self.width);
-        [!self.has_west, !self.has_east, top, bottom]
-            .into_iter()
-            .filter(|&edge| edge & region != 0)
-            .nth(1)
-            .is_some()
-    }
-
-    fn shared_eye_joins(
-        &self,
-        board: Board,
-        target: Bits,
-        liberties: Bits,
-    ) -> impl Iterator<Item = Placement> + '_ {
-        let empty = self.on_board & !board.occupied();
-        let defenders = board.stones(Side::Defense);
-        let pairs = liberties & self.adjacent(liberties) & self.region;
-        #[cfg(test)]
-        let pairs = if self.bypass.shared_eye { 0 } else { pairs };
-        points(pairs).filter_map(move |first| {
-            let second = self.edges[first] & empty;
-            if !second.is_power_of_two() || second & pairs == 0 || second < 1 << first {
-                return None;
-            }
-            let second_point = second.trailing_zeros() as usize;
-            let pair = (1 << first) | second;
-            if self.edges[second_point] & empty != 1 << first || self.touches_multiple_edges(pair) {
-                return None;
-            }
-            let partner_boundary = self.adjacent(pair) & !(pair | target);
-            if partner_boundary == 0 || partner_boundary & !defenders != 0 {
-                return None;
-            }
-            let partner = self.block(partner_boundary.trailing_zeros() as usize, defenders);
-            if partner_boundary & !partner != 0 || pair & !self.adjacent(partner) != 0 {
-                return None;
-            }
-
-            // One attacking move cannot remove either chain or occupy both
-            // points. The defender can join at the other point, capturing an
-            // intruder if present and preserving the shared eye.
-            self.place_with_liberties(board, Side::Defense, first)
-        })
-    }
-
-    fn joined_chain_has_board_life(&self, joined: Placement) -> bool {
-        joined.on_wall
-            || joined.liberties & !self.region != 0
-            || self.has_two_sealed_pockets(joined.board, joined.local_chain, joined.liberties)
-    }
-
-    // Test whether a defending chain can be captured before any other chain
-    // needs to be removed. Consider the attacking blocks after filling its
-    // liberties. Any block with no other liberty needs the final capture to
-    // stay on the board, so at most one such block can be filled.
-    fn can_fill_liberties(&self, board: Board, liberties: Bits) -> bool {
-        if liberties.is_power_of_two() {
-            return true;
-        }
-        let wall = self.walls[Side::Attack as usize];
-        let attack_after = (board.stones(Side::Attack) | liberties) & !wall.stones;
-        let empty_after = !board.occupied() & !liberties;
-        // A liberty beside surviving air or the wall cannot belong to
-        // a sealed chain. Two sealed chains require two remaining seeds.
-        // Flood through all liberties so these air routes stay visible.
-        let mut rest = liberties & !(wall.adjacent | self.adjacent(empty_after & self.on_board));
-        if rest & rest.wrapping_sub(1) == 0 {
-            return true;
-        }
-        let mut sealed = false;
-        while let Some(q) = points(rest).next() {
-            let block = self.block(q, attack_after);
-            rest &= !block;
-            if block & wall.adjacent == 0 && self.adjacent(block) & empty_after == 0 {
-                if sealed {
-                    return false;
-                }
-                sealed = true;
-            }
-        }
-        true
-    }
-
-    // Apply the result of the certified filling sequence. Defending chains
-    // never gain stones, so they are removed whole and never split or merge.
-    fn fill_liberties(&self, mut board: Board, liberties: Bits) -> Board {
-        board.0[Side::Attack as usize] |= liberties;
-        let empty_after = !board.occupied();
-        let wall = self.walls[Side::Defense as usize];
-        let mut affected =
-            self.adjacent(liberties) & board.stones(Side::Defense) & !wall.stones & !wall.adjacent;
-        while let Some(q) = points(affected).next() {
-            let block = self.block(q, board.stones(Side::Defense) & !wall.stones);
-            affected &= !block;
-            if block & wall.adjacent == 0 && self.adjacent(block) & empty_after == 0 {
-                board.0[Side::Defense as usize] &= !block;
-            }
-        }
-        board
-    }
-
-    pub(super) fn validate(
-        &self,
-        b: Board,
-        targets: Bits,
-    ) -> std::result::Result<(), &'static str> {
-        let size = self.edges.len();
-        if b.0[0] & b.0[1] != 0 || (size < 128 && b.occupied() >> size != 0) {
-            return Err("invalid stone placement");
-        }
-        if targets == 0 || targets & !b.stones(Side::Defense) != 0 {
-            return Err("targets must be nonempty defending stones");
-        }
-        for stones in b.0 {
-            let mut unseen = stones;
-            while let Some(q) = points(unseen).next() {
-                let block = self.block(q, stones);
-                unseen &= !block;
-                if self.adjacent(block) & !b.occupied() == 0 {
-                    return Err("initial block has no liberties");
-                }
-                if (block & targets).count_ones() > 1 {
-                    return Err("a target block has multiple representatives");
-                }
-            }
-        }
-        Ok(())
     }
 }
 
@@ -988,7 +542,7 @@ impl<'a> Search<'a> {
 
     fn accepted_proof(&self, p: Position, epoch: &Epoch) -> Option<BoardProof> {
         let id = p.node?;
-        epoch.proofs(self.graph(), p.ko_enabled).current(id)
+        epoch.proofs(self.graph(), p.allows_paid_ko()).current(id)
     }
 
     fn immediate_board_win(&mut self, p: Position, children: &mut [Child]) -> Result<Option<Move>> {
@@ -1030,13 +584,12 @@ impl<'a> Search<'a> {
         losses: &mut [bool; 129],
     ) -> Option<Move> {
         let mover = p.config.turn;
-        let phase = usize::from(p.ko_enabled);
-        let mut proofs = epoch.proofs(self.graph.as_deref()?, p.ko_enabled);
+        let mut proofs = epoch.proofs(self.graph.as_deref()?, p.allows_paid_ko());
         for child in children {
             let Some(node) = child.node else { continue };
             let reset = child.resets_history(epoch);
-            let cached = if reset {
-                self.entries.winner(node, phase)
+            let cached = if reset && p.allows_paid_ko() {
+                self.entries.winner(node)
             } else {
                 None
             };
@@ -1192,7 +745,7 @@ impl<'a> Search<'a> {
                 movement != child.movement
                     || Some(movement) == hint
                     || p.config.turn != Side::Attack
-                    || !child.can_be_captured_in_reply(&self.board.grid, p.ko_enabled)
+                    || !child.can_be_captured_in_reply(&self.board.grid, p.allows_paid_ko())
             });
             let mut priority = self.candidate_order(p.config, child, hint, reply);
             // A capturable defending chain can turn a useful reply on a
@@ -1205,7 +758,7 @@ impl<'a> Search<'a> {
                         | CandidateOrder::Capture
                         | CandidateOrder::Ordinary
                 )
-                && child.can_be_captured_in_reply(&self.board.grid, p.ko_enabled)
+                && child.can_be_captured_in_reply(&self.board.grid, p.allows_paid_ko())
             {
                 priority = CandidateOrder::CapturableDefense;
             }

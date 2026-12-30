@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SolverWorker, VariationCache } from './solver-session.js';
+import { hasCurrentValues, SolverWorker, VariationCache } from './solver-session.js';
 
-const complete = { result: 'Ko', initial: [['pass', 'Dead']], legal_moves: [null] };
+const complete = { result: 'Ko', initial: [['pass', {result: 'Dead'}]], legal_moves: [null] };
 
 test('cache keys include the starting setup and ordered history with passes', () => {
   const cache = new VariationCache();
@@ -24,7 +24,7 @@ test('reuse terminal rulings but never a partial evaluation or failed search', (
     { legal_moves: [null] },
     { ...complete, result: 'Unknown' },
     { ...complete, search_work: { memory_limited: true } },
-    { result: 'Ko', initial: null, legal_moves: [null], initial_progress: [['pass', 'Dead']] },
+    { result: 'Ko', initial: null, legal_moves: [null], initial_progress: [['pass', {result: 'Dead'}]] },
   ]) {
     cache.save('setup', [null], preview);
     assert.equal(cache.get('setup', [null]), undefined);
@@ -43,7 +43,7 @@ test('evict the least recently visited variation', () => {
   assert.equal(cache.get('1', ['ba']), undefined);
 });
 
-test('reuse warmed workers independently and ignore errors from a retired worker', t => {
+function mockWorker(t) {
   const previous = globalThis.Worker;
   t.after(() => {
     if (previous === undefined) delete globalThis.Worker;
@@ -55,6 +55,10 @@ test('reuse warmed workers independently and ignore errors from a retired worker
     postMessage(data) { this.messages.push(data); }
     terminate() { this.terminated = true; }
   };
+}
+
+test('reuse warmed workers independently and ignore errors from a retired worker', t => {
+  mockWorker(t);
   const board = new SolverWorker();
   const analysis = new SolverWorker();
   board.warm(256);
@@ -76,4 +80,74 @@ test('reuse warmed workers independently and ignore errors from a retired worker
   assert.notEqual(analysis.get(), replacement);
   assert.equal(board.get(), b);
   assert.ok(!b.terminated);
+});
+
+test('only current progress is accepted and abort leaves the board worker running', async t => {
+  mockWorker(t);
+  const board = new SolverWorker();
+  const analysis = new SolverWorker();
+  const foreground = board.get();
+  const worker = analysis.get();
+  const controller = new AbortController();
+  const received = [];
+  const pending = analysis.request({ calculate: true }, {
+    signal: controller.signal, onProgress: entry => received.push(entry),
+  });
+  const {id} = worker.messages[0];
+  const initialValue = ['bb', {result: 'Alive'}];
+  const notify = id => worker.dispatchEvent(new MessageEvent('message', {data: {id, initialValue}}));
+  notify(id + 1);
+  notify(id);
+  controller.abort();
+  await assert.rejects(pending, {name: 'AbortError'});
+  notify(id);
+  assert.deepEqual(received, [initialValue]);
+  assert(worker.terminated);
+  assert.equal(board.get(), foreground);
+  assert(!foreground.terminated);
+  assert.notEqual(analysis.get(), worker);
+});
+
+test('successful requests clear the abort listener and a timeout retires the worker', async t => {
+  mockWorker(t);
+  const slot = new SolverWorker();
+  const worker = slot.get();
+  const controller = new AbortController();
+  const pending = slot.request({}, {signal: controller.signal});
+  const data = {id: worker.messages[0].id, reusable: true, preview: complete};
+  worker.dispatchEvent(new MessageEvent('message', {data}));
+  assert.deepEqual(await pending, data);
+  controller.abort();
+  assert.equal(slot.get(), worker);
+  await assert.rejects(slot.request({}, {timeLimit: 0}), {name:'TimeoutError'});
+  assert(worker.terminated);
+});
+
+test('retiring a worker settles pending requests without waiting for the timeout', async t => {
+  mockWorker(t);
+  const slot = new SolverWorker();
+  const worker = slot.get();
+  const first = slot.request({}, {timeLimit: 100});
+  const second = slot.request({}, {timeLimit: 100});
+  worker.dispatchEvent(new MessageEvent('message', {data: {id: worker.messages[0].id, reusable: false}}));
+  await Promise.all([first, assert.rejects(second, {name: 'AbortError'})]);
+  const replacement = slot.get();
+  const pending = slot.request({}, {timeLimit: 100});
+  worker.dispatchEvent(new Event('error'));
+  assert.equal(slot.get(), replacement);
+  replacement.dispatchEvent(new Event('error'));
+  await assert.rejects(pending, /worker failed/);
+});
+
+test('require structured initial values and five exact fractions before reusing a result', () => {
+  const ko = {result:'Ko', ko:['1/2','-1/2','2','0','-1/4']};
+  const old = {...ko, ko:ko.ko.slice(0, 4)};
+  const solved = {...ko, initial:[['aa', ko], ['pass', {result:'Dead', ko:null}]]};
+  assert(hasCurrentValues(solved));
+  assert(hasCurrentValues({result:'Alive', initial:[]}));
+  assert(!hasCurrentValues({...solved, ...old}));
+  for (const value of ['Dead', old, {result:'Unknown'}, {...ko, ko:['1/0','0','0','0','0']}]) {
+    assert(!hasCurrentValues({...solved, initial:[['aa', value]]}));
+  }
+  assert(!hasCurrentValues({...solved, initial:null}));
 });

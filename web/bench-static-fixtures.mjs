@@ -16,7 +16,7 @@ const results = [];
 for (const fixture of fixtures) {
   const sgf = await readFile(new URL(fixture.url, output), 'utf8');
   const setup = editorSetup(JSON.parse(wasm.preview_sgf(sgf, undefined, false)));
-  const { turn, target } = setup;
+  const { turn, targets } = setup;
   const input = JSON.stringify(setup);
   const samples = [];
   // One untimed calculation warms up the same code path before measuring it.
@@ -36,7 +36,7 @@ for (const fixture of fixtures) {
     fixture: fixture.url,
     title: fixture.title,
     turn,
-    target,
+    targets,
     result: fixture.result,
     ...fixture.search_work,
     median_ms: Number(median.toFixed(3)),

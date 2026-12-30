@@ -140,7 +140,7 @@ impl Shape {
     // The solver tracks all markers from this root throughout the game.
     pub fn joint_setup(self) -> Setup {
         let mut setup = self.single_setup();
-        setup.targets.extend(
+        setup.problem.targets.extend(
             groups(self.black)
                 .filter(|group| group & bit(self.target) == 0)
                 .map(point),
@@ -177,9 +177,8 @@ impl Shape {
             problem: Problem {
                 board,
                 to_play: self.turn,
-                target: self.target,
+                targets: vec![self.target],
             },
-            targets: vec![self.target],
             move_points: Some(points(self.area()).collect()),
         }
     }

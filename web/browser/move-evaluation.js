@@ -1,9 +1,13 @@
+import { compareValues } from './initial-values.js';
+
 export function moveEvaluation(preview, value, defense) {
   const loss = defense ? 'Dead' : 'Alive';
-  if (value === loss) return 'loss';
-  // With incomplete analysis only a win can already be called a best move.
-  const best = preview.initial == null ? (defense ? 'Alive' : 'Dead')
-    : preview.result === 'Ko' && preview.ko ? `Ko(${preview.ko.join(',')})` : preview.result;
-  if (value === best) return 'best';
-  if (value.startsWith('Ko(')) return 'ko';
+  if (value.result === loss) return 'loss';
+  // During a partial search only an outright win is known to be optimal.
+  if (preview.initial == null) {
+    if (value.result === (defense ? 'Alive' : 'Dead')) return 'best';
+  } else if (compareValues(value, preview) === 0) {
+    return 'best';
+  }
+  if (value.result === 'Ko') return 'ko';
 }

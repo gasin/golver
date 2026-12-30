@@ -71,7 +71,7 @@ function requestPosition(request) {
 
 function createWorker() {
   const w = new Worker('../../v2/practice/worker.js', {type:'module'});
-  w.onerror = () => { if (worker === w) error(); };
+  w.onmessageerror = w.onerror = () => { if (worker === w) error(); };
   let replyReady;
   w.onmessage = async ({data}) => {
     // A trial move may finish after returning to practice or starting a new line.
@@ -116,6 +116,8 @@ function createWorker() {
 }
 
 function error(reason) {
+  // A stopped worker cannot process Reset. requestPosition restores the setup on retry.
+  stopWorker();
   busy = false;
   failed = true;
   announce(reason === 'version'

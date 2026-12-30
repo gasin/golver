@@ -1,12 +1,12 @@
 // A path consists of SGF coordinates and null for pass. The caller must
 // evaluate the whole path from the original setup, including ko history.
-import { initialValueText } from './initial-values.js';
+import { compareValues } from './initial-values.js';
 
 export function bestMoves(position) {
   const { result, initial } = position;
   if (!['Alive', 'Dead', 'Ko'].includes(result) || !Array.isArray(initial)
       || (position.legal_moves && position.legal_moves.length !== initial.length)
-      || initial.some(([, value]) => value === 'Unknown')) {
+      || initial.some(([, value]) => !['Alive', 'Dead', 'Ko'].includes(value?.result))) {
     throw new Error('Incomplete move evaluation');
   }
   if (position.legal_moves) {
@@ -15,8 +15,7 @@ export function bestMoves(position) {
       throw new Error('Inconsistent move evaluation');
     }
   }
-  const value = initialValueText(position);
-  const moves = initial.filter(([, v]) => v === value).map(([m]) => m === 'pass' ? null : m);
+  const moves = initial.filter(([, v]) => compareValues(v, position) === 0).map(([m]) => m === 'pass' ? null : m);
   if (initial.length && !moves.length) throw new Error('No move preserves the value');
   return moves;
 }

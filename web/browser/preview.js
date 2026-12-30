@@ -6,15 +6,14 @@ import {
   renderBoardCoordinates, renderResult, renderTurn, renderValues, settledMessage, stoneColor,
 } from './analysis-ui.js';
 import { bindMobileLayout } from './mobile.js';
-import {
-  calculateInitialValues as readInitialValues, initialValueText, orderedInitialValues,
-} from './initial-values.js';
+import { calculateInitialValues as readInitialValues } from './split-search.js';
+import { orderedInitialValues } from './initial-values.js';
 import {
   boardCoordinate, boardIndex, connectedPoints, distinctTargets, editorSetup, sgfPoint, toggleTarget,
 } from './setup.js';
 import { moveEvaluation } from './move-evaluation.js';
 import { readLink, readSavedProblems } from './problem.js';
-import { SolverWorker, VariationCache } from './solver-session.js';
+import { hasCurrentValues, SolverWorker, VariationCache } from './solver-session.js';
 import { bindTransfer } from './transfer.js';
 
 const specVersion = document.querySelector('meta[name="tsumego-spec"]')?.content;
@@ -69,7 +68,6 @@ const boardWorker = new SolverWorker();
 const analysisWorker = new SolverWorker();
 const variations = new VariationCache();
 let activeCalculation = null;
-let requestId = 0;
 let branchBase = null;
 let branchMoves = [];
 let editOrigin = null;
@@ -264,68 +262,31 @@ function warmWorkers() {
   analysisWorker.warm(limit);
 }
 
-function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
-  if (signal?.aborted) return Promise.reject(signal.reason);
-  const id = ++requestId;
-  const limit = Number(memoryLimit.value);
-  return new Promise((resolve, reject) => {
-    const unavailable = () => t('ソルバを読み込めませんでした。もう一度お試しください。', 'Could not load the solver. Please try again.');
-    // Split retries can also request a board replay under the analysis signal.
-    const slot = signal ? analysisWorker : boardWorker;
-    let activeWorker;
-    try {
-      activeWorker = slot.get();
-    } catch {
-      reject(new DisplayError(unavailable()));
-      return;
-    }
-
-    const timeoutMs = Math.min(timeLimit, input.calculate ? 120_000 : 30_000);
-    const timeout = setTimeout(() => restart(t('処理が時間切れになりました。もう一度お試しください。', 'The request timed out. Please try again.')), timeoutMs);
-
-    function finish(error, preview) {
-      clearTimeout(timeout);
-      signal?.removeEventListener('abort', onAbort);
-      activeWorker.removeEventListener('message', onMessage);
-      activeWorker.removeEventListener('error', onError);
-      if (error) reject(error);
-      else resolve(preview);
-    }
-    function restart(message) {
-      slot.discard(activeWorker);
-      finish(new DisplayError(message));
-    }
-    function onMessage({ data }) {
-      if (data.id !== id) return;
-      if (data.initialValue) {
-        onProgress?.(data.initialValue);
-        return;
-      }
-      if (!data.reusable) slot.discard(activeWorker);
-      if (data.memoryLimit !== undefined && input.calculate) {
-        finish(null, {
-          ...current, move_points: [...points], initial: null,
-          result: input.solveMode === 'value' ? 'Unknown' : (current.result ?? 'Unknown'),
-          search_work: { memory_limited: true, memory_limit_mib: data.memoryLimit },
-        });
-        return;
-      }
-      finish(data.error && new DisplayError(solverError(data.error, language)), data.preview);
-    }
-    function onError() { restart(unavailable()); }
-    function onAbort() {
-      slot.discard(activeWorker);
-      finish(signal.reason);
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
-    activeWorker.addEventListener('message', onMessage);
-    activeWorker.addEventListener('error', onError);
-    try {
-      activeWorker.postMessage({ id, ...input, memoryLimit: limit, specVersion });
-    } catch {
-      restart(unavailable());
-    }
-  });
+async function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
+  // Split retries can request a board replay under the analysis signal.
+  const slot = signal ? analysisWorker : boardWorker;
+  let data;
+  try {
+    data = await slot.request({ ...input, memoryLimit: Number(memoryLimit.value), specVersion },
+      { signal, timeLimit, onProgress });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new DisplayError(error.name === 'TimeoutError'
+      ? t('処理が時間切れになりました。もう一度お試しください。', 'The request timed out. Please try again.')
+      : t('ソルバを読み込めませんでした。もう一度お試しください。', 'Could not load the solver. Please try again.'));
+  }
+  if (data.memoryLimit !== undefined && input.calculate) {
+    return {
+      ...current, move_points: [...points], initial: null,
+      result: input.solveMode === 'value' ? 'Unknown' : (current.result ?? 'Unknown'),
+      search_work: { memory_limited: true, memory_limit_mib: data.memoryLimit },
+    };
+  }
+  if (data.error) throw new DisplayError(solverError(data.error, language));
+  if (data.preview.initial != null && !hasCurrentValues(data.preview)) {
+    throw new DisplayError(solverError('ページを再読み込みしてください。', language));
+  }
+  return data.preview;
 }
 
 // When the result table shrinks mid-search, keep enough space below the
@@ -397,7 +358,7 @@ function showInitialValue(entry) {
   if (current.initial_progress.some(([point]) => point === move)) return;
   current.initial_progress = [...current.initial_progress, entry];
   renderInitialValues();
-  const evaluation = moveEvaluation(current, initialValueText(value), defending(current));
+  const evaluation = moveEvaluation(current, value, defending(current));
   if (move === 'pass') {
     markPass(playPass, evaluation);
     return;
@@ -639,8 +600,8 @@ async function loadFixture(fixture) {
     if (!response.ok) throw new Error();
     if (solution) {
       const saved = await response.json();
-      if (specVersion && saved.spec_version === specVersion) return saved;
-      // A cached result from another version can contain four ko fields
+      if (specVersion && saved.spec_version === specVersion && hasCurrentValues(saved)) return saved;
+      // A cached result may contain string values, four ko fields
       // and obsolete legal moves. Reuse only the setup and solve it again.
       sgf = saved.sgf;
     } else {

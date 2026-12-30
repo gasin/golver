@@ -5,8 +5,8 @@ use crate::types::{Color, Point};
 use crate::Board;
 
 /// One-character cell representation: `.` empty, `X`/`O` stone, `x`/`o` fixed stone.
-fn cell_char(board: &Board, p: Point, target: Option<Point>) -> char {
-    let is_target = target == Some(p);
+fn cell_char(board: &Board, p: Point, targets: &[Point]) -> char {
+    let is_target = targets.contains(&p);
     match board.cell(p).and_then(|c| c) {
         None => '.',
         Some(s) => {
@@ -28,6 +28,10 @@ fn cell_char(board: &Board, p: Point, target: Option<Point>) -> char {
 /// Formats the board as text with coordinates. Target stone is shown as X/O;
 /// fixed stones as x/o. Column labels a–s, row labels 1–19.
 pub fn format_board(board: &Board, target: Option<Point>) -> String {
+    format_targets(board, target.as_slice())
+}
+
+fn format_targets(board: &Board, targets: &[Point]) -> String {
     let n = board.size as usize;
     let row_width = if n >= 10 { 2 } else { 1 };
     let mut out = String::new();
@@ -46,7 +50,7 @@ pub fn format_board(board: &Board, target: Option<Point>) -> String {
         for x in 0..board.size {
             let p = Point::new(x, y);
             out.push(' ');
-            out.push(cell_char(board, p, target));
+            out.push(cell_char(board, p, targets));
         }
         out.push('\n');
     }
@@ -55,10 +59,16 @@ pub fn format_board(board: &Board, target: Option<Point>) -> String {
 
 /// Formats a full problem: board + legend (TR=, MA=, PL=).
 pub fn format_problem(problem: &Problem) -> String {
-    let mut out = format_board(&problem.board, Some(problem.target));
+    let mut out = format_targets(&problem.board, &problem.targets);
     out.push_str(&format!(
         "TR={}  PL={}\n",
-        problem.target.to_sgf(),
+        problem
+            .targets
+            .iter()
+            .copied()
+            .map(Point::to_sgf)
+            .collect::<Vec<_>>()
+            .join(","),
         problem.to_play.as_str()
     ));
     let fixed: Vec<String> = (0..problem.board.size)

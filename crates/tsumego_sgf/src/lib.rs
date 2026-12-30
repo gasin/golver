@@ -13,7 +13,6 @@ use tsumego_core::{Board, Color, Point, Problem, Stone, ValidationError};
 /// SGF input for the explicit-domain solver. Each TR marks an initial target.
 pub struct Setup {
     pub problem: Problem,
-    pub targets: Vec<Point>,
     pub move_points: Option<Vec<Point>>,
 }
 
@@ -27,7 +26,7 @@ impl Setup {
         tsumego_core::solver::tsumego_spec::Game::new(
             &self.problem.board,
             self.problem.to_play,
-            &self.targets,
+            &self.problem.targets,
             points,
         )
     }
@@ -78,7 +77,9 @@ pub fn parse_setup(s: &str) -> Result<Setup, LoadProblemError> {
     }
 
     let to_play = root.player.ok_or(ValidationError::PlayerMissing)?;
-    let &target = root.target.first().ok_or(ValidationError::TargetMissing)?;
+    if root.target.is_empty() {
+        return Err(ValidationError::TargetMissing.into());
+    }
     if root
         .target
         .iter()
@@ -101,9 +102,8 @@ pub fn parse_setup(s: &str) -> Result<Setup, LoadProblemError> {
         problem: Problem {
             board,
             to_play,
-            target,
+            targets: root.target,
         },
-        targets: root.target,
         move_points: root.move_points,
     })
 }

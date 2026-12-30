@@ -196,15 +196,29 @@ pub(super) struct Position {
     pub(super) config: Config,
     // Present when configurations and transitions come from the prepared graph.
     pub(super) node: Option<u32>,
-    // Main-game play always allows paid recaptures. Board proofs also test free moves alone.
+    // Only the differential tests run a whole game with free moves alone.
+    #[cfg(test)]
     pub(super) ko_enabled: bool,
     pub(super) history: History,
 }
 
 impl Position {
+    // v2 allows paid recaptures throughout the main game. Auxiliary proofs
+    // restrict moves independently and never consult the main-game caches.
+    pub(super) fn allows_paid_ko(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.ko_enabled
+        }
+        #[cfg(not(test))]
+        {
+            true
+        }
+    }
+
     /// Preserve the trained model's channel layout. Passes always count in v2.
     pub(super) fn model_phase(self) -> usize {
-        1 + 2 * usize::from(self.ko_enabled)
+        1 + 2 * usize::from(self.allows_paid_ko())
             + 4 * usize::from(self.config.turn == super::Side::Defense)
     }
 
@@ -212,6 +226,7 @@ impl Position {
         Self {
             config,
             node: None,
+            #[cfg(test)]
             ko_enabled: true,
             history: History::default(),
         }
@@ -223,8 +238,9 @@ impl Position {
             node: successor.node,
             history: self
                 .history
-                .step(self.config, successor.movement, self.ko_enabled),
-            ..self
+                .step(self.config, successor.movement, self.allows_paid_ko()),
+            #[cfg(test)]
+            ko_enabled: self.ko_enabled,
         }
     }
 
@@ -241,7 +257,9 @@ impl Position {
         }
 
         let movement = Move::Play(usize::from(reply));
-        let history = self.history.step(self.config, movement, self.ko_enabled);
+        let history = self
+            .history
+            .step(self.config, movement, self.allows_paid_ko());
         let end = Self {
             history,
             ..previous

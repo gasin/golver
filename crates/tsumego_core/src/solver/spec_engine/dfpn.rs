@@ -74,7 +74,7 @@ impl Branch {
             };
             return search
                 .board
-                .legal_child(p.config, p.ko_enabled, movement)
+                .legal_child(p.config, p.allows_paid_ko(), movement)
                 .expect("generated move survives suspension");
         };
         let offset = self.offset.expect("graph branch has a parent edge");
@@ -101,6 +101,13 @@ impl Branch {
 struct Samples {
     tried: Vec<Child>,
     observed: Vec<Observation>,
+}
+
+// Ordering inputs used only on the first visit, never stored on suspension.
+struct FrameOrder {
+    previous: Option<Move>,
+    reply: Option<Move>,
+    disproof: u64,
 }
 
 struct Frame {
@@ -340,7 +347,7 @@ impl Search<'_> {
         let mut shortcut = None;
         if pending.is_none()
             && !reset
-            && parent.ko_enabled
+            && parent.allows_paid_ko()
             && matches!(child.movement, Move::Play(pt) if parent.config.ban == Some(pt as u8))
         {
             shortcut = epoch
@@ -492,6 +499,141 @@ impl Search<'_> {
         None
     }
 
+    // Training data is emitted once the comparison at the parent closes.
+    fn record_samples(
+        &mut self,
+        p: Position,
+        samples: &Samples,
+        reply: Option<Move>,
+        winning_ordinary: bool,
+    ) {
+        if winning_ordinary {
+            if let Some(order) = &mut self.move_order {
+                order.record(
+                    p,
+                    &samples.tried,
+                    self.board.grid.region,
+                    self.hints.get(p),
+                    reply,
+                );
+            }
+        }
+        if let Some(examples) = &mut self.board_examples {
+            examples.record(
+                BoardInput::new(&self.board.grid, p, self.board.grid.region),
+                p,
+                &samples.observed,
+                None,
+            );
+        }
+    }
+
+    // Only a fresh visit orders children and collects training probes.
+    // A suspended frame retains its priors, sibling suggestion and samples.
+    fn open_frame(
+        &mut self,
+        p: Position,
+        epoch: &Epoch,
+        q: &Question,
+        mut children: Vec<Child>,
+        losses: &[bool; 129],
+        order: FrameOrder,
+    ) -> Result<Frame> {
+        let FrameOrder {
+            previous,
+            reply,
+            disproof,
+        } = order;
+        let side = p.config.turn;
+        let priorities = self.candidate_priorities(p, epoch, &children, self.hints.get(p), reply);
+        let tier = |c: &Child| priorities[move_slot(c.movement)];
+        children.sort_by_key(tier);
+        let start = children.partition_point(|c| tier(c) < CandidateOrder::Ordinary);
+        let end = children.partition_point(|c| tier(c) <= CandidateOrder::Ordinary);
+        let width = children.len();
+        if self.move_targets.is_some() && p.history.ply > 0 {
+            self.collect_move_targets(p, epoch, &children)?;
+        }
+        if self.board_examples.is_some() {
+            self.probe_order(p, epoch, &children[start..end], q);
+        }
+        let ordinary = &mut children[start..end];
+        let mut unranked = 0..0;
+        if ordinary.len() > 1 {
+            let promoted = if self.threat_order {
+                self.prefer_threat_points(p.config, ordinary)
+            } else {
+                0
+            };
+            let promoted = if promoted == 0
+                && self
+                    .similar_order
+                    .as_ref()
+                    .is_some_and(|order| order.prefer(&self.board.grid, p, ordinary, losses))
+            {
+                1
+            } else {
+                promoted
+            };
+            let candidates = &mut ordinary[promoted..];
+            // An unopened child contributes exactly one to the sum.
+            // No move will be selected on this visit if it already
+            // meets the disproof threshold.
+            let defer = start + promoted > 0 || width as u64 >= disproof;
+            if defer && candidates.len() > 1 {
+                unranked = start + promoted..end;
+            } else {
+                self.rank_ordinary(p, candidates, previous, None);
+            }
+        }
+        // One step in the original order costs one local branching
+        // factor. This estimate disappears after the first expansion.
+        let scores = previous.and_then(|m| self.reply_history.scores(side, m));
+        let collect = self
+            .move_order
+            .as_ref()
+            .is_some_and(|order| order.collecting())
+            || self
+                .board_examples
+                .as_ref()
+                .is_some_and(|examples| examples.wants_observations(p));
+        Ok(Frame {
+            samples: collect.then(Box::default),
+            open: children
+                .into_iter()
+                .enumerate()
+                .map(|(i, child)| Branch {
+                    // Maximum prior is 1 + 128 * 129.
+                    prior: (1 + i * width) as u16,
+                    offset: child.edge_offset,
+                    slot: move_slot(child.movement) as u8,
+                    tier: tier(&child),
+                    score: if unranked.contains(&i) {
+                        scores.map_or(0, |r| r[move_slot(child.movement)])
+                    } else {
+                        0
+                    },
+                    pending: None,
+                })
+                .collect(),
+            // The first prior is one and unopened priors are sorted.
+            numbers: Numbers {
+                proof: 1,
+                disproof: width as u64,
+            },
+            choice: 0,
+            second: if width == 1 {
+                u64::MAX
+            } else {
+                1 + width as u64
+            },
+            best: None,
+            witness: None,
+            sibling: None,
+            unranked,
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn df_search(
         &mut self,
@@ -510,126 +652,51 @@ impl Search<'_> {
         let extend = matches!(q.pivot, Value::Ko(_)) || q.pivot == board_result(side);
         // Allocate a box only on the first suspension and resume it in place.
         let mut first_frame = None;
-        let frame =
-            if let Some(f) = pending.as_deref_mut() {
-                if f.open.len() > 1 {
-                    if let Some((m, v)) = self.refresh_suspended(p, epoch, f) {
-                        self.hints.record(p, m);
-                        if q.wins(side, v) {
-                            *reply = Some(m);
-                        }
-                        return Ok(Some(v));
-                    }
-                }
-                f
-            } else {
-                if let Some(m) = self.expand_demand(p, true)? {
-                    *reply = Some(m);
+        let frame = if let Some(f) = pending.as_deref_mut() {
+            if f.open.len() > 1 {
+                if let Some((m, v)) = self.refresh_suspended(p, epoch, f) {
                     self.hints.record(p, m);
-                    return Ok(Some(board_result(side)));
-                }
-                let mut children = self.expanded_children(p);
-                let mut losses = [false; 129];
-                if let Some(m) = self
-                    .immediate_board_win(p, &mut children)?
-                    .or_else(|| self.prove_children(p, epoch, &children, &mut losses))
-                {
-                    *reply = Some(m);
-                    self.hints.record(p, m);
-                    return Ok(Some(board_result(side)));
-                }
-                children.retain(|c| !losses[move_slot(c.movement)]);
-                if children.is_empty() {
-                    return Ok(Some(board_result(side.other())));
-                }
-                let priorities =
-                    self.candidate_priorities(p, epoch, &children, self.hints.get(p), *reply);
-                let tier = |c: &Child| priorities[move_slot(c.movement)];
-                children.sort_by_key(tier);
-                let start = children.partition_point(|c| tier(c) < CandidateOrder::Ordinary);
-                let end = children.partition_point(|c| tier(c) <= CandidateOrder::Ordinary);
-                let width = children.len();
-                if self.move_targets.is_some() && p.history.ply > 0 {
-                    self.collect_move_targets(p, epoch, &children)?;
-                }
-                if self.board_examples.is_some() {
-                    self.probe_order(p, epoch, &children[start..end], q);
-                }
-                let ordinary = &mut children[start..end];
-                let mut unranked = 0..0;
-                if ordinary.len() > 1 {
-                    let promoted = if self.threat_order {
-                        self.prefer_threat_points(p.config, ordinary)
-                    } else {
-                        0
-                    };
-                    let promoted = if promoted == 0
-                        && self.similar_order.as_ref().is_some_and(|order| {
-                            order.prefer(&self.board.grid, p, ordinary, &losses)
-                        }) {
-                        1
-                    } else {
-                        promoted
-                    };
-                    let candidates = &mut ordinary[promoted..];
-                    // An unopened child contributes exactly one to the sum.
-                    // No move will be selected on this visit if it already
-                    // meets the disproof threshold.
-                    let defer = start + promoted > 0 || width as u64 >= limit.disproof;
-                    if defer && candidates.len() > 1 {
-                        unranked = start + promoted..end;
-                    } else {
-                        self.rank_ordinary(p, candidates, previous, None);
+                    if q.wins(side, v) {
+                        *reply = Some(m);
                     }
+                    return Ok(Some(v));
                 }
-                // One step in the original order costs one local branching
-                // factor. This estimate disappears after the first expansion.
-                let scores = previous.and_then(|m| self.reply_history.scores(side, m));
-                let collect = self
-                    .move_order
-                    .as_ref()
-                    .is_some_and(|order| order.collecting())
-                    || self
-                        .board_examples
-                        .as_ref()
-                        .is_some_and(|examples| examples.wants_observations(p));
-                first_frame = Some(Frame {
-                    samples: collect.then(Box::default),
-                    open: children
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, child)| Branch {
-                            // Maximum prior is 1 + 128 * 129.
-                            prior: (1 + i * width) as u16,
-                            offset: child.edge_offset,
-                            slot: move_slot(child.movement) as u8,
-                            tier: tier(&child),
-                            score: if unranked.contains(&i) {
-                                scores.map_or(0, |r| r[move_slot(child.movement)])
-                            } else {
-                                0
-                            },
-                            pending: None,
-                        })
-                        .collect(),
-                    // The first prior is one and unopened priors are sorted.
-                    numbers: Numbers {
-                        proof: 1,
-                        disproof: width as u64,
-                    },
-                    choice: 0,
-                    second: if width == 1 {
-                        u64::MAX
-                    } else {
-                        1 + width as u64
-                    },
-                    best: None,
-                    witness: None,
-                    sibling: None,
-                    unranked,
-                });
-                first_frame.as_mut().unwrap()
-            };
+            }
+            f
+        } else {
+            if let Some(m) = self.expand_demand(p, true)? {
+                *reply = Some(m);
+                self.hints.record(p, m);
+                return Ok(Some(board_result(side)));
+            }
+            let mut children = self.expanded_children(p);
+            let mut losses = [false; 129];
+            if let Some(m) = self
+                .immediate_board_win(p, &mut children)?
+                .or_else(|| self.prove_children(p, epoch, &children, &mut losses))
+            {
+                *reply = Some(m);
+                self.hints.record(p, m);
+                return Ok(Some(board_result(side)));
+            }
+            children.retain(|c| !losses[move_slot(c.movement)]);
+            if children.is_empty() {
+                return Ok(Some(board_result(side.other())));
+            }
+            first_frame = Some(self.open_frame(
+                p,
+                epoch,
+                q,
+                children,
+                &losses,
+                FrameOrder {
+                    previous,
+                    reply: *reply,
+                    disproof: limit.disproof,
+                },
+            )?);
+            first_frame.as_mut().unwrap()
+        };
         loop {
             let Some((i, child_limit)) = frame.choose(limit, extend) else {
                 if let Some(f) = first_frame {
@@ -663,26 +730,9 @@ impl Search<'_> {
                         samples.observed.extend(Observation::new(m, v, q, 0));
                     }
                     let win = q.wins(side, v);
-                    if win && b.tier == CandidateOrder::Ordinary {
-                        if let Some(order) = &mut self.move_order {
-                            order.record(
-                                p,
-                                &samples.tried,
-                                self.board.grid.region,
-                                self.hints.get(p),
-                                *reply,
-                            );
-                        }
-                    }
+                    let winning_ordinary = win && b.tier == CandidateOrder::Ordinary;
                     if win || frame.open.len() == 1 {
-                        if let Some(examples) = &mut self.board_examples {
-                            examples.record(
-                                BoardInput::new(&self.board.grid, p, self.board.grid.region),
-                                p,
-                                &samples.observed,
-                                None,
-                            );
-                        }
+                        self.record_samples(p, samples, *reply, winning_ordinary);
                     }
                 }
                 if q.wins(side, v) {

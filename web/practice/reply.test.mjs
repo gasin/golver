@@ -23,12 +23,14 @@ function compile(tree) {
 }
 
 test('accept all exact ties including pass and compare all five ko components', () => {
+  const same = {result: 'Ko', ko: ['0', '-1/2', '0', '0', '1/4']};
+  const worse = {result: 'Ko', ko: ['0', '-1/2', '0', '0', '-1/4']};
   const state = {
-    result: 'Ko', ko: ['0', '-1/2', '0', '0', '1/4'],
-    initial: [['cc', 'Ko(0,-1/2,0,0,1/4)'], ['dd', 'Ko(0,-1/2,0,0,-1/4)'], ['pass', 'Ko(0,-1/2,0,0,1/4)']],
+    ...same,
+    initial: [['cc', same], ['dd', worse], ['pass', same]],
   };
   assert.deepEqual(bestMoves(state), ['cc', null]);
-  assert.throws(() => bestMoves({ ...state, initial: [['cc', 'Unknown']] }));
+  assert.throws(() => bestMoves({ ...state, initial: [['cc', {result:'Unknown'}]] }));
   assert.throws(() => bestMoves({ ...state, initial: [], legal_moves: [null] }));
 });
 
@@ -101,7 +103,7 @@ test('only break ties by immediate settlement after a mistake, including a pass'
   assert.equal(chooseReply([null], true, () => assert.fail()), null);
   assert.throws(() => chooseReply([], true, () => true));
   assert.throws(() => bestMoves({
-    result:'Alive', legal_moves:['aa',null], initial:[['aa','Alive'],['aa','Alive']],
+    result:'Alive', legal_moves:['aa',null], initial:[['aa',{result:'Alive'}],['aa',{result:'Alive'}]],
   }));
 });
 
@@ -193,11 +195,11 @@ test('analysis separates each reply without changing practice history or grading
 
 test('analysis uses the same move colors as the solver for either side', () => {
   const ko = {result:'Ko', ko:['0','1','0','0','0'], initial:[]};
-  assert.equal(moveEvaluation(ko, 'Ko(0,1,0,0,0)', true), 'best');
-  assert.equal(moveEvaluation(ko, 'Ko(0,0,0,0,0)', true), 'ko');
-  assert.equal(moveEvaluation({result:'Alive',initial:[]}, 'Alive', false), 'loss');
-  assert.equal(moveEvaluation({result:'Dead',initial:[]}, 'Dead', true), 'loss');
-  assert.equal(moveEvaluation({result:'Dead',initial:[]}, 'Dead', false), 'best');
+  assert.equal(moveEvaluation(ko, ko, true), 'best');
+  assert.equal(moveEvaluation(ko, {result:'Ko', ko:['0','0','0','0','0']}, true), 'ko');
+  assert.equal(moveEvaluation({result:'Alive',initial:[]}, {result:'Alive'}, false), 'loss');
+  assert.equal(moveEvaluation({result:'Dead',initial:[]}, {result:'Dead'}, true), 'loss');
+  assert.equal(moveEvaluation({result:'Dead',initial:[]}, {result:'Dead'}, false), 'best');
 });
 
 test('practice links restore changed replies, passes and grades without replacing moves', () => {
@@ -235,7 +237,7 @@ test('only analysis accepts partial scores and orders them for the player to mov
   };
   const partial = evaluatedMoves(state, 'B', true);
   assert.equal(partial.incomplete, true);
-  assert.deepEqual(partial.initial, [['ab','Dead'], ['pass','Ko(0,1,0,0,0)'], ['aa','Alive']]);
+  assert.deepEqual(partial.initial, [state.initial_progress[2], state.initial_progress[1], state.initial_progress[0]]);
   assert.deepEqual([...partial.marks], [['ab','best'], ['pass','ko'], ['aa','loss']]);
   assert.equal(partial.best, undefined);
   assert.throws(() => evaluatedMoves(state, 'B', false), /Incomplete move evaluation/);
@@ -250,4 +252,18 @@ test('a search with no scored moves differs from a settled position', () => {
   const settled = {...state, legal_moves:[], initial:[]};
   assert.equal(evaluatedMoves(settled, 'B', true).incomplete, false);
   assert.deepEqual(evaluatedMoves(settled, 'B', false).best, []);
+});
+
+test('full book verification catches a new tied pass after the opening', () => {
+  const answer = {id:'tie', first:'aa', value:'Alive'};
+  const plan = {value:{result:'Alive'}, book:{'':['aa'], aa:['ab'], aaab:[]}, shortest:['aa','ab']};
+  function replay(path, mode) {
+    const legal_moves = [['aa'], ['ab', null], []][path.length];
+    const initial = mode && legal_moves.map(m => [m ?? 'pass', plan.value]);
+    return {legal_moves, initial, result:'Alive'};
+  }
+  checkBook(answer, plan, replay, 1);
+  assert.throws(() => checkBook(answer, plan, replay, 1, true), /tie at aa/);
+  plan.book.aa.push(null);
+  checkBook(answer, plan, replay, 1, true);
 });

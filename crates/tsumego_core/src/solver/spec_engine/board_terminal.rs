@@ -88,6 +88,152 @@ impl Grid {
     }
 }
 
+impl Grid {
+    pub(super) fn has_two_sealed_pockets(
+        &self,
+        board: Board,
+        target: Bits,
+        liberties: Bits,
+    ) -> bool {
+        self.sealed_life::<false>(board, target, liberties)
+    }
+
+    pub(super) fn sealed_life<const LOCAL_REPLIES: bool>(
+        &self,
+        board: Board,
+        target: Bits,
+        liberties: Bits,
+    ) -> bool {
+        // Each pocket is bounded entirely by the target and the board edge.
+        // While the target survives, filling the last liberty in either pocket
+        // leaves the attackers inside it with no liberties.
+        let attackers = board.stones(Side::Attack);
+        let wall = self.walls[Side::Attack as usize];
+        // A vacancy bordering anything outside the pocket and target
+        // cannot start a sealed pocket. Keep it traversable: a flood
+        // from elsewhere must still see the opening on its boundary.
+        let inside = liberties | (attackers & !wall.stones);
+        let outside = self.on_board & !(inside | target);
+        let mut remaining = liberties & !self.adjacent(outside);
+        let mut found = false;
+        while let Some(point) = points(remaining).next() {
+            let pocket = self.block(point, inside);
+            remaining &= !pocket;
+            if self.adjacent(pocket) & !(pocket | target) == 0 {
+                if found || (LOCAL_REPLIES && self.live_pocket(target, pocket, pocket & attackers))
+                {
+                    return true;
+                }
+                found = true;
+            }
+        }
+        false
+    }
+
+    fn touches_multiple_edges(&self, region: Bits) -> bool {
+        let top = (1 << self.width) - 1;
+        let bottom = top << (self.edges.len() - self.width);
+        [!self.has_west, !self.has_east, top, bottom]
+            .into_iter()
+            .filter(|&edge| edge & region != 0)
+            .nth(1)
+            .is_some()
+    }
+
+    pub(super) fn shared_eye_joins(
+        &self,
+        board: Board,
+        target: Bits,
+        liberties: Bits,
+    ) -> impl Iterator<Item = Placement> + '_ {
+        let empty = self.on_board & !board.occupied();
+        let defenders = board.stones(Side::Defense);
+        let pairs = liberties & self.adjacent(liberties) & self.region;
+        #[cfg(test)]
+        let pairs = if self.bypass.shared_eye { 0 } else { pairs };
+        points(pairs).filter_map(move |first| {
+            let second = self.edges[first] & empty;
+            if !second.is_power_of_two() || second & pairs == 0 || second < 1 << first {
+                return None;
+            }
+            let second_point = second.trailing_zeros() as usize;
+            let pair = (1 << first) | second;
+            if self.edges[second_point] & empty != 1 << first || self.touches_multiple_edges(pair) {
+                return None;
+            }
+            let partner_boundary = self.adjacent(pair) & !(pair | target);
+            if partner_boundary == 0 || partner_boundary & !defenders != 0 {
+                return None;
+            }
+            let partner = self.block(partner_boundary.trailing_zeros() as usize, defenders);
+            if partner_boundary & !partner != 0 || pair & !self.adjacent(partner) != 0 {
+                return None;
+            }
+
+            // One attacking move cannot remove either chain or occupy both
+            // points. The defender can join at the other point, capturing an
+            // intruder if present and preserving the shared eye.
+            self.place_with_liberties(board, Side::Defense, first)
+        })
+    }
+
+    pub(super) fn joined_chain_has_board_life(&self, joined: Placement) -> bool {
+        joined.on_wall
+            || joined.liberties & !self.region != 0
+            || self.has_two_sealed_pockets(joined.board, joined.local_chain, joined.liberties)
+    }
+
+    // Test whether a defending chain can be captured before any other chain
+    // needs to be removed. Consider the attacking blocks after filling its
+    // liberties. Any block with no other liberty needs the final capture to
+    // stay on the board, so at most one such block can be filled.
+    pub(super) fn can_fill_liberties(&self, board: Board, liberties: Bits) -> bool {
+        if liberties.is_power_of_two() {
+            return true;
+        }
+        let wall = self.walls[Side::Attack as usize];
+        let attack_after = (board.stones(Side::Attack) | liberties) & !wall.stones;
+        let empty_after = !board.occupied() & !liberties;
+        // A liberty beside surviving air or the wall cannot belong to
+        // a sealed chain. Two sealed chains require two remaining seeds.
+        // Flood through all liberties so these air routes stay visible.
+        let mut rest = liberties & !(wall.adjacent | self.adjacent(empty_after & self.on_board));
+        if rest & rest.wrapping_sub(1) == 0 {
+            return true;
+        }
+        let mut sealed = false;
+        while let Some(q) = points(rest).next() {
+            let block = self.block(q, attack_after);
+            rest &= !block;
+            if block & wall.adjacent == 0 && self.adjacent(block) & empty_after == 0 {
+                if sealed {
+                    return false;
+                }
+                sealed = true;
+            }
+        }
+        true
+    }
+
+    // Apply the result of the certified filling sequence. Defending chains
+    // never gain stones, so they are removed whole and never split or merge.
+    pub(super) fn fill_liberties(&self, mut board: Board, liberties: Bits) -> Board {
+        board.0[Side::Attack as usize] |= liberties;
+        let empty_after = !board.occupied();
+        let wall = self.walls[Side::Defense as usize];
+        let mut affected =
+            self.adjacent(liberties) & board.stones(Side::Defense) & !wall.stones & !wall.adjacent;
+        while let Some(q) = points(affected).next() {
+            let block = self.block(q, board.stones(Side::Defense) & !wall.stones);
+            affected &= !block;
+            if block & wall.adjacent == 0 && self.adjacent(block) & empty_after == 0 {
+                board.0[Side::Defense as usize] &= !block;
+            }
+        }
+        board
+    }
+}
+
 impl BoardContext {
     pub(super) fn capturable(&mut self, board: Board, goal: usize) -> Result<bool> {
         let target = self.grid.block(goal, board.stones(Side::Defense));

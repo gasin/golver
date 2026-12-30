@@ -278,6 +278,18 @@ fn checkpoint_retries_unresolved_and_rechecks_survivors() {
         assert!(matches!(&rows[1], Screen::Candidate(_)));
     }
     assert!(batch(&args, &cases[1..], Some(&path)).is_err());
+    let mut snapshot: Json = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for index in [0, 1] {
+        let original = snapshot[index].clone();
+        snapshot[index] = if index == 0 {
+            Json::from("old")
+        } else {
+            Json::from(0)
+        };
+        fs::write(&path, snapshot.to_string()).unwrap();
+        assert!(batch(&args, &cases, Some(&path)).is_err());
+        snapshot[index] = original;
+    }
     fs::remove_file(path).unwrap();
 }
 
@@ -335,7 +347,7 @@ fn white_kills_must_work_against_all_initial_chains_at_once() {
     // The original B8 kills the marked chain but leaves others alive.
     let partial = wide("aa ea ab cc ec ad bd dd", White);
     let b8 = Point::new(1, 1);
-    assert_eq!(partial.joint_setup().targets.len(), 6);
+    assert_eq!(partial.joint_setup().problem.targets.len(), 6);
     assert!(!same_joint_opening(partial, b8, Value::Dead, 5_000_000).unwrap());
     assert!(same_joint_opening(partial, b8, Value::Dead, 1).is_err());
 

@@ -162,6 +162,8 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
         for line in proc.stdout.splitlines():
             if line.startswith("move "):
                 _, move, move_value = line.split()
+                if move in initial:
+                    raise ValueError(f"duplicate first move {move}")
                 initial[move] = move_value
             elif "=" in line:
                 key, field_value = line.split("=", 1)
@@ -375,6 +377,8 @@ def compare(base, candidate, details):
             raise ValueError(f"different {field}; benchmark conditions must match")
     left, right = ({(r["case"], r["mode"]): r for r in snapshot["results"]}
                    for snapshot in (base, candidate))
+    if len(left) != len(base["results"]) or len(right) != len(candidate["results"]):
+        raise ValueError("duplicate case and mode in benchmark results")
     if left.keys() != right.keys():
         raise ValueError("different cases or modes")
     if base["spec_revision"] != candidate["spec_revision"]:
@@ -388,8 +392,6 @@ def compare(base, candidate, details):
         speed_tiers(base["suite"], {k[0] for k in left}, tiers)
         if any(mode != "initial-values" for _, mode in left):
             raise ValueError("speed-v2 requires initial-values mode")
-        if any(len(s["results"]) != len(left) for s in (base, candidate)):
-            raise ValueError("duplicate speed-v2 result")
         print_speed_comparison([(a, right[k]) for k, a in left.items()], tiers, SPEED_TIERS[base["suite"]])
     for mode in baseline_summary:
         if base["suite"] in SPEED_TIERS:

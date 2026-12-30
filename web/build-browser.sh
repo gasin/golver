@@ -24,7 +24,7 @@ mkdir -p "$runtime/wasm" "$runtime/examples"
 wasm-bindgen --target web --no-typescript --out-dir "$runtime/wasm" \
     "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/tsumego_wasm.wasm"
 cp web/browser/{references.html,style.css} "$output/"
-cp web/browser/{preview.js,solver-session.js,i18n.js,solver-messages.js,icons.js,mobile.js,analysis-ui.js,move-evaluation.js,initial-values.js,problem.js,transfer.js,setup.js,worker.js} "$runtime/"
+cp web/browser/{preview.js,solver-session.js,i18n.js,solver-messages.js,icons.js,mobile.js,analysis-ui.js,move-evaluation.js,initial-values.js,split-search.js,problem.js,transfer.js,setup.js,worker.js} "$runtime/"
 cp LICENSE "$runtime/wasm/LICENSE"
 cargo about generate --locked --fail --manifest-path crates/tsumego_wasm/Cargo.toml \
     --target wasm32-unknown-unknown --config web/about.toml \

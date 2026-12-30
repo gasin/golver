@@ -124,7 +124,7 @@ pub fn record(p: &Puzzle, budget: u64) -> Check<Json> {
         .collect();
     Ok(json!({
         "sgf":setup.to_sgf(), "target":p.shape.target.to_sgf(),
-        "targets":setup.targets.iter().copied().map(Point::to_sgf).collect::<Vec<_>>(),
+        "targets":setup.problem.targets.iter().copied().map(Point::to_sgf).collect::<Vec<_>>(),
         "turn":p.shape.turn.as_str(),
         "black":coords(p.shape.black),"white":wall,"area":coords(p.shape.area()),
         "score":p.line.score,"value":goal.to_string(),"steps":steps,

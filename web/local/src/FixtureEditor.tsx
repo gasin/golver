@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { CaseSummary, ExpectOptionsResponse, PreviewResponse, ProblemDraft } from "./api";
 import {
@@ -125,24 +125,37 @@ export function FixtureEditor() {
       .catch(() => setCases([]));
   }, []);
 
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  // Edits to the expected labels or the note do not change the position.
+  const changePosition = (update: Parameters<typeof setDraft>[0]) => {
+    pending.current?.abort();
+    setPreview(null);
+    setPreviewErr(null);
+    setDraft(update);
+  };
+
   const runPreview = useCallback(async () => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
     setPreviewErr(null);
     setPreview(null);
     try {
-      const p = await previewDraft(draft);
-      setPreview(p);
+      const p = await previewDraft(draft, controller.signal);
+      if (!controller.signal.aborted) setPreview(p);
     } catch (e) {
-      setPreviewErr(e instanceof Error ? e.message : String(e));
+      if (!controller.signal.aborted) setPreviewErr(e instanceof Error ? e.message : String(e));
     }
   }, [draft]);
 
   const onCell = (x: number, y: number) => {
-    setDraft((d) => applyTool(d, x, y, tool));
-    setPreview(null);
+    changePosition((d) => applyTool(d, x, y, tool));
   };
 
   const changeSize = (size: number) => {
-    setDraft((d) => {
+    changePosition((d) => {
       const inb = (xy: [number, number]) => xy[0] < size && xy[1] < size;
       const black = d.black.filter(inb);
       const white = d.white.filter(inb);
@@ -162,17 +175,14 @@ export function FixtureEditor() {
         move_points: d.move_points?.filter(inb),
       };
     });
-    setPreview(null);
   };
 
   const loadSgf = async () => {
     setSgfError(null);
     try {
       const imported = await importSgf(sgfInput);
-      setDraft(imported);
+      changePosition(imported);
       setSlug("");
-      setPreview(null);
-      setPreviewErr(null);
       setSaveMsg(null);
       setTool("move_point");
     } catch (e) {
@@ -185,10 +195,8 @@ export function FixtureEditor() {
     setSaveMsg(null);
     try {
       const d = await fetchCaseDraft(loadSlug);
-      setDraft(d);
+      changePosition(d);
       setSlug(loadSlug);
-      setPreview(null);
-      setPreviewErr(null);
     } catch (e) {
       setSaveMsg(e instanceof Error ? e.message : String(e));
     }
@@ -282,7 +290,7 @@ export function FixtureEditor() {
             <select
               value={draft.to_play}
               onChange={(e) =>
-                setDraft((d) => ({ ...d, to_play: e.target.value }))
+                changePosition((d) => ({ ...d, to_play: e.target.value }))
               }
             >
               <option value="B">B</option>

@@ -24,7 +24,7 @@ function audit({sgf, value, solution}, number) {
     const best = bestMoves(state).map(m => m ?? 'pass');
     const played = state.initial.find(([move]) => move === first)?.[1] ?? null;
     assert(played !== null || !state.legal_moves.length);
-    return {goals, value: initialValueText(state), best, played};
+    return {goals, value: initialValueText(state), best, played: played && initialValueText(played)};
   }
   const separate = representatives.map(p => check([p]));
   const original = separate[representatives.indexOf(target)];

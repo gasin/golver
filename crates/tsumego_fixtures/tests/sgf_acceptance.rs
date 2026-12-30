@@ -96,7 +96,7 @@ fn collecting_cnn_examples_preserves_the_value_search() {
 fn multiple_targets_need_an_area_but_can_be_imported_as_a_draft() {
     let mut setup =
         load_setup(&sgf_fixture_root().join("cases/target_multiple/problem.sgf")).unwrap();
-    assert_eq!(setup.targets.len(), 2);
+    assert_eq!(setup.problem.targets.len(), 2);
     assert!(setup.game().err().unwrap().contains("Missing XQ"));
     setup.move_points = Some(vec![tsumego_core::Point::new(1, 2)]);
     assert!(setup.game().is_ok());

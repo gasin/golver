@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
 import unittest
+from unittest.mock import patch
 
 from . import spec_benchmark as bench
 
@@ -19,6 +20,24 @@ def fixture():
 
 
 class SpeedBenchmarkTest(unittest.TestCase):
+    def test_duplicate_results_are_rejected_before_aggregation(self):
+        base = fixture()
+        for suite in (base["suite"], "public/spec-v2"):
+            base["suite"] = suite
+            duplicate = deepcopy(base)
+            duplicate["results"].insert(0, dict(base["results"][0], value="Unknown"))
+            for a, b in ((base, duplicate), (duplicate, base)):
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    bench.compare(a, b, False)
+
+    @patch("scripts.benchmarks.spec_benchmark.subprocess.run")
+    def test_duplicate_move_rows_cannot_overwrite_a_value(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stderr = "rule_states=1 attack_states=2 board_states=3\nvalue=Alive solve_ns=10"
+        run.return_value.stdout = "move pass Dead\nmove pass Alive"
+        with self.assertRaisesRegex(ValueError, "duplicate first move"):
+            bench.measure(["solver"], "test.sgf", "initial-values", False)
+
     def test_equal_weight_for_each_problem_despite_time_scale(self):
         base = fixture()
         candidate = deepcopy(base)

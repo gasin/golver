@@ -2,14 +2,62 @@
 // search must never terminate the worker replaying the user's next move.
 export class SolverWorker {
   #worker = null;
+  #requestId = 0;
+  #lifetime;
 
   get() {
     if (!this.#worker) {
       const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-      worker.addEventListener('error', () => this.discard(worker), { once: true });
+      this.#lifetime = new AbortController();
+      worker.addEventListener('error', () => this.discard(worker, new Error('Solver worker failed')), { once: true });
       this.#worker = worker;
     }
     return this.#worker;
+  }
+
+  async request(input, { signal, timeLimit = Infinity, onProgress } = {}) {
+    signal?.throwIfAborted();
+    const id = ++this.#requestId;
+    const worker = this.get();
+    const lifetime = this.#lifetime.signal;
+    const timeoutMs = Math.min(timeLimit, input.calculate ? 120_000 : 30_000);
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+        worker.removeEventListener('message', receive);
+        lifetime.removeEventListener('abort', retired);
+      };
+      const stop = error => {
+        cleanup();
+        this.discard(worker);
+        reject(error);
+      };
+      const abort = () => stop(signal.reason);
+      const retired = () => {
+        cleanup();
+        reject(lifetime.reason);
+      };
+      const receive = ({ data }) => {
+        if (data.id !== id) return;
+        if (data.initialValue) {
+          onProgress?.(data.initialValue);
+          return;
+        }
+        cleanup();
+        if (!data.reusable) this.discard(worker);
+        resolve(data);
+      };
+      const timer = setTimeout(() => stop(new DOMException('Solver timeout', 'TimeoutError')), timeoutMs);
+      signal?.addEventListener('abort', abort, { once: true });
+      worker.addEventListener('message', receive);
+      lifetime.addEventListener('abort', retired);
+      try {
+        worker.postMessage({ ...input, id });
+      } catch (error) {
+        stop(error);
+      }
+    });
   }
 
   warm(memoryLimit) {
@@ -22,11 +70,24 @@ export class SolverWorker {
     }
   }
 
-  discard(worker = this.#worker) {
+  discard(worker = this.#worker, reason) {
     if (!worker || worker !== this.#worker) return;
     worker.terminate();
     this.#worker = null;
+    // terminate() alone never settles outstanding requests.
+    this.#lifetime.abort(reason);
   }
+}
+
+// A cached example may predate structured initial values or the fifth ko field.
+// In that case the caller can still recover the diagram from its SGF.
+export function hasCurrentValues(preview) {
+  const valid = value => value?.result === 'Ko'
+    ? Array.isArray(value.ko) && value.ko.length === 5
+      && value.ko.every(x => typeof x === 'string' && /^-?\d+(?:\/[1-9]\d*)?$/.test(x))
+    : (value?.result === 'Alive' || value?.result === 'Dead') && value.ko == null;
+  return valid(preview) && Array.isArray(preview.initial)
+    && preview.initial.every(entry => Array.isArray(entry) && valid(entry[1]));
 }
 
 // Identical stones can have different values after ko or a pair of passes.
