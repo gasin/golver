@@ -2,59 +2,84 @@ use tsumego_fixtures::{load_sgf_fixture_cases, sgf_fixture_root};
 use tsumego_sgf::load_setup;
 
 #[test]
-fn all_output_modes_match_known_capture_repetition_and_ko_values() {
-    use tsumego_core::solver::tsumego_spec::OutputMode;
+fn public_benchmark_lines_preserve_the_value_at_every_ply() {
+    use std::collections::BTreeMap;
+    use tsumego_core::solver::tsumego_spec::{OutputMode, DEFAULT_MOVE_BUDGET};
 
-    for (name, expected) in [
-        ("cap-001", "Dead"),
-        ("chosei-001", "Alive"),
-        ("ko-001", "Ko(0,1/2,0,0,1/4)"),
-    ] {
-        let path = sgf_fixture_root().join(format!("../benchmarks/spec-v1/{name}.sgf"));
-        let game = load_setup(&path).unwrap().game().unwrap();
-        let exact = game
-            .solve(100_000, OutputMode::Value)
-            .unwrap()
-            .solution
-            .unwrap()
-            .value;
-        assert_eq!(exact.to_string(), expected, "{name}");
-        let solved = game
-            .solve(100_000, OutputMode::ValueLine)
-            .unwrap()
-            .solution
-            .unwrap();
+    #[derive(serde::Deserialize)]
+    struct Suite {
+        cases: BTreeMap<String, String>,
+    }
+    let suite: Suite =
+        serde_json::from_str(include_str!("../../../fixtures/benchmarks/spec-v2.json")).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(!suite.cases.is_empty());
+    for (name, path) in suite.cases {
+        let game = load_setup(&root.join(path)).unwrap().game().unwrap();
+        // Keep the original three fixed outcomes and their smaller budget.
+        let expected = match name.as_str() {
+            "cap-001" => Some("Dead"),
+            "chosei-001" => Some("Alive"),
+            "ko-001" => Some("Ko(0,1/2,0,0,1/4)"),
+            _ => None,
+        };
+        let work = if expected.is_some() {
+            100_000
+        } else {
+            DEFAULT_MOVE_BUDGET
+        };
+        let solve = |mode| {
+            game.solve(work, mode)
+                .unwrap()
+                .solution
+                .unwrap_or_else(|| panic!("{name}: missing value"))
+        };
+        let exact = solve(OutputMode::Value).value;
+        if let Some(expected) = expected {
+            assert_eq!(exact.to_string(), expected, "{name}");
+        }
+        let solved = solve(OutputMode::ValueLine);
         assert_eq!(solved.value, exact, "{name}");
         assert!(!solved.initial_complete);
-        let line = solved.line.unwrap();
-        let root = game
-            .solve(100_000, OutputMode::InitialValues)
-            .unwrap()
-            .solution
-            .unwrap();
-        assert!(root.initial_complete && root.line.is_none(), "{name}");
-        assert_eq!(root.value, exact, "{name}");
-        // Reconstructing the line may need fresh comparisons after a
-        // propagated root proof. Verify every move with its actual history.
+        let line = solved
+            .line
+            .unwrap_or_else(|| panic!("{name}: missing line"));
+        let mut position = solve(OutputMode::InitialValues);
+        assert!(
+            position.initial_complete && position.line.is_none(),
+            "{name}"
+        );
+        assert_eq!(position.value, exact, "{name}");
+
+        // Ties are valid. Replay the full prefix to retain bans, resources and revisits.
         let mut prefix = Vec::new();
-        let mut position = root;
         for step in line.steps {
             assert!(
                 position.initial.contains(&(step.point, exact)),
-                "{name} {prefix:?}"
+                "{name} {prefix:?}: {:?} does not preserve {exact}",
+                step.point
             );
             prefix.push(step.point);
-            position = game
-                .continue_after(&prefix, 100_000, Some(OutputMode::InitialValues))
-                .unwrap()
+            let next = game
+                .continue_after(&prefix, work, Some(OutputMode::InitialValues))
+                .unwrap_or_else(|e| panic!("{name} {prefix:?}: {e}"));
+            position = next
                 .report
                 .unwrap()
                 .solution
-                .unwrap();
+                .unwrap_or_else(|| panic!("{name} {prefix:?}: missing value"));
             assert!(position.initial_complete, "{name} {prefix:?}");
+            assert_eq!(
+                position.initial.len(),
+                next.legal_moves.len(),
+                "{name} {prefix:?}"
+            );
             assert_eq!(position.value, exact, "{name} {prefix:?}");
         }
-        assert!(position.initial.is_empty(), "{name} {prefix:?}");
+        assert!(
+            position.initial.is_empty(),
+            "{name}: line ends before a terminal"
+        );
     }
 }
 

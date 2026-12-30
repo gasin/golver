@@ -18,7 +18,7 @@ python3 scripts/gotools_private.py --check-index
 
 ### Deferred registration
 
-Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that every deferred reply counts towards the proof and attaches once. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban. Use `all_output_modes_match_known_capture_repetition_and_ko_values` to check the three modes against fixed outcomes and replay the line under its original history. Tied lines may differ.
+Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that every deferred reply counts towards the proof and attaches once. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban.
 
 ### Replayed roots
 
@@ -40,6 +40,8 @@ Compare dynamic expansion with direct df-pn using `registered_and_graph_free_dfp
 ### Checking all first moves
 
 Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all five ko components. On exhaustion, check that reported moves are unique and match completed results.
+
+CI runs `public_benchmark_lines_preserve_the_value_at_every_ply` on every entry in the [public suite](../fixtures/benchmarks/spec-v2.json). It compares all three modes, verifies that each step preserves the root value under its original history and requires the line to end with no legal moves. Tied alternatives are valid.
 
 To check a changed line, replay it with [`Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) in `InitialValues` mode. At each prefix, verify that the next move preserves the original value. Strip the CLI’s `*` suffix and let the replay determine threat use. Starting from a fresh SGF at each step would lose the history.
 
@@ -74,9 +76,17 @@ Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset
 - `separated_rooms_combine_atari_and_enclosure` checks A1 and K1 together in both spatial orders against search with early death disabled. `playing_on_the_wall_can_split_a_joint_check` checks that a real wall extension can create this cutoff.
 - `life_check_does_not_simulate_an_unrelated_capture` checks survival in a single evaluation despite a capturable target across the wall. `a_real_wall_must_separate_the_other_targets` checks that the second target can still live.
 - `losing_a_chain_can_open_external_air_for_another_target` checks three first moves on two 4×3 shapes. Extending the enclosure through all targets outside the move mask preserved the root optimum but turned life into ko twice and death once.
-- The optional corpus test disables D1–D5, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1, K2, K4, X), corner bent four and L1–L2 together. It retains df-pn, ordinary board checks, history handling and proof reuse. It compares the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+- The corpus tests disable D1–D5, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1, K2, K4, X), corner bent four and L1–L2 together. They retain df-pn, ordinary board checks, history handling and proof reuse. They compare the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
 
 For a [joint enclosure](TERMINAL.md#sealed-components) at the root, require the same death value as the reference and no first moves. If the reference has legal moves, reopen the root by disabling enclosure and compare the full move list as well. The `sealed_groups` tests cover separate rooms, one or two direct liberties, immediate recapture and ko, and a blocked wall connection. Test the same room with one marker and with both chains marked. In an invaded pocket, verify that a blocked path from the vacancy cannot hide a connection from the enclosing chain.
+
+CI enumerates 729 fillings of a 4×3 corner in both turns with every black chain targeted. White `aa` can take `ba` alone while the black chain at `ab` retains a liberty. On nonterminal White-to-play roots the test also compares positions after `aa` and, when play continues, after Black's paid recapture at `ba`. The test requires ko outcomes among both root and move values and at least one recapture.
+
+```sh
+export GOLVER_MULTI_CASES=$(mktemp)
+python3 -m scripts.generation.multi_cases --ko > "$GOLVER_MULTI_CASES"
+cargo test --workspace --release --locked --lib compare_multi_ko_corpus -- --ignored --nocapture
+```
 
 From the repository root, run the optional check on all valid 3×3 corner fillings with a white wall and multiple black chains. Use `--varied` for 5,000 sampled 4×3 cases in both turns, or pass one or more corner `puzzles.jsonl` paths to check all initial black chains together.
 

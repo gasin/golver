@@ -12,5 +12,6 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 
 [dev-dependencies]
+serde_json = "1"
 tsumego_core = { path = "../tsumego_core" }
 tsumego_sgf = { path = "../tsumego_sgf" }

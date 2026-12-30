@@ -243,8 +243,9 @@ def record(args):
     if args.output is not None and args.output.exists():
         raise ValueError("output already exists; choose a new snapshot path")
     binary_hash = digest(args.solver.read_bytes())
-    revision = git("rev-parse", "HEAD")
-    dirty = bool(git("status", "--porcelain"))
+    # The executable can come from another worktree or an earlier build.
+    checkout_revision = git("rev-parse", "HEAD")
+    checkout_dirty = bool(git("status", "--porcelain"))
     # Each solve runs in a fresh process. Avoid an unreported extra 100M
     # evaluation run for every difficult or unresolved speed-v2 position.
     results, model_sha = measure_suite(args, cases, warmup=suite not in SPEED_TIERS)
@@ -258,10 +259,11 @@ def record(args):
         "suite": suite,
         "input_set_sha256": digest(json.dumps(identities, separators=(",", ":")).encode()),
         "spec_revision": args.spec_revision or manifest["spec_revision"],
-        "solver_revision": revision,
-        "dirty": dirty,
+        "solver_revision": args.solver_revision,
         "solver_binary_sha256": binary_hash,
-        "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
+        "checkout_revision": checkout_revision,
+        "checkout_dirty": checkout_dirty,
+        "runner_rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
         "platform": platform.platform(),
         "budget": args.budget,
         "runs": args.runs,
@@ -448,6 +450,7 @@ def main():
     run = sub.add_parser("run", help="record a snapshot with a release CLI")
     run.add_argument("--solver", type=Path, default=ROOT / "target/release/tsumego_cli")
     run.add_argument("--output", type=Path)
+    run.add_argument("--solver-revision", help="full Git commit ID used to build the executable (default: unknown)")
     run.add_argument("--spec-revision", help="spec Git revision for this solver")
     run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "all"), default="all")
     run.add_argument("--budget", type=int, default=10_000_000)
@@ -466,6 +469,8 @@ def main():
     try:
         if args.command == "compare":
             return compare(read_json(args.baseline), read_json(args.candidate), args.details)
+        if args.solver_revision is not None and not re.fullmatch(r"[0-9a-f]{40}", args.solver_revision):
+            raise ValueError("--solver-revision requires a full lowercase Git commit ID")
         if args.no_cnn and args.cnn_min_candidates is not None:
             raise ValueError("--cnn-min-candidates requires CNN move ordering")
         if args.cnn_min_candidates is None:

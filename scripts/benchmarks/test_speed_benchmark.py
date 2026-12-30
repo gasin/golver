@@ -1,8 +1,11 @@
 """Synthetic fixtures only. The frozen suites and their SGFs stay outside Git."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +23,38 @@ def fixture():
 
 
 class SpeedBenchmarkTest(unittest.TestCase):
+    @patch.object(bench, "measure_suite", return_value=(fixture()["results"], None))
+    @patch.object(bench, "manifest_cases", return_value=({}, "public/spec-v2", {}))
+    def test_solver_revision_is_independent_of_the_checkout(self, _cases, _measure):
+        with TemporaryDirectory() as directory:
+            solver = Path(directory) / "other-build"
+            solver.write_bytes(b"external executable")
+            for revision in (None, "a" * 40):
+                output = Path(directory) / f"{revision}.json"
+                argv = ["benchmark", "run", "--solver", str(solver), "--spec-revision", "model",
+                        "--output", str(output)]
+                if revision:
+                    argv += ["--solver-revision", revision]
+                with (
+                    patch("sys.argv", argv),
+                    patch.object(bench, "git", side_effect=["b" * 40, " M file"]),
+                    patch.object(bench.subprocess, "check_output", return_value="rustc test"),
+                ):
+                    self.assertEqual(bench.main(), 0)
+                record = json.loads(output.read_text())
+                self.assertEqual(record["solver_revision"], revision)
+                self.assertEqual(record["solver_binary_sha256"], bench.digest(solver.read_bytes()))
+                self.assertEqual(record["spec_revision"], "model")
+                self.assertEqual(record["checkout_revision"], "b" * 40)
+                self.assertTrue(record["checkout_dirty"])
+
+    def test_solver_revision_does_not_resolve_a_moving_ref_in_the_runner(self):
+        with patch("sys.argv", ["benchmark", "run", "--solver-revision", "HEAD"]), redirect_stderr(StringIO()) as err:
+            with self.assertRaises(SystemExit) as failure:
+                bench.main()
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("--solver-revision", err.getvalue())
+
     def test_duplicate_results_are_rejected_before_aggregation(self):
         base = fixture()
         for suite in (base["suite"], "public/spec-v2"):

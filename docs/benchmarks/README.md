@@ -14,14 +14,19 @@ See [wall-reply pruning](wall-dame.md) for a comparison of D4 and D5 against the
 
 ## Reproduce the comparison
 
-Run in a POSIX shell from the root of a Git checkout with Rust and Python 3.11 or later. The benchmark records the commit and refuses to overwrite a snapshot. Use a fresh directory for each comparison.
+Run in a POSIX shell from the root of a Git checkout with Rust and Python 3.11 or later. Build from a clean checkout. Use a fresh directory for each comparison as the benchmark refuses to overwrite snapshots.
 
 ```sh
 out=$(mktemp -d) &&
+  revision=$(git rev-parse HEAD) &&
   cargo build --release --locked -p tsumego_cli &&
-  python3 -m scripts.benchmarks.spec_benchmark run --runs 1 --output "$out/candidate.json" &&
+  python3 -m scripts.benchmarks.spec_benchmark run --solver-revision "$revision" --runs 1 --output "$out/candidate.json" &&
   python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v2-three-modes.json "$out/candidate.json"
 ```
+
+The runner hashes the executable before and after measurement. With `--solver /path/to/tsumego_cli`, pass the full commit ID from **that build** as `--solver-revision`. This ID is caller-supplied. Omit it for an unknown or uncommitted build to record `solver_revision: null`. The binary hash remains available. CI supplies the commit it builds.
+
+`checkout_revision`, `checkout_dirty` and `runner_rustc` describe the measurement environment. Older snapshots used the checkout HEAD as `solver_revision` even for external executables. Check their binary hashes before attributing results to a commit.
 
 Compare exact values, including all five ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.
 
