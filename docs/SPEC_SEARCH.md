@@ -27,7 +27,7 @@ Both batches reuse boards and proofs. Within the first batch, the solver can als
 
 The browser and CLI share the bundled model and first-move order by default. The CLI supports `--model`.
 
-On browser memory exhaustion, discard the affected worker, keep established moves and evaluate remaining moves separately. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. When splitting by reply, a winning reply settles that branch immediately. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
+On browser memory exhaustion, discard the affected worker, keep established moves and evaluate remaining moves separately. A second split can evaluate individual replies. Replay from the original problem and run df-pn per branch. When splitting by reply, a winning reply settles that branch immediately. If a [split retry](../web/browser/split-search.js) cannot finish every first move, a proven life for the defender to move or death for the attacker to move still settles the position. Keep the move table incomplete and out of the variation cache. The UI time limit covers all attempts. Display established results as they arrive and mark ko optimal only after comparing every move.
 
 Both shared and split searches first test a win for the previous player. After an attack, one reply reaching at least ko rules out death. Proving death requires every reply. Try the opposite boundary next, then refine ko on the expanded graph.
 
@@ -37,7 +37,7 @@ Both shared and split searches first test a win for the previous player. After a
 
 For $n$ candidates and zero-based rank $i$, start an unexplored child at proof number 1 and disproof number $1 + i \times n$. For the player to move take the minimum unresolved child disproof number and the sum of child proof numbers respectively. Explore the minimum. Switch at $s + 1$ for runner-up $s$. After rejecting a move, allow $2s + 1$ for defense proving life, attack proving death and either side comparing ko. Respect parent limits. When the leading move loses outright, reset an unexplored new leader's disproof number to 1.
 
-Resume suspended branches at the same comparison and history. With multiple candidates, recheck previously acquired proofs. Across a history reset, match position and ko permissions. Otherwise check repetition and ancestor ranks. This check never expands an unexplored child.
+Resume suspended branches at the same comparison and history. With multiple candidates, recheck previously acquired proofs. Across a history reset, match the main-game position including its ko ban. Otherwise check repetition and ancestor ranks. This check never expands an unexplored child.
 
 ## Board and history checks
 
@@ -92,7 +92,7 @@ Check compatible proofs and immediate terminal wins before hints or CNN scoring.
 **Search order.** Try the resulting categories from 1 to 11. Category 11 comes after pass. Break ties in row-major order unless specified below.
 
 1. Winning terminal moves, then revisits with a final value. Revisits requiring auxiliary search use normal ordering.
-2. Previous best comparison move for the same position and ko permissions, including cutoff hints.
+2. Previous best comparison move for the same main-game position, including cutoff hints.
 3. Capture of some but not all targets.
 4. A winning reply against a sibling, rechecked here. Skip this promotion for an immediately capturable attacking chain, even with the CNN disabled.
 5. Other captures without creating a ko ban.
@@ -123,7 +123,7 @@ Ranks strictly decrease along proof paths. Reject a proof if an earlier position
 
 A missing proof gives no bound. Continue the comparison under the current history.
 
-Cache board tests by stones and survivors, transitions by position, and hints by position and ko permissions. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
+Cache board tests by stones and survivors, transitions by position, and main-game hints by position. Only empty-history entries reuse exact values or decisive bounds. Strip the resource prefix when storing ko and restore it on read. See [data structures](SEARCH_DATA.md).
 
 Reset interval history after target growth or loss, acquiring external liberties, extending or capturing chains containing outside stones. Keep resource consumption. A played chain whose capture requires irreversible target or wall change can also reset history if its point was vacant throughout the interval.
 

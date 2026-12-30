@@ -40,6 +40,8 @@ localized titles, corner width and optional height (defaulting to the width).
 In each directory, `puzzles.json` contains stable IDs and setup SGFs.
 The file `expected.json` records the unique first move and exact value for
 regression tests, and `run.json` records generation settings and counts.
+New runs include `spec_version` and `screen_revision` for tracing the screening
+rules. Older collections can omit both fields.
 A corner4 ID encodes the black placement mask, comparison point and turn, so links
 survive renumbering. The file `replies.json` holds the [practice plans](#prepare-practice-replies) keyed by ID.
 
@@ -148,6 +150,10 @@ rejected positions are skipped. Raising either budget retries unresolved positio
 Candidates are rechecked before deduplicating across the entire requested range.
 Do not concatenate separate samples, share a checkpoint directory between
 concurrent runs or reuse it after changing solver or filtering rules.
+Checkpoints record the spec version and a screening revision. Use a fresh
+directory for old or incompatible files. Bump `SCREEN_REVISION` in
+[checkpoint.rs](../crates/tsumego_generator/src/checkpoint.rs) when a change
+within a spec version can affect which positions are rejected.
 
 ## Practice order
 
@@ -172,6 +178,18 @@ better moves during deployment. With the native CLI argument, the browser
 build also runs [check-lines.mjs](../web/practice/check-lines.mjs). This
 replays every shortest solution through the packaged worker and checks the
 player moves, automatic replies, exact value and terminal position.
+
+To check for new ties or changed values, build Wasm and run
+`node web/practice/build.mjs --check-openings`. Append a collection ID to
+limit the check. This read-only command solves all legal first moves of each
+problem and compares the unique best move and exact value with `expected.json`.
+It ignores stored replies and does not check the optimality of later moves.
+
+Run `node web/practice/build.mjs --check-replies` to check every stored choice,
+including the opening. CI runs this check on pull requests and main. It solves
+each nonterminal prefix with the original history, compares the exact value
+and checks the complete set of optimal moves, including tied passes. Reply
+order remains a separate planning decision. Both checks accept a collection ID.
 
 After changing solver rules, ranking or puzzles, rebuild Wasm and regenerate
 the affected tables with `--plans`. This solves every opening and all histories
