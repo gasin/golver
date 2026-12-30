@@ -114,13 +114,13 @@ across the upgrade before starting another problem.
 
 ### Release
 
-For a production release, choose a commit on `main` that passed **Solver checks**. Fast-forward `release/web` to that commit, substituting its SHA below.
+For a production release, record the last working Pages deployment and choose a commit on `main` that passed **Solver checks**. Fast-forward `release/web` to that commit, substituting its SHA below.
 
 ```sh
 git fetch origin
 git push origin <verified-commit-sha>:refs/heads/release/web
 ```
 
-Confirm deployment success and the commit SHA in Pages. For the switch from v1, see [compatibility, smoke tests and rollback](../docs/V2_MIGRATION.md).
+Confirm the new commit SHA in Pages and run the [deployment checks](../docs/V2_MIGRATION.md#deployment-checks). If checks fail, restore the last working deployment in Pages. A rollback leaves Git refs unchanged. Reconcile `release/web` with a reviewed fix before the next deployment.
 
 [Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) · [Branch controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) · [Custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/)

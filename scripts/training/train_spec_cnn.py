@@ -1,36 +1,11 @@
-#!/usr/bin/env python3
-"""Fit the current-spec ordering CNN from pairs collected by tsumego_cli."""
-
-import argparse
-from pathlib import Path
-import sys
+"""Fit local 5×5 move-ordering filters from synthetic training pairs."""
 
 import numpy as np
 
-from scripts.gotools_private import private_path, private_root
-
-
-PAIR_HEADER = b"golver-private-gotools\nspec-order-pairs-v1\n"
-MODEL_HEADER = b"golver-private-gotools\nspec-order-cnn-v1\n"
 PATCH = 5
 CHANNELS = 6
 HIDDEN = 8
 PHASES = 8
-
-
-def read_pairs(directory):
-    rows = []
-    for path in sorted(directory.glob("*.pairs")):
-        blob = private_path(directory, path.name).read_bytes()
-        if not blob.startswith(PAIR_HEADER) or (len(blob) - len(PAIR_HEADER)) % 51:
-            raise ValueError(f"invalid spec-order pairs: {path.name}")
-        rows.append(np.frombuffer(blob, np.uint8, offset=len(PAIR_HEADER)).reshape(-1, 51))
-    if not rows or not sum(len(batch) for batch in rows):
-        raise ValueError(f"no ordering comparisons: {directory}")
-    data = np.concatenate(rows)
-    if (data[:, 0] >= PHASES).any() or (data[:, 1:] >= 1 << CHANNELS).any():
-        raise ValueError(f"invalid ordering features: {directory}")
-    return data
 
 
 def transformation_indices():
@@ -113,32 +88,3 @@ def train(train_rows, dev_rows, epochs, seed):
         if best is None or loss < best[0]:
             best = loss, [p.copy() for p in parameters]
     return best[1]
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("private_dir", type=Path)
-    parser.add_argument("--epochs", type=int, default=8)
-    parser.add_argument("--seed", type=int, default=2026)
-    args = parser.parse_args()
-    if args.epochs < 1:
-        parser.error("--epochs must be positive")
-    root = private_root(args.private_dir)
-    train_path = private_path(root, "train")
-    dev_path = private_path(root, "dev")
-    model_path = private_path(root, "gotools-spec-order.cnn")
-    train_rows = read_pairs(train_path)
-    dev_rows = read_pairs(dev_path)
-    parameters = train(train_rows, dev_rows, args.epochs, args.seed)
-    with model_path.open("xb") as out:
-        out.write(MODEL_HEADER)
-        for weights in parameters:
-            out.write(weights.astype("<f4").tobytes())
-    print(model_path)
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (OSError, ValueError) as error:
-        sys.exit(str(error))

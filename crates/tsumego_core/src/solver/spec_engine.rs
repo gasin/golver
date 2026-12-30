@@ -15,7 +15,6 @@ mod defense_order;
 mod dfpn;
 mod entry_cache;
 mod epoch;
-mod eye_order;
 mod grid;
 mod history;
 mod initial_values;
@@ -338,7 +337,6 @@ pub(super) struct Search<'a> {
     hints: MoveHints,
     entries: EntryCache,
     proof_mode: ProofMode,
-    eye_order: Option<eye_order::EyeOrder>,
     similar_order: Option<similar_order::SimilarOrder>,
     pub(super) threat_order: bool,
     pub(super) initial_progress: Vec<(Move, Value)>,
@@ -367,7 +365,6 @@ impl<'a> Search<'a> {
             hints: MoveHints::default(),
             entries: EntryCache::default(),
             proof_mode,
-            eye_order: None,
             similar_order: None,
             threat_order: false,
             initial_progress: Vec::new(),
@@ -394,14 +391,6 @@ impl<'a> Search<'a> {
 
     pub(super) fn enable_similar_order(&mut self) {
         self.similar_order = Some(similar_order::SimilarOrder::new(self.board.grid.region));
-    }
-
-    pub(super) fn enable_eye_order(&mut self, origin: [usize; 2], size: usize) {
-        self.eye_order = Some(eye_order::EyeOrder::new(
-            &self.board.grid,
-            origin,
-            [size; 2],
-        ));
     }
 
     pub(super) fn metrics(&self) -> &board_context::Metrics {
@@ -708,9 +697,6 @@ impl<'a> Search<'a> {
         } else {
             self.reply_history
                 .order(p.config.turn, previous, candidates);
-        }
-        if let Some(order) = &self.eye_order {
-            order.prefer(&self.board.grid, p.config, candidates);
         }
     }
 

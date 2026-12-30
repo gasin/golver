@@ -83,6 +83,16 @@ The zero-delay row tests the specification's **Kill(d)**. The attacker must forc
 
 Order ko results by (μp, μk, ρ, βp, βk). The μ and β components come from the main line alone. [DFPN](../crates/tsumego_core/src/solver/spec_engine/rho/reach.rs) shares board IDs and certified proofs with the main search. Lazy bounds can settle a comparison. Replay requires an exact ruling. A back edge or an interrupted proof cannot certify infinite delay.
 
+### Auxiliary search
+
+The default build uses `rho-dfpn` for on-demand expansion, `rho-reuse` for implications between queries and `rho-lazy` for bounds. The [auxiliary solver](../crates/tsumego_core/src/solver/spec_engine/rho.rs) uses a least fixed point over cached transitions when `rho-dfpn` is disabled.
+
+- `Limit(0)` tests forced capture with no payments. For positive k, `Limit(k)` allows only the attacker to pay. Any first payment must occur before the defender has passed k times.
+- `Capture` allows only the attacker to pay, without a pass deadline. Failure gives infinite delay.
+- `Escape` tests whether the defender can force an exit from the zero-delay region when only the defender can pay.
+
+A short probe can yield after roughly 128 work units. The search retains completed proofs, clears unresolved dependencies and charges the work to the original budget. A shared proof must cover paid replies whenever the query allows them. See the [auxiliary checks](../experiments/rho/README.md) for the optional `rho-safety` shortcut and comparison commands.
+
 ## Comparisons and ordering
 
 Check compatible proofs and immediate terminal wins before hints or CNN scoring. After a paid recapture, the opponent may be able to spend a threat and restore the preceding position in the same interval. Check [corner bent four](TERMINAL.md#corner-bent-four) after terminal and repetition checks but before using the paid reply. That reply gives an upper bound if defense recaptured first or a lower bound if attack recaptured first. If the bound settles the comparison, skip expanding the recapture position. The position can already have a graph ID.
@@ -109,7 +119,6 @@ For the defender, a move that creates a ko ban stays ordinary if it falls outsid
 
 - [CNN](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) options include pooling into nine regions or preserving positions with four directional scans and local 5×5 features. The bundled network scores empty area points including banned points. See [training](../models/TRAINING.md).
 - [Similar positions](../crates/tsumego_core/src/solver/spec_engine/similar_order.rs) suggest ordinary moves that won in the source position. Only their order carries over. Search checks the value in the current history. Use `--no-similar-order` or `--similar-order` where supported. Match turn, ban, survivors and flags. Each of three disjoint partitions indexes 2,048 buckets holding the two most recent distinct positions per bucket. One or two changed intersections always leave a partition unchanged. Also accept three changes if a lookup finds a match. Verify the full board distance and prefer the closest match, breaking ties by recency. Rank remaining moves lazily.
-- [--eye-order](../crates/tsumego_core/src/solver/spec_engine/eye_order.rs) scores potential eyes after ordinary moves across the original board, including external empties and board edges. Reward enclosure by connected or connectable defenders. Penalize distance from the target and adjacent or diagonal attackers. Exclude points touching the attacking wall. Take each component's maximum and weight the second best of the top two more heavily. Defense maximizes, attack minimizes.
 - [--threat-order](../crates/tsumego_core/src/solver/spec_engine/move_generation.rs) temporarily gives the opponent another turn with the current ban cleared. Prioritize legal ordinary plays blocking complete capture, external liberties or two independent regions.
 
 ## Terminal proofs and caching

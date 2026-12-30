@@ -128,7 +128,7 @@ fn multiple_targets_need_an_area_but_can_be_imported_as_a_draft() {
 }
 
 #[test]
-fn cases_manifest_validate_and_life() {
+fn cases_manifest_load_validate_and_life() {
     use tsumego_core::solver::tsumego_spec::{OutputMode, DEFAULT_MOVE_BUDGET};
     let root = sgf_fixture_root();
     for case in load_sgf_fixture_cases(&root).unwrap() {

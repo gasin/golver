@@ -10,7 +10,9 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from . import train_spec_cnn as FIT
+from .train_spec_cnn import PHASES, train
+
+PAIR_HEADER = b"golver-private-gotools\nspec-order-pairs-v1\n"
 SIZE = 8
 BOARD = {(x, y) for y in range(SIZE) for x in range(SIZE)}
 NEIGHBORS = {p: {(p[0] + dx, p[1] + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))}
@@ -75,9 +77,9 @@ def collect(solver, directory, budget, job, proof_cost=False):
                    "--move-budget", str(budget), "--collect-cnn", str(output), "--no-cnn"]
     subprocess.run(command, check=True, capture_output=True)
     blob = output.read_bytes()
-    if not blob.startswith(FIT.PAIR_HEADER):
+    if not blob.startswith(PAIR_HEADER):
         raise ValueError("the solver did not produce current-spec training pairs")
-    return np.frombuffer(blob, np.uint8, offset=len(FIT.PAIR_HEADER)).reshape(-1, 51)
+    return np.frombuffer(blob, np.uint8, offset=len(PAIR_HEADER)).reshape(-1, 51)
 
 
 def main():
@@ -108,9 +110,9 @@ def main():
     validation_rows = np.concatenate(rows[args.train:])
     if not len(train_rows) or not len(validation_rows):
         parser.error("the synthetic positions produced no training or validation comparisons")
-    kernel, bias, output = FIT.train(train_rows, validation_rows, args.epochs, args.seed)
+    kernel, bias, output = train(train_rows, validation_rows, args.epochs, args.seed)
     # Unobserved phases should give every move the same score.
-    output[np.bincount(train_rows[:, 0], minlength=FIT.PHASES) == 0] = 0
+    output[np.bincount(train_rows[:, 0], minlength=PHASES) == 0] = 0
     with args.output.open("xb") as file:
         file.write(b"golver-spec-order-cnn-v1\n")
         for weights in (kernel, bias, output):

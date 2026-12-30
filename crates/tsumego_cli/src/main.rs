@@ -91,13 +91,6 @@ enum Cmd {
         /// Use the supplied model's order without heuristic correction of ordinary moves.
         #[arg(long, help_heading = "Experimental move ordering", requires = "model")]
         cnn_raw_order: bool,
-        /// Adjust ordinary move order by the target's eye potential.
-        #[arg(
-            long,
-            help_heading = "Experimental move ordering",
-            conflicts_with = "cnn_raw_order"
-        )]
-        eye_order: bool,
         /// Prefer legal moves that were best on a similar board in this search.
         #[arg(
             long,
@@ -309,7 +302,6 @@ fn main() {
             model,
             bundled_cnn,
             cnn_raw_order,
-            eye_order,
             similar_order,
             no_similar_order,
             threat_order,
@@ -356,11 +348,6 @@ fn main() {
             let ranker = custom_ranker
                 .as_ref()
                 .or_else(|| (!no_cnn).then(MoveRanker::bundled));
-            let game = if eye_order {
-                game.with_eye_order()
-            } else {
-                game
-            };
             let game = if similar_order {
                 game.with_similar_order()
             } else if cnn_raw_order || no_similar_order {

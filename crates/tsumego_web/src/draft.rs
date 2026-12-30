@@ -100,7 +100,6 @@ pub fn load_case_folder(case_dir: &std::path::Path) -> Result<ProblemDraft, Stri
 
 pub fn import_sgf(sgf: &str) -> Result<ProblemDraft, String> {
     let tom = CaseToml {
-        sgf: None,
         expect: ExpectToml {
             load: "ok".into(),
             validate: "ok".into(),
@@ -154,7 +153,6 @@ fn setup_to_draft(setup: Setup, tom: CaseToml) -> Result<ProblemDraft, String> {
 
 pub fn format_case_toml(d: &ProblemDraft) -> Result<String, String> {
     CaseToml {
-        sgf: None,
         note: d.note.clone(),
         expect: ExpectToml {
             load: d.expect_load.clone(),

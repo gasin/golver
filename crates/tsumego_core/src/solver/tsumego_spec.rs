@@ -132,7 +132,6 @@ pub struct Game {
     origin: Point,
     width: u8,
     defender: Color,
-    eye_order: bool,
     similar_order: Option<bool>,
     threat_order: bool,
     #[cfg(target_arch = "wasm32")]
@@ -263,7 +262,6 @@ impl Game {
             origin,
             width,
             defender,
-            eye_order: false,
             similar_order: None,
             threat_order: false,
             #[cfg(target_arch = "wasm32")]
@@ -274,12 +272,6 @@ impl Game {
     /// Color of the stones whose survival is being evaluated.
     pub fn defender(&self) -> Color {
         self.defender
-    }
-
-    /// Add an eye-potential adjustment to ordinary candidate ordering.
-    pub fn with_eye_order(mut self) -> Self {
-        self.eye_order = true;
-        self
     }
 
     /// Use nearby evaluated positions as ordering hints for ordinary moves.
@@ -563,12 +555,6 @@ impl Game {
         mode: SearchMode,
     ) -> engine::Result<engine::Search<'a>> {
         let mut search = self.new_search(work, ProofMode::OnDemand);
-        if self.eye_order {
-            search.enable_eye_order(
-                [usize::from(self.origin.x), usize::from(self.origin.y)],
-                usize::from(self.size),
-            );
-        }
         let default_similar_order = matches!(mode, SearchMode::OnDemand) && model.is_some();
         if self.similar_order.unwrap_or(default_similar_order) {
             search.enable_similar_order();

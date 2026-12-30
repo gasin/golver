@@ -14,8 +14,8 @@ Golver now follows [Tsumego Specification 2.0.0](https://gasin.github.io/tsumego
 | Revision | Purpose |
 | --- | --- |
 | [v1.0.0](https://github.com/gasin/golver/tree/v1.0.0) · `da77ce1` | Last v1 main snapshot. Use for solver comparisons. |
-| [v1-web](https://github.com/gasin/golver/tree/v1-web) · `bdf74b4` | Website before migration. Use for production rollback. |
-| Golver 2.0.0 | Implements [Tsumego Specification 2.0.0](SPEC_SEARCH.md#repetition). |
+| [v1-web](https://github.com/gasin/golver/tree/v1-web) · `bdf74b4` | Website before migration. Use to reproduce v1 browser behavior. |
+| [v2.0.0](https://github.com/gasin/golver/tree/v2.0.0) · `80e6ac6` | Implements [Tsumego Specification 2.0.0](SPEC_SEARCH.md#repetition). |
 
 The v1 tags differ by eight commits, including search and practice navigation changes.
 Use a tagged checkout for v1 comparisons. All core feature combinations now use v2 rules.
@@ -54,21 +54,8 @@ change for 33 of 187 corner4 problems and 602 of 1,287 corner5x4 problems.
 Two 5×4 links (`corner5x4-019c6-ab-W` and `corner5x4-21b06-ca-W`) no longer
 open a practice problem. Both now end before the [third player decision](GENERATION.md#prepare-practice-replies).
 
-## Browser upgrade
+## Deployment checks
 
-The public page URLs stay the same. Reload tabs opened before deployment.
-Scripts, workers, Wasm and examples now live under `/v2/`. The build ships
-only the current runtime. Practice checks the rules version before grading.
+Follow the [Pages release procedure](../web/README.md#release). Reload open tabs to pick up the runtime under `/v2/`. Check a saved problem, a shared link and a practice puzzle from each collection.
 
-## Cutover and rollback
-
-1. Check the rules revision in [the benchmark manifest](../fixtures/benchmarks/spec-v2.json) against the intended specification. Confirm that the published documentation describes the version being released.
-2. Run [verification](VERIFICATION.md), the [three-mode comparison](benchmarks/README.md) and the [native and Wasm build](../web/README.md#build-the-static-site). Compare v2 results with the v2 baseline.
-3. Review the candidate and merge into `main`. Wait for Solver checks on the exact merge commit. Record the previous successful Pages deployment and confirm that `release/web` still points at `v1-web` before the first v2 deployment.
-4. Follow the [Pages release procedure](../web/README.md#release). Verify the deployed SHA. Check a fresh page and a browser with v1 saved problems.
-5. In [ten-thousand-year ko](https://golver.pages.dev/solver/?example=mannen&lang=en), pass twice. Expect a terminal ko with delays 1 and 2 and ρ = 3/2. Undo once and check that moves are available. In [bent four](https://golver.pages.dev/solver/?example=bent&lang=en), two passes give Dead. Open a practice puzzle in each collection and switch to analysis.
-
-If a production check fails, restore the recorded `v1-web` deployment in Cloudflare Pages.
-Verify the four-field ko result for KO-005 and check a saved diagram. A Pages rollback
-leaves Git refs unchanged. Reconcile the production branch with a reviewed follow-up
-commit before the next deployment. Keep both v1 tags fixed.
+Pass twice in [ten-thousand-year ko](https://golver.pages.dev/solver/?example=mannen&lang=en). Expect ko with delays 1 and 2 and ρ = 3/2. Undo once and check that moves are available. Two passes in [bent four](https://golver.pages.dev/solver/?example=bent&lang=en) give Dead.
