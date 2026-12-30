@@ -179,6 +179,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     out.flush()?;
     fs::write(args.output.join("index.html"), book::html(&records, width))?;
     let mut run = json!({
+        "spec_version": tsumego_core::solver::tsumego_spec::SPEC_VERSION,
+        "screen_revision": checkpoint::SCREEN_REVISION,
         "shapes": cases.len()/2, "positions": cases.len(), "counts": counts,
         "min_stones": args.min_stones, "max_stones": args.max_stones,
         "budget": args.budget, "verify_budget": args.verify_budget,

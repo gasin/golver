@@ -79,8 +79,9 @@ export async function fetchCaseDraft(slug: string): Promise<ProblemDraft> {
   return res.json() as Promise<ProblemDraft>;
 }
 
-export async function previewDraft(draft: ProblemDraft): Promise<PreviewResponse> {
+export async function previewDraft(draft: ProblemDraft, signal: AbortSignal): Promise<PreviewResponse> {
   const res = await fetch("/api/preview-draft", {
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(draft),

@@ -7,7 +7,7 @@ impl Setup {
     /// Preserve target order and distinguish a missing area from an empty one.
     pub fn to_sgf(&self) -> String {
         let problem = &self.problem;
-        let targets = &self.targets;
+        let targets = &problem.targets;
         let move_points = self.move_points.as_deref();
         let sz = problem.board.size;
         let mut black: Vec<Point> = Vec::new();

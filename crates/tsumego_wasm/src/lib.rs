@@ -181,7 +181,9 @@ fn read_setup(input: &str) -> Result<SgfSetup, String> {
         .iter()
         .map(|name| setup_point(name))
         .collect::<Result<Vec<_>, _>>()?;
-    let &target = targets.first().ok_or("対象の石を指定してください")?;
+    if targets.is_empty() {
+        return Err("対象の石を指定してください".into());
+    }
     let mut board = Board::new(setup.size);
     for (index, stone) in setup.board.into_iter().enumerate() {
         if let Some(stone) = stone {
@@ -207,11 +209,10 @@ fn read_setup(input: &str) -> Result<SgfSetup, String> {
     let problem = Problem {
         board,
         to_play: setup.turn.into(),
-        target,
+        targets,
     };
     Ok(SgfSetup {
         problem,
-        targets,
         move_points: points,
     })
 }
@@ -505,8 +506,8 @@ fn initial_preview(setup: &SgfSetup) -> Preview {
         spec_version: tsumego_spec::SPEC_VERSION,
         size: problem.board.size,
         board: board_cells(&problem.board),
-        target: problem.target.to_sgf(),
-        targets: setup.targets.iter().copied().map(Point::to_sgf).collect(),
+        target: problem.targets[0].to_sgf(),
+        targets: problem.targets.iter().copied().map(Point::to_sgf).collect(),
         turn: problem.to_play.as_str(),
         move_points: setup
             .move_points

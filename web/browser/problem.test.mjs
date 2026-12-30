@@ -34,6 +34,7 @@ test('keep one target per chain and distinguish empty and missing areas', () => 
 
 test('reject invalid diagrams without inferring a problem from a move sequence', () => {
   for (const input of ['(;B[aa])','(;AB[aa]AW[aa])','(;SZ[3]AB[ad])','(;AB[zz])',
+    '(;AB[aa]TR[1a])','(;AB[aa]XQ[a1])','(;AB[Aa])',
     '(;GM[2]AB[aa])','(;AB[aa]PL[X])','(;SZ[20]AW[aa])','(;AB[aa]C[broken)','(;AW[bb:aa])']) {
     assert.throws(() => readDiagram(input), Error, input);
   }

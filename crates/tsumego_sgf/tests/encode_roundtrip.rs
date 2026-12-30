@@ -4,7 +4,7 @@ use tsumego_sgf::parse_setup;
 fn assert_problem_eq(a: &tsumego_core::Problem, b: &tsumego_core::Problem) {
     assert_eq!(a.board.size, b.board.size);
     assert_eq!(a.to_play, b.to_play);
-    assert_eq!(a.target, b.target);
+    assert_eq!(a.targets, b.targets);
     let sz = a.board.size;
     for y in 0..sz {
         for x in 0..sz {
@@ -18,7 +18,6 @@ fn check_roundtrip(sgf: &str) {
     let before = parse_setup(sgf).unwrap();
     let after = parse_setup(&before.to_sgf()).unwrap();
     assert_problem_eq(&before.problem, &after.problem);
-    assert_eq!(before.targets, after.targets);
     assert_eq!(before.move_points, after.move_points);
 }
 

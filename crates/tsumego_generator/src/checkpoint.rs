@@ -15,6 +15,12 @@ pub enum Screen {
 // Position key, rejection, unresolved reason. Two nulls indicate a candidate.
 type Entry = (u32, Option<String>, Option<String>);
 
+// Bump when a screening rule or solver change can alter a rejection within
+// the same spec release. Budgets are checked separately to allow retries.
+pub(super) const SCREEN_REVISION: u32 = 1;
+const SPEC: &str = tsumego_core::solver::tsumego_spec::SPEC_VERSION;
+type Snapshot = (String, u32, u64, u64, Vec<Entry>);
+
 fn key(shape: Shape) -> u32 {
     2 * shape.black + u32::from(shape.turn == tsumego_core::Color::White)
 }
@@ -32,7 +38,7 @@ fn assess_pending(args: &Args, cases: &[Shape]) -> Vec<Check<Decision>> {
                         loop {
                             let i = next.fetch_add(1, Ordering::Relaxed);
                             let Some(&shape) = cases.get(i) else { break };
-                            if i % 2000 == 0 && cases.len() > 128 {
+                            if i.is_multiple_of(2000) && cases.len() > 128 {
                                 eprintln!("Starting {} / {}", i + 1, cases.len())
                             }
                             rows.push((i, assess(shape, args)));
@@ -59,8 +65,12 @@ pub fn batch(
     let mut saved = Vec::<Entry>::new();
     let mut retry = false;
     if let Some(file) = path.filter(|p| p.exists()) {
-        let (budget, verify, rows): (u64, u64, Vec<Entry>) =
-            serde_json::from_slice(&fs::read(file)?)?;
+        let (spec, revision, budget, verify, rows): Snapshot =
+            serde_json::from_slice(&fs::read(file)?)
+                .map_err(|_| "invalid or old checkpoint, use a fresh checkpoint directory")?;
+        if spec != SPEC || revision != SCREEN_REVISION {
+            return Err("incompatible screening rules, use a fresh checkpoint directory".into());
+        }
         if args.budget < budget || args.verify_budget < verify {
             return Err("use a fresh checkpoint directory for lower budgets".into());
         }
@@ -110,7 +120,13 @@ pub fn batch(
         let tmp = file.with_extension("tmp");
         fs::write(
             &tmp,
-            serde_json::to_vec(&(args.budget, args.verify_budget, saved))?,
+            serde_json::to_vec(&(
+                SPEC,
+                SCREEN_REVISION,
+                args.budget,
+                args.verify_budget,
+                saved,
+            ))?,
         )?;
         fs::rename(tmp, file)?;
     }

@@ -84,6 +84,7 @@ export function readDiagram(source) {
     }
   }
   check(board.some(Boolean));
+  for (const i of indices('MA')) check(board[i]);
   // Triangles on empty points or both colors are ambiguous annotations.
   const targets = distinctTargets(board, size, indices('TR').map(i => sgfPoint(i, size)));
   const move_points = props.has('XQ') ? indices('XQ').map(i => sgfPoint(i, size)).sort() : null;

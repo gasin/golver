@@ -21,10 +21,14 @@ pub struct RootNode {
 /// Parse "(; ... )" and extract root node properties.
 pub fn parse_sgf(s: &str) -> Result<RootNode, LoadProblemError> {
     let s = s.trim();
+    if !s.ends_with(')') {
+        return Err(SgfError::Parse("missing closing ')'".into()).into());
+    }
     let mut it = s.chars().peekable();
     if it.next() != Some('(') {
         return Err(SgfError::Parse("expected '('".into()).into());
     }
+    skip_whitespace(&mut it);
     if it.next() != Some(';') {
         return Err(SgfError::Parse("expected ';' after '('".into()).into());
     }
@@ -45,6 +49,7 @@ fn parse_node<I: Iterator<Item = char>>(
     it: &mut std::iter::Peekable<I>,
     root: &mut RootNode,
 ) -> Result<(), LoadProblemError> {
+    let mut seen = HashSet::new();
     loop {
         skip_whitespace(it);
         match it.peek().copied() {
@@ -53,6 +58,14 @@ fn parse_node<I: Iterator<Item = char>>(
             Some(c) if c.is_ascii_alphabetic() => {
                 let id = read_ident(it);
                 let values = read_prop_values(it)?;
+                if values.is_empty() || !seen.insert(id.clone()) {
+                    return Err(
+                        SgfError::Parse(format!("missing or duplicate property {id}")).into(),
+                    );
+                }
+                if matches!(id.as_str(), "SZ" | "PL" | "GM") && values.len() != 1 {
+                    return Err(SgfError::Parse(format!("expected one value for {id}")).into());
+                }
                 apply_property(&id, &values, root)?;
             }
             Some(_) => {
@@ -116,105 +129,70 @@ fn apply_property(
     root: &mut RootNode,
 ) -> Result<(), LoadProblemError> {
     match id {
+        "GM" if values[0].trim() != "1" => {
+            return Err(SgfError::Parse("expected GM[1] for Go".into()).into());
+        }
         "SZ" => {
-            if let Some(v) = values.first() {
-                let n: u8 = v
-                    .trim()
-                    .parse()
-                    .map_err(|_| SgfError::Parse("invalid SZ value".into()))?;
-                root.size = Some(n);
+            let size = values[0].trim();
+            if !size.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(SgfError::Parse("invalid SZ value".into()).into());
             }
-        }
-        "AB" => {
-            for v in values {
-                for pt in parse_point_list(v, root.size)? {
-                    root.black_stones.push(pt);
-                }
-            }
-        }
-        "AW" => {
-            for v in values {
-                for pt in parse_point_list(v, root.size)? {
-                    root.white_stones.push(pt);
-                }
-            }
+            root.size = Some(
+                size.parse()
+                    .map_err(|_| SgfError::Parse("invalid SZ value".into()))?,
+            );
         }
         "PL" => {
-            if let Some(v) = values.first() {
-                root.player = Some(match v.trim() {
-                    "B" => Color::Black,
-                    "W" => Color::White,
-                    _ => return Err(SgfError::Parse("PL must be B or W".into()).into()),
-                });
-            }
+            root.player = Some(match values[0].trim() {
+                "B" => Color::Black,
+                "W" => Color::White,
+                _ => return Err(SgfError::Parse("PL must be B or W".into()).into()),
+            });
         }
-        "TR" => {
-            for v in values {
-                for pt in parse_point_list(v, root.size)? {
-                    root.target.push(pt);
-                }
-            }
-        }
-        "MA" => {
-            for v in values {
-                for pt in parse_point_list(v, root.size)? {
-                    root.fixed.insert(pt);
-                }
-            }
-        }
-        "XQ" => {
-            let points = root.move_points.get_or_insert_with(Vec::new);
-            for value in values {
-                if !value.trim().bytes().all(|ch| (b'a'..=b's').contains(&ch)) {
-                    return Err(SgfError::Parse("invalid XQ move point".into()).into());
-                }
-                points.extend(parse_point_list(value, root.size)?);
-            }
-        }
+        "AB" => root.black_stones = point_list(values)?,
+        "AW" => root.white_stones = point_list(values)?,
+        "TR" => root.target = point_list(values)?,
+        "MA" => root.fixed.extend(point_list(values)?),
+        "XQ" if values.len() == 1 && values[0].trim().is_empty() => root.move_points = Some(vec![]),
+        "XQ" => root.move_points = Some(point_list(values)?),
         _ => {}
     }
     Ok(())
 }
 
-fn parse_point_list(s: &str, size: Option<u8>) -> Result<Vec<Point>, LoadProblemError> {
-    let s = s.trim();
-    let mut pts = Vec::new();
-    let mut chars = s.chars().peekable();
-    while chars.peek().is_some() {
-        let (x, y) = read_one_point(&mut chars)?;
-        let pt = Point::new(x, y);
-        if let Some(sz) = size {
-            if x >= sz || y >= sz {
-                return Err(ValidationError::InvalidCoordinate(format!(
-                    "point ({},{}) out of SZ {}",
-                    x, y, sz
-                ))
-                .into());
+// Preserve first occurrence order, including when rectangles overlap.
+// Bounds against SZ are checked after reading the whole node (SZ may come last).
+fn point_list(values: &[String]) -> Result<Vec<Point>, LoadProblemError> {
+    fn point(raw: &str) -> Result<Point, LoadProblemError> {
+        match raw.as_bytes() {
+            [x @ b'a'..=b's', y @ b'a'..=b's'] => Ok(Point::new(x - b'a', y - b'a')),
+            _ => Err(ValidationError::InvalidCoordinate(format!("invalid SGF point {raw}")).into()),
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut points = Vec::new();
+    for value in values {
+        let raw = value.trim();
+        let (start, end) = match raw.split_once(':') {
+            Some((a, b)) => (point(a)?, point(b)?),
+            None => {
+                let p = point(raw)?;
+                (p, p)
+            }
+        };
+        if start.x > end.x || start.y > end.y {
+            return Err(
+                ValidationError::InvalidCoordinate(format!("reversed rectangle {raw}")).into(),
+            );
+        }
+        for y in start.y..=end.y {
+            for x in start.x..=end.x {
+                let p = Point::new(x, y);
+                if seen.insert(p) {
+                    points.push(p);
+                }
             }
         }
-        pts.push(pt);
     }
-    Ok(pts)
-}
-
-/// Read one SGF point (two letters, e.g. "dd") and advance iterator.
-fn read_one_point<I: Iterator<Item = char>>(
-    it: &mut std::iter::Peekable<I>,
-) -> Result<(u8, u8), LoadProblemError> {
-    let c1 = it
-        .next()
-        .ok_or_else(|| SgfError::Parse("expected point".into()))?;
-    let c2 = it
-        .next()
-        .ok_or_else(|| SgfError::Parse("expected point (second char)".into()))?;
-    let x = (c1 as u8).saturating_sub(b'a');
-    let y = (c2 as u8).saturating_sub(b'a');
-    if x > 18 || y > 18 {
-        return Err(ValidationError::InvalidCoordinate(format!(
-            "SGF point {}{} out of range",
-            c1, c2
-        ))
-        .into());
-    }
-    Ok((x, y))
+    Ok(points)
 }

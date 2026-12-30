@@ -79,9 +79,8 @@ pub fn draft_to_setup(d: &ProblemDraft) -> Result<Setup, String> {
         problem: Problem {
             board,
             to_play,
-            target,
+            targets: vec![target],
         },
-        targets: vec![target],
         move_points: d
             .move_points
             .as_ref()
@@ -114,10 +113,10 @@ pub fn import_sgf(sgf: &str) -> Result<ProblemDraft, String> {
 
 fn setup_to_draft(setup: Setup, tom: CaseToml) -> Result<ProblemDraft, String> {
     // The local editor has a single target selector. Never discard other targets.
-    if setup.targets.len() != 1 {
-        return Err("TargetMultiple".into());
-    }
     let problem = setup.problem;
+    let [target] = problem.targets.as_slice() else {
+        return Err("TargetMultiple".into());
+    };
     let mut black = Vec::new();
     let mut white = Vec::new();
     let mut fixed = Vec::new();
@@ -142,7 +141,7 @@ fn setup_to_draft(setup: Setup, tom: CaseToml) -> Result<ProblemDraft, String> {
         white,
         fixed,
         to_play: problem.to_play.as_str().to_string(),
-        target: (problem.target.x, problem.target.y),
+        target: (target.x, target.y),
         move_points: setup
             .move_points
             .map(|points| points.into_iter().map(|p| (p.x, p.y)).collect()),

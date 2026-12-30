@@ -1,9 +1,9 @@
 use crate::types::{Board, Color, Point};
 
-/// Loaded problem from SGF (board with stones and fixed flags, target, to_play).
+/// Initial stones, side to play and ordered representatives of defending chains.
 #[derive(Clone)]
 pub struct Problem {
     pub board: Board,
     pub to_play: Color,
-    pub target: Point,
+    pub targets: Vec<Point>,
 }

@@ -20,11 +20,18 @@ Coordinates start at `aa` in the upper left. The first letter is the column and 
 
 ## Preparing a position
 
+Use one property per name in the root. If present, `GM` must be `GM[1]` (Go).
+Write consecutive points as `AB[ba][ca]` or use an inclusive rectangle such as
+`AB[ba:ca]`. Rectangles run from upper left to lower right and expand in row
+order for `AB`, `AW`, `TR`, `MA` and `XQ`. Overlaps within one list keep the
+first occurrence. The parser rejects concatenated coordinates such as
+`AB[baca]` and repeated properties such as `PL[B]PL[W]`.
+
 The root must specify `SZ`, `PL` and at least one `TR` on a stone. To analyze the position, also supply `XQ`.
 
 - Use a board size from 1 to 19. The rectangle containing all stones and playing points, plus a one-point margin wherever the board allows, must fit in 128 intersections.
 - Every chain must start with at least one liberty. An empty point outside `XQ` counts as a permanent liberty. A stone outside `XQ` can still be captured, but its point cannot be replayed.
-- Mark one stone per target chain. The CLI accepts multiple chains of the same color, for example `TR[aa][cc]`. The defender needs only one to live. Both editors select a single target.
+- Mark one stone per target chain. The CLI and public editor accept multiple chains of the same color, for example `TR[aa][cc]`. The defender needs only one to live. The local fixture editor selects a single target.
 - Set the playing area explicitly with golver’s `XQ` extension, for example `XQ[ab][bb]`. Include points that may become empty after captures. `MA` marks are for display only and must fall on stones. They do not define walls.
 - A missing `XQ` is valid in a draft. Analysis requires an area. `XQ[]` explicitly allows no board plays.
 
