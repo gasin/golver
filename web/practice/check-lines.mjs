@@ -23,16 +23,27 @@ async function send(data, id) {
   return response;
 }
 
-// A shared custom problem remains playable after the first target is taken.
-// Undo and replay need the surviving markers at each step, not just at the root.
+// The same corner tests a merge and a capture. Connecting during play
+// preserves both markers. A paid recapture restores a stone but no marker.
 {
-  const sgf = '(;SZ[9]PL[W]AB[aa][bc][cc][cd]AW[ba][ea:ee][ae:de]TR[aa][cc]XQ[aa:dd])';
-  const moves = ['ab'];
-  await self.onmessage({data: {sgf, setup: readDiagram(sgf), moves, restore: 'analysis'}});
-  assert(response?.restored, response?.error);
-  assert.deepEqual(response.restored.line.map(s => s.current.targets), [['aa','cc'], ['cc']]);
-  const {current} = await send({moves, analysis: 1}, 'partial capture');
-  assert.deepEqual(current.targets, ['cc']);
+  const diagram = turn => `(;SZ[9]PL[${turn}]AB[ab][ac][ba]AW[bb][ca][ae:ee][ea:ed]TR[ba][ab]XQ[aa:dd])`;
+  async function restore(turn, moves) {
+    const sgf = diagram(turn);
+    response = undefined;
+    await self.onmessage({data: {sgf, setup: readDiagram(sgf), moves, restore: 'analysis'}});
+    assert(response?.restored, response?.error);
+    return response.restored.line.map(step => step.current);
+  }
+  const merged = await restore('B', ['aa']);
+  assert.deepEqual(merged[1].targets, ['ba','ab']);
+
+  const moves = ['aa','ba'];
+  const line = await restore('W', moves);
+  assert.deepEqual(line.map(s => s.targets), [['ba','ab'], ['ab'], ['ab']]);
+  assert.equal(line[1].board[1], null);
+  assert.equal(line[2].board[1].color, 'B');
+  const {current} = await send({moves, analysis: 1}, 'paid recapture');
+  assert.deepEqual(current.targets, ['ab']);
   assert(current.legal.length > 0);
   assert.equal(current.initial.length, current.legal.length);
 }

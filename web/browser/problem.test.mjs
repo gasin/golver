@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { distinctTargets, toggleTarget } from './setup.js';
 import { deflateSync } from 'node:zlib';
+import { distinctTargets, toggleTarget } from './setup.js';
 import { maxFileBytes, problemUrl, readDiagram, readLink, readSavedProblems, withLine } from './problem.js';
 
 const sgf = '(;SZ[3]PL[W]AB[ba]AW[aa]TR[aa]XQ[ab][ca])';
@@ -116,6 +116,15 @@ test('toggle same-color targets by chain and keep only the first mark after an e
   setup.board[1] = {color:'W'};
   assert.deepEqual(distinctTargets(setup.board, setup.size, setup.targets), ['ca']);
   assert.deepEqual(setup.targets, ['ca','aa']);
+});
+
+test('ambiguous SGF marks can be edited but cannot be shared as a valid target set', async () => {
+  for (const marks of ['[aa][ba]', '[aa][ca]']) {
+    const sgf = '(;SZ[3]AB[aa]AW[ba]TR'+marks+'XQ[aa:cc])';
+    assert.deepEqual(readDiagram(sgf).targets, []);
+    const url = new URL(await problemUrl(root+'solver/', {sgf, moves:[]}));
+    await assert.rejects(readLink(url.hash));
+  }
 });
 
 test('multiple targets survive sharing while collection links still require a published SGF', async () => {
