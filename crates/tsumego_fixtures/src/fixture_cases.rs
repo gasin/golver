@@ -1,5 +1,5 @@
 //! Per-case manifests under `fixtures/sgf/cases/<slug>/case.toml`.
-//! Keep problem.sgf beside the manifest unless the sgf field points to a shared file.
+//! Each case stores its board in the adjacent problem.sgf.
 
 use std::path::{Path, PathBuf};
 
@@ -21,8 +21,6 @@ pub struct SgfFixtureCase {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct CaseToml {
-    /// Path relative to `fixtures/sgf/`. Omit if `problem.sgf` exists next to this file.
-    pub sgf: Option<String>,
     pub expect: ExpectToml,
     #[serde(default)]
     pub note: String,
@@ -77,21 +75,13 @@ pub fn load_sgf_fixture_cases(fixtures_sgf_root: &Path) -> Result<Vec<SgfFixture
         let parsed: CaseToml =
             CaseToml::parse(&text).map_err(|e| format!("parse {}: {}", case_toml.display(), e))?;
 
-        let problem_here = dir.join("problem.sgf");
-        let file = if problem_here.is_file() {
-            format!("cases/{}/problem.sgf", slug)
-        } else if let Some(sgf) = parsed.sgf {
-            sgf
-        } else {
-            return Err(format!(
-                "case {:?}: set `sgf = \"...\"` in case.toml or add problem.sgf in this directory",
-                slug
-            ));
-        };
+        if !dir.join("problem.sgf").is_file() {
+            return Err(format!("case {slug:?}: missing problem.sgf"));
+        }
 
         out.push(SgfFixtureCase {
+            file: format!("cases/{slug}/problem.sgf"),
             slug,
-            file,
             expected_load: parsed.expect.load,
             expected_validate: parsed.expect.validate,
             expected_life: parsed.expect.life,

@@ -42,7 +42,7 @@ class PolicyTests(unittest.TestCase):
             compare(dict(self.row, refutations={}), [[1] * 82])
 
     def test_third_move_can_rescue_ko_but_must_lose_if_played_first(self):
-        row = dict(self.row, score=3, value='Ko(0,-3/2,0,1/4)',
+        row = dict(self.row, score=3, value='Ko(0,-3/2,0,0,1/4)',
                    steps=[dict(move=q) for q in ('ab', 'bb', 'cc', 'ba', 'aa')],
                    prior=dict(top='cc', ranks=[2]*8))
         self.assertEqual(list(shortlist([row])), [])
@@ -55,8 +55,8 @@ class PolicyTests(unittest.TestCase):
 
     def test_close_ko_needs_five_unique_plies_after_mistake(self):
         step = dict(move='aa', choices={'aa': 1})
-        branch = dict(value='Ko(0,1/2,0,1/4)', steps=[step]*5)
-        row = dict(value='Ko(0,-1/2,0,-1/4)', score=2, steps=[step]*3,
+        branch = dict(value='Ko(0,1/2,0,0,1/4)', steps=[step]*5)
+        row = dict(value='Ko(0,-1/2,0,0,-1/4)', score=2, steps=[step]*3,
                    refutations={'bb': branch, 'cc': dict(branch, value='Alive'),
                                 'dd': dict(branch, steps=[step]*4)})
         self.assertEqual(close_mistakes(row), ['bb'])

@@ -1,4 +1,4 @@
-"""Prepare joint-target differential tests from 9x9 corner runs or a 3x3 corner."""
+"""Prepare joint-target differential tests from 9x9 corner runs or small corner fillings."""
 import argparse
 import itertools
 import json
@@ -16,16 +16,26 @@ def emit(label, turn, black, white, area, original=None):
         print(label, turn, *(''.join(coords(s)) for s in (black, white, goals, area)))
 
 
-def small_corner():
-    area = set(itertools.product(range(3), repeat=2))
-    wall = adjacent(area) | {(3, 3)}
-    for i, layout in enumerate(itertools.product('.BW', repeat=9)):
-        cells = dict(zip(sorted(area), layout))
+def corner_fillings(ko=False):
+    """In the 4x3 family white aa captures ba alone, allowing black ba to recapture."""
+    width = 4 if ko else 3
+    area = set(itertools.product(range(width), range(3)))
+    wall = adjacent(area) | {(width, 3)}
+    fixed = {(0, 0): '.', (0, 1): 'B', (1, 0): 'B', (1, 1): 'W', (2, 0): 'W'} if ko else {}
+    free = sorted(area - fixed.keys())
+    label = 'ko' if ko else 'small'
+    for i, layout in enumerate(itertools.product('.BW', repeat=len(free))):
+        cells = fixed | dict(zip(free, layout))
         black = {p for p in area if cells[p] == 'B'}
         white = wall | {p for p in area if cells[p] == 'W'}
+        if ko:
+            # ab must still have a liberty after aa, or this is a multi-stone capture.
+            group = next(c for c in chains(black) if (0, 1) in c)
+            if not adjacent(group) - black - white - {(0, 0)}:
+                continue
         if all(adjacent(c) - black - white for s in (black, white) for c in chains(s)):
             for turn in 'BW':
-                emit(f'small-{i}', turn, black, white, area)
+                emit(f'{label}-{i}', turn, black, white, area)
 
 
 def varied_corner():
@@ -52,14 +62,16 @@ def varied_corner():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('files', nargs='*', type=Path, help='puzzles.jsonl files (default: 3x3)')
-    parser.add_argument('--varied', action='store_true', help='sample mixed 4x3 corners')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--ko', action='store_true', help='enumerate 4x3 corners with a ko capture on aa')
+    modes.add_argument('--varied', action='store_true', help='sample mixed 4x3 corners')
     args = parser.parse_args()
+    if args.files and (args.varied or args.ko):
+        parser.error('--varied and --ko take no input files')
     if args.varied:
-        if args.files:
-            parser.error('--varied takes no input files')
         return varied_corner()
     if not args.files:
-        small_corner()
+        return corner_fillings(args.ko)
     for index, path in enumerate(args.files):
         with path.open(encoding='utf-8') as rows:
             for n, line in enumerate(rows, 1):

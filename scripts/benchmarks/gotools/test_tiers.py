@@ -1,12 +1,12 @@
-"""Synthetic fixtures only. The frozen suites and their SGFs stay outside Git."""
+"""Tiered comparisons use synthetic cases only."""
 
 from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
 import unittest
-from unittest.mock import patch
 
-from . import spec_benchmark as bench
+from .. import spec_benchmark as bench
+from .suite import tier_names
 
 
 def fixture():
@@ -19,24 +19,13 @@ def fixture():
                 tiers={row["case"]: "hard" for row in rows})
 
 
-class SpeedBenchmarkTest(unittest.TestCase):
-    def test_duplicate_results_are_rejected_before_aggregation(self):
+class TieredBenchmarkTest(unittest.TestCase):
+    def test_duplicate_results_cannot_skew_timing(self):
         base = fixture()
-        for suite in (base["suite"], "public/spec-v2"):
-            base["suite"] = suite
-            duplicate = deepcopy(base)
-            duplicate["results"].insert(0, dict(base["results"][0], value="Unknown"))
-            for a, b in ((base, duplicate), (duplicate, base)):
-                with self.assertRaisesRegex(ValueError, "duplicate"):
-                    bench.compare(a, b, False)
-
-    @patch("scripts.benchmarks.spec_benchmark.subprocess.run")
-    def test_duplicate_move_rows_cannot_overwrite_a_value(self, run):
-        run.return_value.returncode = 0
-        run.return_value.stderr = "rule_states=1 attack_states=2 board_states=3\nvalue=Alive solve_ns=10"
-        run.return_value.stdout = "move pass Dead\nmove pass Alive"
-        with self.assertRaisesRegex(ValueError, "duplicate first move"):
-            bench.measure(["solver"], "test.sgf", "initial-values", False)
+        bad = deepcopy(base)
+        bad["results"].append(bad["results"][0])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            bench.compare(base, bad, False)
 
     def test_equal_weight_for_each_problem_despite_time_scale(self):
         base = fixture()
@@ -76,15 +65,20 @@ class SpeedBenchmarkTest(unittest.TestCase):
         new["tiers"]["test1-B"] = "medium"
         with self.assertRaisesRegex(ValueError, "tier"):
             bench.compare(base, new, False)
-        tiers = {f"test{i}-B": name for i, name in enumerate(
-            ["light"] * 20 + ["medium"] * 20 + ["heavy"] * 20)}
-        suite = dict(suite="golver-private-gotools/speed-v2", tiers=tiers, cases=dict(tiers))
-        self.assertEqual(bench.speed_tiers(**suite), tiers)
-        tiers["test0-B"] = "heavy"
-        with self.assertRaisesRegex(ValueError, "20 cases"):
-            bench.speed_tiers(**suite)
-        for mapping in (tiers, suite["cases"]):
-            mapping["test1-W"] = mapping.pop("test0-B")
-        tiers["test1-W"] = "light"
-        with self.assertRaisesRegex(ValueError, "duplicate"):
-            bench.speed_tiers(**suite)
+
+    def test_fixed_and_auxiliary_tiers(self):
+        for suite, groups, size in [
+            ("speed-v2", ("light", "medium", "heavy"), 20),
+            ("aux-v2", ("count", "share"), 30),
+        ]:
+            suite = f"golver-private-gotools/{suite}"
+            tiers = {f"test{i}-B": groups[i // size] for i in range(60)}
+            self.assertEqual(tier_names(suite, tiers, tiers), groups)
+            with self.assertRaisesRegex(ValueError, "frozen tier"):
+                tier_names(suite, tiers, None)
+            wrong = {**tiers, "test0-B": groups[1]}
+            with self.assertRaisesRegex(ValueError, f"{size} cases"):
+                tier_names(suite, tiers, wrong)
+            tiers["test1-W"] = tiers.pop("test0-B")
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                tier_names(suite, tiers, tiers)

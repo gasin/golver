@@ -1,9 +1,6 @@
 # SGF regression fixtures
 
-Each [case](cases/README.md) pairs a root-node SGF with expected results. The loader and solver have separate responsibilities.
-
-1. `cargo test -p tsumego_fixtures --test sgf_load` checks parsing and setup errors against `expect.load`.
-2. `cargo test -p tsumego_fixtures --test sgf_acceptance` checks [game construction](../../docs/DESIGN.md#entry-points) against `expect.validate` and solves valid cases with the same value mode as the CLI and server.
+Each [case](cases/README.md) pairs a root-node SGF with expected results. Run the [acceptance tests](../../crates/tsumego_fixtures/tests/sgf_acceptance.rs) with `cargo test --release --locked -p tsumego_fixtures --test sgf_acceptance`. For each case, the test checks loading, [game construction](../../docs/DESIGN.md#entry-points) and the expected life status, stopping at the first expected error.
 
 [Missing XQ](cases/missing_xq/) is a valid draft but cannot be analyzed. [No liberties](cases/dead_no_eye/) is an invalid initial position. Compare [one-move capture](cases/one_move_capture/), where the target still has a liberty.
 

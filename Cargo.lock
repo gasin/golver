@@ -784,6 +784,7 @@ name = "tsumego_fixtures"
 version = "2.0.0"
 dependencies = [
  "serde",
+ "serde_json",
  "toml",
  "tsumego_core",
  "tsumego_sgf",

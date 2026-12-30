@@ -14,5 +14,3 @@ life = "Dead"
 - `load` is `ok` or a [loader error tag](../../../crates/tsumego_sgf/src/error.rs).
 - `validate` is `ok` or the error returned by `Setup::game`. The solver requires an explicit playing area (`XQ`).
 - `life` is the expected result for the defending group (`Alive`, `Dead`, `Ko` or `Unknown`). Use `-` for checks that do not apply.
-
-For a shared SGF, the optional top-level `sgf` path is relative to `fixtures/sgf/`. Prefer a local `problem.sgf` so that the [fixture editor](../../../web/README.md#local-fixture-editor) can open it.

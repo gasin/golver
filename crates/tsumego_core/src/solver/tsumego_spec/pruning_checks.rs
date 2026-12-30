@@ -219,61 +219,83 @@ fn wall_replies_preserve_exact_values_after_replay() {
 const FOUR_CHAINS: &str =
     "661 W badaeaebaceccded fafbfcfdaebecedeeefe badaaccd aaabacadbabbbcbdcacbcccddadbdcddeaebeced";
 
+// Count the full reference list, including moves behind a joint cutoff.
+// Stop replay at the production terminal even if the reference can continue.
+fn compare_position(game: &mut Game, row: &str, prefix: &[Option<Point>]) -> (Solution, bool) {
+    let check = |game: &mut Game, bypass| {
+        values(game, prefix, bypass).unwrap_or_else(|| panic!("incomplete {row} at {prefix:?}"))
+    };
+    let actual = check(game, Bypass::default());
+    let reference = check(game, REFERENCE);
+    assert_eq!(actual.value, reference.value, "{row} {prefix:?}");
+    if actual.initial.is_empty() && !reference.initial.is_empty() {
+        assert_eq!(actual.value, Value::Dead, "{row} {prefix:?}");
+        let open = check(
+            game,
+            Bypass {
+                enclosure: true,
+                ..Bypass::default()
+            },
+        );
+        assert_eq!(open.value, reference.value, "{row} {prefix:?}");
+        assert_eq!(open.initial, reference.initial, "{row} {prefix:?}");
+    } else {
+        assert_eq!(actual.initial, reference.initial, "{row} {prefix:?}");
+    }
+    (reference, actual.initial.is_empty())
+}
+
 #[test]
 #[ignore = "requires GOLVER_MULTI_CASES, see docs/VERIFICATION.md"]
 fn compare_multi_corpus() {
+    check_corpus(false);
+}
+
+#[test]
+#[ignore = "requires GOLVER_MULTI_CASES from multi_cases --ko"]
+fn compare_multi_ko_corpus() {
+    check_corpus(true);
+}
+
+fn check_corpus(ko_corner: bool) {
     let input = std::fs::read_to_string(std::env::var("GOLVER_MULTI_CASES").unwrap()).unwrap();
-    let (mut complete, mut incomplete, mut mismatches, mut moves, mut ko, mut roots) =
-        (0, 0, 0, 0, 0, 0);
+    let (mut complete, mut moves, mut ko, mut roots) = (0, 0, 0, 0);
+    let (mut captures, mut recaptures) = (0, 0);
+    let capture = Some(Point::new(0, 0));
+    let recapture = Some(Point::new(1, 0));
     for row in input.lines() {
         let mut game = fixture(row);
-        let Some(a) = values(&mut game, &[], Bypass::default()) else {
-            incomplete += 1;
-            eprintln!("incomplete default {row}");
-            continue;
-        };
-        let Some(b) = values(&mut game, &[], REFERENCE) else {
-            incomplete += 1;
-            eprintln!("incomplete reference {row}");
-            continue;
-        };
-        // A joint board cutoff settles the value but suppresses the
-        // entire list. Check that decision, then compare every move with
-        // only the enclosure test disabled on the production side.
-        let a = if a.initial.is_empty() && !b.initial.is_empty() {
-            assert_eq!(a.value, Value::Dead, "{row}");
-            assert_eq!(a.value, b.value, "{row}");
-            values(
-                &mut game,
-                &[],
-                Bypass {
-                    enclosure: true,
-                    ..Default::default()
-                },
-            )
-            .expect("reopened joint position")
-        } else {
-            a
-        };
+        let (root, terminal) = compare_position(&mut game, row, &[]);
         complete += 1;
-        moves += b.initial.len();
-        ko += b
+        moves += root.initial.len();
+        ko += root
             .initial
             .iter()
             .filter(|(_, v)| matches!(v, Value::Ko(_)))
             .count();
-        roots += usize::from(matches!(b.value, Value::Ko(_)));
-        if a.value != b.value || a.initial != b.initial {
-            mismatches += 1;
-            eprintln!(
-                "difference {row} {:?} {:?} {:?} {:?}",
-                a.value, b.value, a.initial, b.initial
-            );
+        roots += usize::from(matches!(root.value, Value::Ko(_)));
+        if ko_corner && !terminal && game.root.turn == engine::Side::Attack {
+            let (after, done) = compare_position(&mut game, row, &[capture]);
+            assert!(root.initial.contains(&(capture, after.value)), "{row}");
+            captures += 1;
+            if !done {
+                let (paid, _) = compare_position(&mut game, row, &[capture, recapture]);
+                assert!(after.initial.contains(&(recapture, paid.value)), "{row}");
+                recaptures += 1;
+            }
         }
     }
-    eprintln!("{complete} complete, {incomplete} incomplete, {mismatches} mismatches, {moves} moves, {ko} ko moves, {roots} ko roots");
+    eprintln!("{complete} roots, {moves} first moves, {ko} ko moves, {roots} ko roots");
     assert!(complete > 0);
-    assert_eq!((incomplete, mismatches), (0, 0));
+    if ko_corner {
+        eprintln!("{captures} after capture, {recaptures} after paid recapture");
+        assert_eq!(
+            complete,
+            2 * 729,
+            "expected both turns for every ko filling"
+        );
+        assert!(roots > 0 && ko > 0 && recaptures > 0);
+    }
 }
 
 #[test]

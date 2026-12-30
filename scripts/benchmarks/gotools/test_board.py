@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from .gotools_board import AXIS, UnsupportedPosition, local_position, make_sgf
+from .board import AXIS, UnsupportedPosition, local_position, make_sgf
 
 
 # An independently constructed corner with a three-by-three interior.

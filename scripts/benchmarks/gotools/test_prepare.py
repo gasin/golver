@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from .gotools_prepare import prepare
+from .prepare import prepare
 
 
 class PrepareTests(unittest.TestCase):

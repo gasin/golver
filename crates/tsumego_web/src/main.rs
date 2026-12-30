@@ -15,7 +15,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tsumego_core::format_problem;
 use tsumego_core::solver::tsumego_spec;
 use tsumego_fixtures::{load_sgf_fixture_cases, sgf_fixture_root, SgfFixtureCase};
-use tsumego_sgf::{load_setup, parse_setup, Setup};
+use tsumego_sgf::{load_setup, Setup};
 
 #[derive(Clone)]
 struct AppState {
@@ -64,7 +64,7 @@ struct PreviewResponse {
 }
 
 #[derive(Deserialize)]
-struct PreviewSgfBody {
+struct ImportSgfBody {
     sgf: String,
 }
 
@@ -94,19 +94,6 @@ fn valid_slug(slug: &str) -> bool {
 
 fn fixture_write_allowed() -> bool {
     std::env::var("TSUMEGO_ALLOW_FIXTURE_WRITE").ok().as_deref() == Some("1")
-}
-
-fn preview_from_sgf_str(sgf: &str) -> PreviewResponse {
-    match parse_setup(sgf) {
-        Ok(setup) => preview_setup(&setup),
-        Err(e) => PreviewResponse {
-            actual_load: e.stable_tag().to_string(),
-            actual_validate: "-".into(),
-            actual_life: "-".into(),
-            board_text: None,
-            generated_sgf: None,
-        },
-    }
 }
 
 fn preview_setup(setup: &Setup) -> PreviewResponse {
@@ -155,7 +142,6 @@ async fn main() {
         .route("/cases", get(cases))
         .route("/cases/draft/{slug}", get(case_draft_by_slug))
         .route("/cases/{id}", get(case_detail))
-        .route("/preview", post(preview_sgf))
         .route("/preview-draft", post(preview_draft))
         .route("/import-sgf", post(import_sgf))
         .route("/expect-options", get(expect_options))
@@ -259,10 +245,6 @@ async fn case_draft_by_slug(
     }
 }
 
-async fn preview_sgf(Json(body): Json<PreviewSgfBody>) -> impl IntoResponse {
-    Json(preview_from_sgf_str(&body.sgf)).into_response()
-}
-
 async fn preview_draft(Json(draft): Json<ProblemDraft>) -> impl IntoResponse {
     let setup = match draft_to_setup(&draft) {
         Ok(setup) => setup,
@@ -276,7 +258,7 @@ async fn preview_draft(Json(draft): Json<ProblemDraft>) -> impl IntoResponse {
     Json(preview).into_response()
 }
 
-async fn import_sgf(Json(body): Json<PreviewSgfBody>) -> impl IntoResponse {
+async fn import_sgf(Json(body): Json<ImportSgfBody>) -> impl IntoResponse {
     match draft::import_sgf(&body.sgf) {
         Ok(draft) => Json(draft).into_response(),
         Err(error) => (StatusCode::BAD_REQUEST, error).into_response(),
@@ -367,7 +349,7 @@ mod tests {
     #[test]
     fn imported_board_needs_an_area_before_analysis_or_save() {
         let sgf = include_str!("../../../fixtures/sgf/cases/missing_xq/problem.sgf");
-        let preview = preview_from_sgf_str(sgf);
+        let preview = preview_setup(&tsumego_sgf::parse_setup(sgf).unwrap());
         assert_eq!(preview.actual_load, "ok");
         assert!(preview.actual_validate.contains("Missing XQ"));
         assert_eq!(preview.actual_life, "-");
@@ -375,7 +357,8 @@ mod tests {
         let mut draft = draft::import_sgf(sgf).unwrap();
         assert!(checked_sgf(&draft).unwrap_err().contains("Missing XQ"));
         draft.move_points = Some(vec![(0, 1)]);
-        let preview = preview_from_sgf_str(&checked_sgf(&draft).unwrap());
+        let saved = checked_sgf(&draft).unwrap();
+        let preview = preview_setup(&tsumego_sgf::parse_setup(&saved).unwrap());
         assert_eq!(preview.actual_validate, "ok");
         assert_eq!(preview.actual_life, "Dead");
     }
@@ -405,6 +388,5 @@ mod tests {
         let case = tsumego_fixtures::CaseToml::parse(&text).unwrap();
         assert_eq!(case.note, draft.note);
         assert_eq!(case.expect.life, "Dead");
-        assert_eq!(case.sgf, None);
     }
 }

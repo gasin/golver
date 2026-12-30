@@ -16,7 +16,7 @@ class ReductionTests(unittest.TestCase):
         a = dict(self.puzzle, black=['aa', 'ab', 'cc'], area=['aa', 'ab', 'bb', 'cc'])
         b = dict(a, black=['aa', 'bb', 'cc'], target='bb', steps=[dict(move='ab')])
         c = dict(b, target='cc')
-        d = dict(b, value='Ko(0,0,0,0)')
+        d = dict(b, value='Ko(0,0,0,0,0)')
         self.assertEqual(list(merge_after_first([a, b, c, d])), [a, c, d])
         self.assertEqual(list(merge_after_first([b, a])), [b])
 
@@ -55,7 +55,7 @@ class ReductionTests(unittest.TestCase):
         self.assertFalse(list(wall_replacements(puzzle)))
 
     def test_filter_checks_unique_opening_and_exact_value(self):
-        puzzle = dict(self.puzzle, value='Ko(0,0,1/4,0)')
+        puzzle = dict(self.puzzle, value='Ko(0,0,0,1/4,0)')
         def check(value, steps):
             def score(rows):
                 for q, r in rows:
@@ -63,7 +63,8 @@ class ReductionTests(unittest.TestCase):
             return has_replaceable_stone(puzzle, score)
         first = puzzle['steps'][:1]
         self.assertTrue(check(puzzle['value'], first))
-        self.assertFalse(check('Ko(0,0,-1/4,0)', first))
+        self.assertFalse(check('Ko(0,0,0,-1/4,0)', first))
+        self.assertFalse(check('Ko(0,0,1/2,1/4,0)', first))  # Only resistance differs.
         self.assertFalse(check(puzzle['value'], []))
         self.assertFalse(check(puzzle['value'], [dict(move='ac')]))
         with self.assertRaisesRegex(ValueError, 'incomplete wall checks'):

@@ -54,7 +54,7 @@ play aa 3 aa=2
 play bb 2 bb=1 pass=0
 play ba 2 ba=1
 terminal
-mistake bb value=Dead score=0 aa=Dead pass=Ko(0,1/2,0,1/4)
+mistake bb value=Dead score=0 aa=Dead pass=Ko(0,1/2,0,0,1/4)
 choice aa pass"""
         result = parse(text, refutations=True)
         self.assertEqual(result['trap'], 'ab')
@@ -73,7 +73,7 @@ terminal
 mistake ab value=Dead score=1 aa=Alive ba=Dead pass=Alive
 play ba 3 ba=1
 terminal
-mistake ac value=Dead score=0 aa=Ko(0,0,0,0) ba=Dead pass=Alive
+mistake ac value=Dead score=0 aa=Ko(0,0,0,0,0) ba=Dead pass=Alive
 choice aa ba
 mistake ad value=Dead score=0 aa=Alive ba=Dead bb=Dead pass=Alive
 choice ba bb
@@ -108,7 +108,7 @@ terminal""", refutations=True)
             return dict(value=value, score=score, steps=[dict(move=q) for q in (reply,'bc','bd')])
         item = dict(value='Alive', steps=[dict(move='ad')], refutations={
             'aa':line('bb'), 'ab':line('bb'), 'ac':line('cc'), 'ba':line('da',1),
-            'ca':line('pass'), 'da':line('dc', value='Ko(0,1/2,0,1/4)')})
+            'ca':line('pass'), 'da':line('dc', value='Ko(0,1/2,0,0,1/4)')})
         self.assertEqual(distinct_counters(item), {'bb':['aa','ab'], 'cc':['ac']})
         item['steps'].append(dict(move='pass'))
         self.assertFalse(distinct_counters(item))

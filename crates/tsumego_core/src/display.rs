@@ -25,12 +25,6 @@ fn cell_char(board: &Board, p: Point, targets: &[Point]) -> char {
     }
 }
 
-/// Formats the board as text with coordinates. Target stone is shown as X/O;
-/// fixed stones as x/o. Column labels a–s, row labels 1–19.
-pub fn format_board(board: &Board, target: Option<Point>) -> String {
-    format_targets(board, target.as_slice())
-}
-
 fn format_targets(board: &Board, targets: &[Point]) -> String {
     let n = board.size as usize;
     let row_width = if n >= 10 { 2 } else { 1 };
@@ -57,7 +51,7 @@ fn format_targets(board: &Board, targets: &[Point]) -> String {
     out
 }
 
-/// Formats a full problem: board + legend (TR=, MA=, PL=).
+/// Formats the board and its TR, MA and PL legend. Targets use X/O and fixed stones use x/o.
 pub fn format_problem(problem: &Problem) -> String {
     let mut out = format_targets(&problem.board, &problem.targets);
     out.push_str(&format!(
@@ -111,7 +105,12 @@ mod tests {
                 fixed: true,
             }),
         );
-        let s = format_board(&b, Some(Point::new(1, 1)));
+        let s = format_problem(&Problem {
+            board: b,
+            targets: vec![Point::new(1, 1)],
+            to_play: Color::Black,
+        });
+        assert!(s.contains("TR=bb"));
         assert!(s.contains("a b c d e"));
         assert!(s.contains("X")); // target black
         assert!(s.contains("o")); // fixed white

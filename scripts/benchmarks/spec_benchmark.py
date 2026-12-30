@@ -14,9 +14,6 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from .gotools_cases import read_cases
-from scripts.gotools_private import private_path, private_root
-
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "fixtures/benchmarks/spec-v2.json"
@@ -39,102 +36,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def speed_suite_cases(root, entries):
-    if not isinstance(entries, list) or len(entries) != 20:
-        raise ValueError("GoTools speed-v1 requires exactly 20 cases")
-    cases = {}
-    for entry in entries:
-        if not isinstance(entry, dict):
-            raise ValueError("invalid GoTools speed-v1 case")
-        case, path, expected = (entry.get(key) for key in ("case", "path", "sha256"))
-        if not all(isinstance(value, str) and value for value in (case, path, expected)):
-            raise ValueError("GoTools speed-v1 cases require an ID, path and SGF hash")
-        if case in cases:
-            raise ValueError("duplicate GoTools speed-v1 case")
-        data = private_path(root, path).read_bytes()
-        if digest(data) != expected:
-            raise ValueError("a GoTools speed-v1 SGF differs from its manifest")
-        cases[case] = data
-    return cases
-
-
-SPEED_TIERS = {
-    "golver-private-gotools/speed-v2": ("light", "medium", "heavy"),
-    "golver-private-gotools/speed-v2-hard": ("hard",),
-    "golver-private-gotools/speed-v2-unresolved": ("unresolved",),
-}
-
-
-def speed_tiers(suite, cases, tiers):
-    """Keep the baseline's bins even if a new solver changes the runtime."""
-    names = SPEED_TIERS[suite]
-    if not isinstance(tiers, dict) or tiers.keys() != set(cases):
-        raise ValueError("each speed-v2 case needs a frozen tier")
-    if not all(isinstance(t, str) for t in tiers.values()) or set(tiers.values()) != set(names):
-        raise ValueError("unexpected speed-v2 tiers")
-    if len(names) > 1 and Counter(tiers.values()) != {name: 20 for name in names}:
-        raise ValueError("speed-v2 requires exactly 20 cases per tier")
-    if len({case.rsplit("-", 1)[0] for case in cases}) != len(cases):
-        raise ValueError("duplicate speed-v2 source problem")
-    return tiers
-
-
-def manifest_cases(args):
-    manifest = read_json(MANIFEST)
-    if args.gotools is None:
-        if args.gotools_suite is not None:
-            raise ValueError("--gotools-suite requires --gotools")
-        return manifest, "public/spec-v2", {case: (ROOT / path).read_bytes()
-                                            for case, path in manifest["cases"].items()}
-    root = private_root(args.gotools)
-    if args.output is None or not re.fullmatch(r"gotools-[\w.-]+\.json", args.output.name):
-        raise ValueError("GoTools runs require --output <private-dir>/gotools-*.json")
-    destination = args.output.resolve()
-    if not destination.is_relative_to(root):
-        raise ValueError("GoTools output must be inside the owner-only data directory")
-    args.output = private_path(root, destination.relative_to(root))
-    suite = "golver-private-gotools/spec-v1"
-    selected = None
-    if args.gotools_suite is not None:
-        selection = args.gotools_suite.resolve()
-        if not selection.is_relative_to(root):
-            raise ValueError("GoTools suite must be inside the owner-only data directory")
-        selection = read_json(private_path(root, selection.relative_to(root)))
-        if not isinstance(selection, dict) or selection.get("format") != 1:
-            raise ValueError("invalid GoTools suite format")
-        suite = selection.get("suite")
-        if not isinstance(suite, str) or not re.fullmatch(r"golver-private-gotools/[a-z0-9-]+", suite):
-            raise ValueError("invalid GoTools suite format or name")
-        selected = selection.get("cases")
-        if suite == "golver-private-gotools/speed-v1":
-            return manifest, suite, speed_suite_cases(root, selected)
-        if not isinstance(selected, dict) or not selected:
-            raise ValueError("GoTools suite must list case IDs and SGF hashes")
-        if suite in SPEED_TIERS:
-            if args.mode != "initial-values" or args.budget != 100_000_000:
-                raise ValueError("speed-v2 requires --mode initial-values --budget 100000000")
-            manifest["tiers"] = speed_tiers(suite, selected, selection.get("tiers"))
-    prepared = private_path(root, "prepared")
-    input_metadata = read_json(private_path(prepared, "source.json"))
-    if input_metadata["min_target_stones"] != 5 or input_metadata["selection"] != "largest-enclosed-chain-v3":
-        raise ValueError("the GoTools suite requires gotools_prepare.py --min-target-stones 5")
-    if selected is None:
-        rows = read_cases(prepared, None, 512)
-    else:
-        by_case = {r["case"]: r for r in read_cases(prepared, None)}
-        rows = []
-        for case, expected in selected.items():
-            row = by_case.get(case)
-            if row is None or row["sgf_sha256"] != expected:
-                raise ValueError("GoTools suite case missing or differs from prepared manifest")
-            rows.append(row)
-    cases = {}
-    for row in rows:
-        data = private_path(prepared, row["sgf"]).read_bytes()
-        if digest(data) != row["sgf_sha256"]:
-            raise ValueError("a prepared GoTools SGF differs from its manifest")
-        cases[row["case"]] = data
-    return manifest, suite, cases
+def manifest_cases(args, manifest):
+    if (args.gotools is None) != (args.gotools_suite is None):
+        raise ValueError("provide --gotools and --gotools-suite together")
+    if args.gotools is not None:
+        from .gotools.suite import load_suite
+        return load_suite(args)
+    paths = manifest["cases"]
+    return "public/spec-v2", {case: (ROOT / path).read_bytes() for case, path in paths.items()}, None
 
 
 def measure(command, path, mode, private_suite, *, collect_rss=False):
@@ -239,15 +148,17 @@ def git(*args):
 
 
 def record(args):
-    manifest, suite, cases = manifest_cases(args)
+    manifest = read_json(MANIFEST)
+    suite, cases, tiers = manifest_cases(args, manifest)
     if args.output is not None and args.output.exists():
         raise ValueError("output already exists; choose a new snapshot path")
     binary_hash = digest(args.solver.read_bytes())
-    revision = git("rev-parse", "HEAD")
-    dirty = bool(git("status", "--porcelain"))
+    # The executable can come from another worktree or an earlier build.
+    checkout_revision = git("rev-parse", "HEAD")
+    checkout_dirty = bool(git("status", "--porcelain"))
     # Each solve runs in a fresh process. Avoid an unreported extra 100M
-    # evaluation run for every difficult or unresolved speed-v2 position.
-    results, model_sha = measure_suite(args, cases, warmup=suite not in SPEED_TIERS)
+    # evaluation run for every position in a tiered suite.
+    results, model_sha = measure_suite(args, cases, warmup=tiers is None)
     peaks = [row["peak_rss_kib"] for row in results if row["peak_rss_kib"] is not None]
     peak_rss = max(peaks) if peaks else linux_peak_rss()
     if digest(args.solver.read_bytes()) != binary_hash:
@@ -258,10 +169,11 @@ def record(args):
         "suite": suite,
         "input_set_sha256": digest(json.dumps(identities, separators=(",", ":")).encode()),
         "spec_revision": args.spec_revision or manifest["spec_revision"],
-        "solver_revision": revision,
-        "dirty": dirty,
+        "solver_revision": args.solver_revision,
         "solver_binary_sha256": binary_hash,
-        "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
+        "checkout_revision": checkout_revision,
+        "checkout_dirty": checkout_dirty,
+        "runner_rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
         "platform": platform.platform(),
         "budget": args.budget,
         "runs": args.runs,
@@ -271,8 +183,8 @@ def record(args):
         "summary": summarize(results),
         "results": results,
     }
-    if suite in SPEED_TIERS:
-        snapshot["tiers"] = manifest["tiers"]
+    if tiers is not None:
+        snapshot["tiers"] = tiers
     if args.output is not None:
         # Exclusive create keeps previous snapshots available for future comparisons.
         with args.output.open("x", encoding="utf-8") as output:
@@ -347,7 +259,7 @@ def print_speed_comparison(pairs, tiers, names):
             continue
         times = [(a["median_ms"], b["median_ms"]) for a, b in valid]
         if any(x <= 0 or y <= 0 for x, y in times):
-            raise ValueError("non-positive time in speed-v2 comparison")
+            raise ValueError("non-positive time in tiered comparison")
         faster = sum(y < x for x, y in times)
         slower = sum(y > x for x, y in times)
         change = geometric_mean(y / x for x, y in times) - 1
@@ -367,6 +279,24 @@ def print_speed_comparison(pairs, tiers, names):
                 print(f"    {field}: {x} -> {y}{change}")
 
 
+def print_mode_comparison(base, candidate, left, right):
+    baseline_summary = summarize(base["results"])
+    candidate_summary = summarize(candidate["results"])
+    for mode in baseline_summary:
+        print(mode)
+        base_metrics = baseline_summary[mode]
+        candidate_metrics = candidate_summary[mode]
+        for field in dict.fromkeys([*base_metrics, *candidate_metrics]):
+            before = base_metrics.get(field)
+            after = candidate_metrics.get(field)
+            change = f" ({after / before - 1:+.1%})" if before and after is not None else ""
+            old = "unavailable" if before is None else before
+            new = "unavailable" if after is None else after
+            print(f"  {field}: {old} -> {new}{change}")
+        print_outcome_comparison([(row, right[key]) for key, row in left.items() if key[1] == mode])
+    print(f"peak_rss_kib: {base['peak_rss_kib']} -> {candidate['peak_rss_kib']}")
+
+
 def compare(base, candidate, details):
     # Older snapshots can describe retired search modes. Missing flags mean off.
     for strategy in ("finite_proof", "shared_proof"):
@@ -383,32 +313,18 @@ def compare(base, candidate, details):
         raise ValueError("different cases or modes")
     if base["spec_revision"] != candidate["spec_revision"]:
         print(f"spec revision: {base['spec_revision']} -> {candidate['spec_revision']}")
-    baseline_summary = summarize(base["results"])
-    candidate_summary = summarize(candidate["results"])
-    if base["suite"] in SPEED_TIERS:
-        tiers = base.get("tiers")
-        if tiers != candidate.get("tiers"):
-            raise ValueError("speed-v2 tier membership differs")
-        speed_tiers(base["suite"], {k[0] for k in left}, tiers)
+    names = ()
+    if base["suite"].startswith("golver-private-gotools/"):
+        from .gotools.suite import tier_names
+        if base.get("tiers") != candidate.get("tiers"):
+            raise ValueError("tier membership differs")
+        names = tier_names(base["suite"], {case for case, _ in left}, base.get("tiers"))
+    if names:
         if any(mode != "initial-values" for _, mode in left):
-            raise ValueError("speed-v2 requires initial-values mode")
-        print_speed_comparison([(a, right[k]) for k, a in left.items()], tiers, SPEED_TIERS[base["suite"]])
-    for mode in baseline_summary:
-        if base["suite"] in SPEED_TIERS:
-            continue
-        print(mode)
-        base_metrics = baseline_summary[mode]
-        candidate_metrics = candidate_summary[mode]
-        for field in dict.fromkeys([*base_metrics, *candidate_metrics]):
-            before = base_metrics.get(field)
-            after = candidate_metrics.get(field)
-            change = f" ({after / before - 1:+.1%})" if before and after is not None else ""
-            old = "unavailable" if before is None else before
-            new = "unavailable" if after is None else after
-            print(f"  {field}: {old} -> {new}{change}")
-        print_outcome_comparison([(row, right[key]) for key, row in left.items() if key[1] == mode])
-    if base["suite"] not in SPEED_TIERS:
-        print(f"peak_rss_kib: {base['peak_rss_kib']} -> {candidate['peak_rss_kib']}")
+            raise ValueError("tiered suites require initial-values mode")
+        print_speed_comparison([(a, right[k]) for k, a in left.items()], base["tiers"], names)
+    else:
+        print_mode_comparison(base, candidate, left, right)
     failures = 0
     for (case, mode), before in left.items():
         after = right[case, mode]
@@ -448,6 +364,7 @@ def main():
     run = sub.add_parser("run", help="record a snapshot with a release CLI")
     run.add_argument("--solver", type=Path, default=ROOT / "target/release/tsumego_cli")
     run.add_argument("--output", type=Path)
+    run.add_argument("--solver-revision", help="full Git commit ID used to build the executable (default: unknown)")
     run.add_argument("--spec-revision", help="spec Git revision for this solver")
     run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "all"), default="all")
     run.add_argument("--budget", type=int, default=10_000_000)
@@ -456,8 +373,9 @@ def main():
     ordering.add_argument("--model", type=Path, help="replace the bundled CNN weights")
     ordering.add_argument("--no-cnn", action="store_true", help="measure without CNN move ordering")
     run.add_argument("--cnn-min-candidates", type=int, help="minimum candidates for CNN (default: 4)")
-    run.add_argument("--gotools", type=Path, help="owner-only GoTools data directory")
-    run.add_argument("--gotools-suite", type=Path, help="private manifest for a fixed GoTools suite, including speed-v1 and speed-v2")
+    private = run.add_argument_group("Optional private benchmarks")
+    private.add_argument("--gotools", type=Path, help="owner-only GoTools data directory")
+    private.add_argument("--gotools-suite", type=Path, help="fixed suite manifest required with --gotools")
     diff = sub.add_parser("compare", help="compare two snapshots of the same input suite")
     diff.add_argument("baseline", type=Path)
     diff.add_argument("candidate", type=Path)
@@ -466,6 +384,8 @@ def main():
     try:
         if args.command == "compare":
             return compare(read_json(args.baseline), read_json(args.candidate), args.details)
+        if args.solver_revision is not None and not re.fullmatch(r"[0-9a-f]{40}", args.solver_revision):
+            raise ValueError("--solver-revision requires a full lowercase Git commit ID")
         if args.no_cnn and args.cnn_min_candidates is not None:
             raise ValueError("--cnn-min-candidates requires CNN move ordering")
         if args.cnn_min_candidates is None:
