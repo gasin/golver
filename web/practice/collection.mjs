@@ -1,5 +1,5 @@
 // Build inputs: catalog entries and raw generator runs share the same setup
-// checks. Only explicit planning and single-file review may solve positions.
+// checks. Building the site replays plans without solving the openings.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,7 +52,7 @@ function solvePlan(answer, replay) {
   return {value, book, shortest};
 }
 
-function prepare(wasm, collection, {puzzles, expected, minForced}, getPlan) {
+function prepare(wasm, collection, {puzzles, expected, minForced}, getPlan, verifyMoves = false) {
   const {width, height = width} = collection;
   assert([width, height].every(n => Number.isInteger(n) && n >= 2 && n < 9));
   const answers = new Map(expected.map(row => [row.id, row]));
@@ -69,7 +69,7 @@ function prepare(wasm, collection, {puzzles, expected, minForced}, getPlan) {
     const setup = JSON.stringify(position);
     const replay = (path, mode) => JSON.parse(wasm.preview_continuation(setup, JSON.stringify(path), mode));
     const plan = getPlan(answer, replay);
-    checkBook(answer, plan, replay, minForced);
+    checkBook(answer, plan, replay, minForced, verifyMoves);
     const stones = position.board.map(p => p?.color ?? '.').join('');
     return {id, sgf, turn: position.turn, stones, plan};
   });
@@ -90,6 +90,26 @@ function readCollection(collection) {
   return {puzzles, expected, minForced: run.min_forced_decisions, file: new URL('replies.json', base)};
 }
 
+// Do not consult stored plans. They can still replay successfully when
+// a second optimal opening has appeared.
+export function checkOpenings(wasm, collection) {
+  const { puzzles, expected } = readCollection(collection);
+  const answers = new Map(expected.map(row => [row.id, row]));
+  assert.equal(answers.size, expected.length);
+  for (const puzzle of puzzles) {
+    const id = collection.id + '/' + puzzle.id;
+    const answer = answers.get(puzzle.id);
+    assert(answer, id);
+    answers.delete(puzzle.id);
+    const setup = JSON.stringify(setupFor(wasm, puzzle, collection));
+    const state = JSON.parse(wasm.preview_continuation(setup, '[]', 'initial-values'));
+    assert.equal(initialValueText(state), answer.value, id);
+    assert.deepEqual(bestMoves(state), [answer.first], id);
+  }
+  assert.equal(answers.size, 0, collection.id);
+  return puzzles.length;
+}
+
 export function compileReplies(wasm, collection) {
   const data = readCollection(collection);
   const positions = prepare(wasm, collection, data, solvePlan);
@@ -97,13 +117,13 @@ export function compileReplies(wasm, collection) {
   return positions.length;
 }
 
-export function replayCollection(wasm, collection) {
+export function replayCollection(wasm, collection, verifyMoves = false) {
   const data = readCollection(collection);
   const plans = loadBooks(data.puzzles, readJSON(data.file), collection.id, wasm.spec_version());
   return prepare(wasm, collection, data, ({id}) => {
     assert(Object.hasOwn(plans, id), id);
     return plans[id];
-  });
+  }, verifyMoves);
 }
 
 export function reviewRun(wasm, dir) {

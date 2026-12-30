@@ -41,14 +41,13 @@ struct Preview {
     spec_version: &'static str,
     size: u8,
     board: Vec<Option<Intersection>>,
-    target: String,
     targets: Vec<String>,
     turn: &'static str,
     move_points: Option<Vec<String>>,
     sgf: String,
     result: Option<&'static str>,
     ko: Option<[String; 5]>,
-    initial: Option<Vec<(String, String)>>,
+    initial: Option<Vec<(String, ValueSummary)>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     initial_progress: Vec<(String, ValueSummary)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -506,7 +505,6 @@ fn initial_preview(setup: &SgfSetup) -> Preview {
         spec_version: tsumego_spec::SPEC_VERSION,
         size: problem.board.size,
         board: board_cells(&problem.board),
-        target: problem.targets[0].to_sgf(),
         targets: problem.targets.iter().copied().map(Point::to_sgf).collect(),
         turn: problem.to_play.as_str(),
         move_points: setup
@@ -566,12 +564,7 @@ impl Preview {
                 solution
                     .initial
                     .into_iter()
-                    .map(|(point, value)| {
-                        (
-                            point.map_or_else(|| "pass".to_owned(), Point::to_sgf),
-                            value.to_string(),
-                        )
-                    })
+                    .map(|(point, value)| summarize_initial_value(point, value))
                     .collect()
             });
             self.trace = solution.line.map(|line| Trace::from_line(line, turn));

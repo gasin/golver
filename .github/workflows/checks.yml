@@ -39,6 +39,9 @@ jobs:
       - name: Check current-spec fixtures and compare native and Wasm traces
         run: |
           bash web/build-cloudflare-pages.sh target/release/tsumego_cli
+      - name: Verify all optimal move sets in both practice collections
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+        run: node web/practice/build.mjs --check-replies
       - name: Upload verified static site
         if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4

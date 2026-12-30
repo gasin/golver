@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { practiceOrder } from './plan.mjs';
-import { catalog, compileReplies, replayCollection, reviewRun } from './collection.mjs';
+import { catalog, checkOpenings, compileReplies, replayCollection, reviewRun } from './collection.mjs';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const json = data => JSON.stringify(data).replaceAll('<', '\\u003c');
@@ -113,12 +113,14 @@ function buildReview(wasm, binary, dir, target) {
   writeFileSync(target,html);
 }
 
-if (!target) throw new Error('Usage: build.mjs --site STATIC_DIR | --plans COLLECTION | CORNER_RUN OUTPUT.html');
+const check = arg === '--check-openings' || arg === '--check-replies';
+if (!target && !check) throw new Error('Usage: build.mjs --check-openings [COLLECTION] | --check-replies [COLLECTION] | --site STATIC_DIR | --plans COLLECTION | CORNER_RUN OUTPUT.html');
 const root = resolve(site ? target : 'web/dist-static');
 const runtime = join(root, 'v2');
 const wasm = await import(pathToFileURL(join(runtime, 'wasm/tsumego_wasm.js')));
 const binary = readFileSync(join(runtime, 'wasm/tsumego_wasm_bg.wasm'));
-await wasm.default({module_or_path: binary});
+const memory = check ? new WebAssembly.Memory({initial: 544, maximum: 4096}) : undefined;
+await wasm.default({module_or_path: binary, memory});
 
 // Use the actual Wasm build for both the hosted UI and offline review.
 const golverVersion = escape(wasm.golver_version());
@@ -131,6 +133,18 @@ const helpDialog = versioned('../browser/help-dialog.html');
 if (site) {
   writeFileSync(join(root, 'help.html'), versioned('../browser/help.html'));
   buildSite(wasm, root);
+} else if (check) {
+  wasm.set_memory_stop(Math.floor(4096 * 0.85));
+  const selected = catalog().filter(c => !target || c.id === target);
+  assert(selected.length, 'Unknown collection '+target);
+  for (const collection of selected) {
+    if (arg === '--check-replies') {
+      const positions = replayCollection(wasm, collection, true);
+      console.log('Verified all stored choices for', positions.length, collection.id, 'problems');
+    } else {
+      console.log('Checked', checkOpenings(wasm, collection), collection.id, 'openings');
+    }
+  }
 } else if (arg === '--plans') {
   const collection = catalog().find(c => c.id === target);
   assert(collection, 'Unknown collection '+target);

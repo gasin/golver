@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { readDiagram, readLink, problemUrl } from './browser/problem.js';
 import { solverError } from './browser/solver-messages.js';
 import { editorSetup } from './browser/setup.js';
-import { calculateInitialValues, initialValueText } from './browser/initial-values.js';
+import { calculateInitialValues } from './browser/split-search.js';
+import { initialValueText } from './browser/initial-values.js';
 
 const [output, native] = process.argv.slice(2);
 const wasm = await import(pathToFileURL(resolve(output, 'wasm/tsumego_wasm.js')));
@@ -27,6 +28,26 @@ const index = [];
 const published = new Set();
 let continuations = 0;
 
+// Completed diagrams must agree across the editor and the direct SGF loader.
+{
+  const root = '(;SZ[4]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])';
+  const direct = sgf => JSON.parse(wasm.preview_sgf(sgf, undefined, true));
+  const editor = sgf => JSON.parse(wasm.preview_initial_values(JSON.stringify(readDiagram(sgf))));
+  for (const sgf of [root, root.replace('[ba]', '[ba:ca]').replace('[ab]', '[ab:bc]')]) {
+    const a = direct(sgf), b = editor(sgf);
+    assert.deepEqual(a.board, b.board);
+    assert.equal(a.turn, b.turn);
+    assert.deepEqual(a.targets, b.targets);
+    assert.deepEqual(new Set(a.move_points), new Set(b.move_points));
+    assert.equal(initialValueText(a), initialValueText(b));
+  }
+  for (const sgf of [root.slice(0,-1), root.replace('ba','baca'),
+    ...['PL[W]', 'GM[2]', 'MA[bb]', 'SZ[4]'].map(prop => root.replace('XQ', prop+'XQ'))]) {
+    assert.throws(() => direct(sgf), sgf);
+    assert.throws(() => editor(sgf), sgf);
+  }
+}
+
 // Exercise the same Wasm entry point used when switching from Edit to Analyze.
 // A changed diagnostic must not silently fall back to a generic error.
 for (const [diagram, ja, en] of [
@@ -41,6 +62,28 @@ for (const [diagram, ja, en] of [
     assert.match(solverError(error, 'en'), en);
     return true;
   }, diagram);
+}
+
+function textEntries(entries) {
+  return entries.map(([move, value]) => [move, initialValueText(value)]);
+}
+
+// Older editor payloads omit targets. An explicit list must always take precedence.
+{
+  const {targets, ...legacy} = readDiagram('(;SZ[3]PL[B]AB[ba]AW[aa]TR[aa]XQ[ab])');
+  legacy.target = targets[0];
+  const read = setup => JSON.parse(wasm.preview_setup(JSON.stringify(setup), false));
+  assert.deepEqual(read(legacy).targets, targets);
+  assert.deepEqual(read({...legacy, targets:['ba']}).targets, ['ba']);
+  assert.throws(() => read({...legacy, targets:[]}), /対象の石/);
+}
+
+// Captured targets must disappear even when the first representative is lost.
+{
+  const setup = readDiagram('(;SZ[9]PL[W]AB[ab][ac][ba]AW[bb][ca][ae:ee][ea:ed]TR[ba][ab]XQ[aa:dd])');
+  const after = JSON.parse(wasm.preview_continuation(JSON.stringify(setup), '["aa"]'));
+  assert.deepEqual(after.targets, ['ab']);
+  assert(!Object.hasOwn(after, 'target'));
 }
 
 function verifyTrace(canonical, trace, label) {
@@ -87,7 +130,7 @@ async function verifySplit(setup, moves, expected) {
     assert.ok(reads > 0);
     assert.equal(initialValueText(result), initialValueText(expected));
     assert.deepEqual(result.initial, expected.initial);
-    assert.deepEqual(progress.sort(), [...expected.initial].sort());
+    assert.deepEqual(progress.sort(), textEntries(expected.initial).sort());
   }
 }
 
@@ -116,7 +159,7 @@ for (const fixture of fixtures) {
     const replayed = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), 'initial-values'));
     assert.equal(replayed.result, Array.isArray(value) ? 'Ko' : value, id);
     assert.deepEqual(replayed.ko, Array.isArray(value) ? value : null, id);
-    assert.deepEqual(Object.fromEntries(replayed.initial), expectedMoves, id);
+    assert.deepEqual(Object.fromEntries(textEntries(replayed.initial)), expectedMoves, id);
     continuations++;
     continue;
   }
@@ -197,7 +240,7 @@ for (const fixture of fixtures) {
     const hasTrace = flag === '--show-value-line';
     assert.equal(verified.result, Array.isArray(value) ? 'Ko' : value, label);
     assert.deepEqual(verified.ko, Array.isArray(value) ? value : null, label);
-    if (allMoves) assert.deepEqual(Object.fromEntries(verified.initial), expectedMoves, label);
+    if (allMoves) assert.deepEqual(Object.fromEntries(textEntries(verified.initial)), expectedMoves, label);
     else assert.equal(verified.initial, null, label);
     if (hasTrace) {
       verifyTrace(canonical, trace, label);
@@ -233,10 +276,10 @@ for (const fixture of fixtures) {
     }
   }
   const { result, ko, search_work } = initialValues;
-  const target = canonical.target;
-  const [x, y] = [...target].map(c => c.charCodeAt(0) - 97);
+  const { targets } = canonical;
+  const [x, y] = [...targets[0]].map(c => c.charCodeAt(0) - 97);
   const entry = {
-    title, url, turn: canonical.turn, target, target_color: canonical.board[y * canonical.size + x].color,
+    title, url, turn: canonical.turn, targets, target_color: canonical.board[y * canonical.size + x].color,
     result, ko, search_work,
     value_line: { url: `./examples/${lineFile}` },
     initial_values: { url: `./examples/${initialFile}` },

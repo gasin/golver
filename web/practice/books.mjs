@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { initialValueText } from '../browser/initial-values.js';
-import { historyKey } from '../browser/practice-reply.js';
+import { bestMoves, historyKey } from '../browser/practice-reply.js';
 
 const planner = ['./plan.mjs', '../browser/practice-reply.js', '../browser/initial-values.js']
   .map(file => readFileSync(new URL(file, import.meta.url), 'utf8').replaceAll('\r\n','\n'));
@@ -33,7 +33,7 @@ export function loadBooks(puzzles, {spec_version, digest, plans}, id, specVersio
 
 // Replay every stored prefix. A forced player move and the selected automatic
 // reply must lead to the next entry. Expand all choices at the first branch.
-export function checkBook({id, first, value}, plan, replay, minForced) {
+export function checkBook({id, first, value}, plan, replay, minForced, verifyMoves = false) {
   assert.equal(initialValueText(plan.value), value, id);
   assert.deepEqual(plan.book[''], [first], id);
   let visited = 0;
@@ -42,7 +42,14 @@ export function checkBook({id, first, value}, plan, replay, minForced) {
     const best = plan.book[key];
     assert(Array.isArray(best), id+' missing '+key);
     visited++;
-    const state = replay(path);
+    const solve = verifyMoves && best.length > 0;
+    const state = replay(path, solve ? 'initial-values' : undefined);
+    if (solve) {
+      // The first stored reply is ranked. Grading depends on the whole set, including ties.
+      const label = id + ' at ' + (key || 'root');
+      assert.equal(initialValueText(state), value, label);
+      assert.deepEqual(new Set(bestMoves(state)), new Set(best), label);
+    }
     assert.equal(new Set(best).size, best.length, id);
     assert(best.every(move => state.legal_moves.includes(move)), id+' illegal move at '+key);
     const playerTurn = path.length % 2 === 0;

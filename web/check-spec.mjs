@@ -51,8 +51,8 @@ for (const [id, expected] of Object.entries(fixtures)) {
   const result = JSON.parse(wasm.preview_initial_values(input));
   const first = Object.entries(expected.moves).map(([m, v]) => [m, render(v)]);
   assert.equal(initialValueText(result), render(expected.value), id);
-  assert.deepEqual(Object.fromEntries(result.initial), Object.fromEntries(first), id);
-  const optimal = result.initial.filter(([, value]) => value === initialValueText(result));
+  assert.deepEqual(Object.fromEntries(result.initial.map(([m,v]) => [m, initialValueText(v)])), Object.fromEntries(first), id);
+  const optimal = result.initial.filter(([, value]) => initialValueText(value) === initialValueText(result));
   assert.deepEqual(optimal.map(([move]) => move).sort(), [...expected.optimal_moves].sort(), id);
   const native = execFileSync(cli, ['solve', '--sgf', path, '--bundled-cnn', '--show-initial-values'],
     { encoding: 'utf8' }).trim().split(/\r?\n/);
