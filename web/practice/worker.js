@@ -31,7 +31,7 @@ function position(moves, played, analyze = false) {
   if (!analyze && !moves.length) initialKo = result.result === 'Ko' ? {...result, turn: state.turn} : null;
   const betterKo = !state.legal_moves.length && result.result === 'Ko' && !!initialKo &&
     compareValues(initialKo, result) * (initialKo.turn === defender ? 1 : -1) > 0;
-  return { ...movesInfo, turn: state.turn, board: state.board, value, legal: state.legal_moves, revisits: state.revisits, betterKo };
+  return { ...movesInfo, turn: state.turn, board: state.board, targets: state.targets, value, legal: state.legal_moves, revisits: state.revisits, betterKo };
 }
 
 function respond(moves, current, afterMistake) {
@@ -69,8 +69,8 @@ self.onmessage = async ({data}) => {
       // each prefix, then let the UI request the displayed position.
       const analyze = data.restore === 'analysis';
       const read = analyze ? path => {
-        const {board, legal_moves, revisits} = replay(path);
-        return {board, legal: legal_moves, revisits};
+        const {board, targets, legal_moves, revisits} = replay(path);
+        return {board, targets, legal: legal_moves, revisits};
       } : path => position(path);
       const restored = replayLine(moves, analyze, read, respond);
       self.postMessage({restored, restore: data.restore});
@@ -79,7 +79,7 @@ self.onmessage = async ({data}) => {
     let played;
     if (moves.length) {
       played = replay(moves);
-      self.postMessage({played: played.board, analysis});
+      self.postMessage({played: played.board, targets: played.targets, analysis});
     }
     const current = position(moves, played, !!analysis);
     if (analysis || moves.length % 2 === 0 || !current.best.length) {

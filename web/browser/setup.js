@@ -10,6 +10,10 @@ export function sgfPoint(index, size) {
   return String.fromCharCode(97 + index % size, 97 + Math.floor(index / size));
 }
 
+export function boardIndex(point, size) {
+  return (point.charCodeAt(1) - 97) * size + point.charCodeAt(0) - 97;
+}
+
 export function connectedPoints(board, size, start) {
   const color = board[start]?.color;
   const connected = new Set([start]);
@@ -31,6 +35,36 @@ export function connectedPoints(board, size, start) {
     }
   }
   return Array.from(connected, index => sgfPoint(index, size));
+}
+
+// Only normalize starting diagrams. Two targets that join during play
+// keep both markers until captured, since the marker set affects revisits.
+export function distinctTargets(board, size, marks) {
+  const covered = new Set();
+  const targets = [];
+  let color;
+  for (const mark of marks) {
+    if (covered.has(mark)) continue;
+    const index = boardIndex(mark, size);
+    const stone = board[index];
+    if (!stone || (color && stone.color !== color)) return [];
+    color = stone.color;
+    targets.push(mark);
+    for (const point of connectedPoints(board, size, index)) covered.add(point);
+  }
+  return targets;
+}
+
+export function toggleTarget({ board, size, targets }, index) {
+  const point = sgfPoint(index, size);
+  if (targets.includes(point)) return targets.filter(mark => mark !== point);
+  if (targets.length && board[boardIndex(targets[0], size)].color !== board[index].color) return null;
+  const chain = connectedPoints(board, size, index);
+  const next = targets.slice();
+  const previous = targets.findIndex(mark => chain.includes(mark));
+  if (previous < 0) next.push(point);
+  else next[previous] = point;
+  return next;
 }
 
 // The search uses move-point indices when choosing between equal lines.

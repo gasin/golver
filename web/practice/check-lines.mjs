@@ -2,6 +2,7 @@
 // beyond the reply table. Run after the static build with Node.js 22+.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readDiagram } from '../browser/problem.js';
 import { catalog } from './collection.mjs';
 
 const site = new URL('../dist-static/', import.meta.url);
@@ -20,6 +21,20 @@ async function send(data, id) {
   await self.onmessage({data});
   assert(response?.current, id + ' ' + (response?.error ?? 'missing worker result'));
   return response;
+}
+
+// A shared custom problem remains playable after the first target is taken.
+// Undo and replay need the surviving markers at each step, not just at the root.
+{
+  const sgf = '(;SZ[9]PL[W]AB[aa][bc][cc][cd]AW[ba][ea:ee][ae:de]TR[aa][cc]XQ[aa:dd])';
+  const moves = ['ab'];
+  await self.onmessage({data: {sgf, setup: readDiagram(sgf), moves, restore: 'analysis'}});
+  assert(response?.restored, response?.error);
+  assert.deepEqual(response.restored.line.map(s => s.current.targets), [['aa','cc'], ['cc']]);
+  const {current} = await send({moves, analysis: 1}, 'partial capture');
+  assert.deepEqual(current.targets, ['cc']);
+  assert(current.legal.length > 0);
+  assert.equal(current.initial.length, current.legal.length);
 }
 
 for (const {id: collection} of catalog()) {

@@ -1,5 +1,5 @@
 // Replay moves from the starting diagram to preserve captures and ko history.
-import { sgfPoint } from './setup.js';
+import { distinctTargets, sgfPoint } from './setup.js';
 
 export const maxFileBytes = 1024 * 1024;
 const maxPayload = 16384;
@@ -84,10 +84,8 @@ export function readDiagram(source) {
     }
   }
   check(board.some(Boolean));
-  // Ordinary SGFs also use triangles as annotations. Do not guess which
-  // chain to defend if the diagram is ambiguous.
-  const marks = indices('TR');
-  const targets = marks.length === 1 && board[marks[0]] ? [sgfPoint(marks[0], size)] : [];
+  // Triangles on empty points or both colors are ambiguous annotations.
+  const targets = distinctTargets(board, size, indices('TR').map(i => sgfPoint(i, size)));
   const move_points = props.has('XQ') ? indices('XQ').map(i => sgfPoint(i, size)).sort() : null;
   return { size, turn, board, targets, move_points };
 }
@@ -136,9 +134,8 @@ export async function readLink(hash, collection = []) {
   check(Array.isArray(payload) && (payload.length === 3 || payload.length === 4));
   const [sgf,title,moves,tab] = payload;
   const setup = readDiagram(sgf);
-  // Collections may target several chains. Use only the matching published
-  // SGF for those problems, never an ambiguous diagram in the editor.
-  check(collection.length ? collection.some(p => p.sgf === sgf) : setup.targets.length === 1);
+  check(setup.targets.length > 0);
+  if (collection.length) check(collection.some(p => p.sgf === sgf));
   check(typeof title === 'string' && title.length <= 80);
   check(Array.isArray(moves) && moves.every(p => p === null ||
     (typeof p === 'string' && /^[a-s]{2}$/.test(p) && setup.move_points?.includes(p))));

@@ -42,7 +42,8 @@ Wasm memory limit. Run `node --test web/browser/*.test.mjs web/practice/*.test.m
 - The language defaults to Japanese for Japanese browsers and English otherwise. The language switch saves a preference locally. The URL parameter `?lang=en` or `?lang=ja` takes precedence. Internal links carry the selected language, and links to the Tsumego Specification open the matching edition.
 - The picker includes examples in specification order, two 3×3 problems and five [generated problems](../docs/GENERATION.md). New positions start on a 9×9 board.
 - Choose a name when creating a problem or importing an SGF. **Save** stores the problem in this browser. Subsequent saves update the same problem without changing its name.
-- SGF import reads the first setup node of the first game, up to 1 MiB. It supports square boards from 1 to 19 lines, setup stones (`AB`, `AW`), one occupied target (`TR`) and the playing area (`XQ`). Missing `SZ` and `PL` default to 19 and Black. An absent area and an explicitly empty `XQ[]` are distinct. Comments, later moves and variations are discarded. SGF export optionally appends the current line, including passes.
+- SGF import reads the first setup node of the first game, up to 1 MiB. It supports square boards from 1 to 19 lines, setup stones (`AB`, `AW`), one or more same-color targets (`TR`) and the playing area (`XQ`). Missing `SZ` and `PL` default to 19 and Black. An absent area and an explicitly empty `XQ[]` are distinct. Comments, later moves and variations are discarded. SGF export optionally appends the current line, including passes.
+- **Target** marks one stone per chain. Tap the mark to remove it or another stone in that chain to move it. One surviving chain suffices. Clear all marks to switch colors. When editing joins chains or an SGF marks one chain several times, the first mark wins. Mixed colors or marks on empty points leave imported diagrams unmarked.
 - Shared URLs preserve the page and active tab. The fragment stores the starting diagram, title and moves up to the displayed position. Both practice and analysis replay the moves to restore captures, passes and ko history. Existing edit links still open the initial position in the editor. Opening a link or importing a diagram creates a draft without changing saved problems.
 - Built-in examples have precomputed results. Opening a saved problem or leaving edit mode starts analysis. Trial moves preserve the history from the original position. A new move cancels the previous calculation.
 - A settled root has no moves to compare. Otherwise colors on the board and pass button show the value of each first move. The browser displays `Unknown` as **Unresolved** in English. Ko results show μ, ρ and β, with passes first in each pair. If the solver establishes the overall value before running out of resources, it can display that value even when some moves remain unresolved.
@@ -60,7 +61,7 @@ The Axum server uses the [v2 rules](../docs/SPEC_SEARCH.md#repetition) for probl
 
 The navigation bar displays the running native solver’s `golver_version` and `spec_version` from `GET /api/version`.
 
-Both the local editor and the public browser editor let you select one target stone. To analyze several groups of the same color, use the CLI and mark one stone per group in the SGF, for example `TR[aa][cc]`.
+The local fixture editor supports one target stone. To analyze several groups of the same color, use the public solver or CLI and mark one stone per group in the SGF, for example `TR[aa][cc]`.
 
 1. From the repository root, run `cargo run --release -p tsumego_web`. The API listens on port 3000 and scans `fixtures/sgf/cases/*/case.toml`.
 2. In a second terminal, run `cd web/local`, `npm ci` and `npm run dev`. Vite proxies `/api` to port 3000.

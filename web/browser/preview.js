@@ -9,7 +9,9 @@ import { bindMobileLayout } from './mobile.js';
 import {
   calculateInitialValues as readInitialValues, initialValueText, orderedInitialValues,
 } from './initial-values.js';
-import { boardCoordinate, connectedPoints, editorSetup, sgfPoint } from './setup.js';
+import {
+  boardCoordinate, boardIndex, connectedPoints, distinctTargets, editorSetup, sgfPoint, toggleTarget,
+} from './setup.js';
 import { moveEvaluation } from './move-evaluation.js';
 import { readLink, readSavedProblems } from './problem.js';
 import { SolverWorker, VariationCache } from './solver-session.js';
@@ -375,10 +377,6 @@ function renderInitialValues() {
   renderValues(current.size, moves, moveEvaluations(current, moves), settledKo, current.revisits?.at(-1)?.ruling);
 }
 
-function boardIndex(point, size) {
-  return (point.charCodeAt(1) - 97) * size + point.charCodeAt(0) - 97;
-}
-
 function defending(preview) {
   const target = preview.targets[0];
   return target && preview.board[boardIndex(target, preview.size)]?.color === preview.turn;
@@ -481,20 +479,28 @@ function editPoint(index, name) {
     case 'B':
     case 'W':
       current.board[index] = stone?.color === activeTool ? null : { color: activeTool, fixed: false };
-      current.targets = current.targets.filter(target => target !== name);
+      // Placing a stone may join previously separate marked chains.
+      current.targets = distinctTargets(current.board, current.size, current.targets.filter(t => t !== name));
       break;
     case 'erase':
       if (!stone) return;
       current.board[index] = null;
       current.targets = current.targets.filter(target => target !== name);
       break;
-    case 'target':
+    case 'target': {
       if (!stone) {
         announce(t('石のある交点を選んでください。', 'Select a point occupied by a stone.'), true);
         return;
       }
-      current.targets = current.targets.length === 1 && current.targets[0] === name ? [] : [name];
+      const targets = toggleTarget(current, index);
+      if (!targets) {
+        announce(t('別の色を選ぶには、今の対象石をすべて解除してください。',
+          'Clear all targets before choosing the other color.'), true);
+        return;
+      }
+      current.targets = targets;
       break;
+    }
     case 'point':
     case 'moves': {
       const group = activeTool === 'point' ? [name] : connectedPoints(current.board, current.size, index);
@@ -755,6 +761,10 @@ boardSize.addEventListener('change', () => resizeBoard(Number(boardSize.value)))
 for (const input of tools) {
   input.addEventListener('change', () => {
     activeTool = input.value;
+    announce(activeTool === 'target'
+      ? t('同じ色の連を複数選べます。印を再度押すと解除します。',
+        'Select one or more chains of the same color. Tap a mark to remove it.')
+      : '');
     renderBoard();
   });
 }
