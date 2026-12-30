@@ -100,7 +100,7 @@ impl Search<'_> {
         }
         let legal = self
             .board
-            .generate_legal_children_in(p.config, p.ko_enabled, self.board.grid.region)
+            .generate_legal_children_in(p.config, p.allows_paid_ko(), self.board.grid.region)
             .map(|child| child.movement)
             .collect();
         let result = mode.map(|mode| self.solve_open_position(p, epoch, mode));
@@ -116,7 +116,7 @@ impl Search<'_> {
         let (p, _, end) = self.replay(root, moves, &mut Vec::new()).unwrap();
         assert!(end.is_none());
         self.board
-            .generate_children(p.config, p.ko_enabled)
+            .generate_children(p.config, p.allows_paid_ko())
             .map(|child| child.movement)
             .collect()
     }
@@ -164,7 +164,7 @@ impl Search<'_> {
                     };
                     let child = self
                         .board
-                        .legal_child(p.config, p.ko_enabled, *movement)
+                        .legal_child(p.config, p.allows_paid_ko(), *movement)
                         .ok_or(Stop::Error("illegal continuation move"))?;
                     if child.resets_history(&epoch) {
                         epoch = Epoch::default();

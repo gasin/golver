@@ -15,7 +15,7 @@ impl Search<'_> {
     // read the existing edges without checking for expansion a second time.
     pub(super) fn expanded_children(&self, p: Position) -> Vec<Child> {
         let c = p.config;
-        let ko_enabled = p.ko_enabled;
+        let ko_enabled = p.allows_paid_ko();
         let Some(id) = p.node.map(|id| id as usize) else {
             return self
                 .board

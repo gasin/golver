@@ -115,7 +115,7 @@ impl SimilarOrder {
                 let i = children.iter().position(|child| {
                     child.movement == Move::Play(usize::from(candidate.point))
                         && (p.config.turn != Side::Attack
-                            || !child.can_be_captured_in_reply(grid, p.ko_enabled))
+                            || !child.can_be_captured_in_reply(grid, p.allows_paid_ko()))
                 })?;
                 Some((distance, Reverse(candidate.sequence), i))
             })

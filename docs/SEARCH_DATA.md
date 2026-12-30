@@ -9,7 +9,7 @@
 | [Frame and Branch](../crates/tsumego_core/src/solver/spec_engine/dfpn.rs) | Proof numbers for one comparison on one path |
 | [Epoch](../crates/tsumego_core/src/solver/spec_engine/epoch.rs) | Current revisit interval, including trial visits translated to position IDs in play order |
 | [EntryCache](../crates/tsumego_core/src/solver/spec_engine/entry_cache.rs) | Values and bounds at the start of an interval |
-| [MoveHints](../crates/tsumego_core/src/solver/spec_engine/move_hints.rs) | Ordering hints by position and ko permissions |
+| [MoveHints](../crates/tsumego_core/src/solver/spec_engine/move_hints.rs) | One ordering hint per main-game position |
 
 All three output modes build the graph on demand. Trial play starts without a graph. A search from the displayed position assigns IDs to the active history. Independent probes can use `ProofMode::Disabled` to read positions directly without reusing graph proofs.
 
@@ -69,7 +69,7 @@ All three modes defer eligible replies below the root. The root always registers
 
 ## History and resources
 
-`Position` contains the reconstructed position, optional ID, ko permissions and cumulative resource statistics. Passes always count. The main game permits paid recaptures throughout. Auxiliary searches have separate keys for each reachability test.
+`Position` contains the reconstructed position, optional ID and cumulative resource statistics. Passes always count. The main game permits paid recaptures throughout. Auxiliary searches have separate keys for each reachability test.
 
 Keep separate `i128` accumulators for passes and ko threats. For each [signed event](SPEC_SEARCH.md#resource-balances) $x$, update only the affected resource. Its $n$ counts events for that resource, so ordinary placements leave both sets unchanged. Primes denote the new values.
 
@@ -88,17 +88,17 @@ Push position ID, entry totals and ply. Scan backward in the interval or use ful
 
 ## Proofs and entries
 
-Each on-demand search keeps one [propagation table](../crates/tsumego_core/src/solver/spec_engine/board_builder.rs). The main game allows both sides to pay. A board proof transfers to an auxiliary game when it needs no paid winning moves and covers all paid replies. Auxiliary results never overwrite main-game proof distances.
+Each on-demand search keeps one [propagation table](../crates/tsumego_core/src/solver/spec_engine/board_proofs.rs). The main game allows both sides to pay. A board proof transfers to an auxiliary game when it needs no paid winning moves and covers all paid replies. Auxiliary results never overwrite main-game proof distances.
 
 The table stores a winner and a `u32` upper bound on terminal distance per position. During propagation track unresolved counts and notifying parents. Store up to two parents inline. With more, store the second onward in reusable shared links.
 
 `ProofCheck` compares a proof with the minimum ancestor rank for the same winner. An ancestor can gain a proof after entry, so each sibling scan reads the latest ranks at most once per winner. The scan borrows the graph and history immutably, so neither can change before the scan ends. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
-Cache only empty-history entries by position ID or full off-graph position plus ko permissions. Pack two two-bit outcomes (missing, attack wins, defense wins) per graph position in one byte. Hash other exact values and bounds once per key. Store five reduced ko fractions relative to entry. Restore the prefix for μ and β on lookup. The prefix leaves ρ unchanged.
+Cache only main-game entries with empty revisit history. Use the position ID or the full off-graph position, including turn and ko ban. One byte per indexed position stores the winner or an empty slot. Hash other exact values and bounds once per key. Store five reduced ko fractions relative to entry. Restore the prefix for μ and β on lookup. The prefix leaves ρ unchanged.
 
 ## Ordering and output
 
-- Four hint bytes per position encode missing as 0, point plus one or pass as 255. Sibling hints last for one parent.
+- One hint byte per graph position encodes missing as 0, point plus one or pass as 255. Sibling hints last for one parent.
 - Allocate zeroed signed 16-bit reply scores lazily for $2 \times 129 \times 128$ entries (turn, previous move, reply), totaling 64.5 KiB. See [score updates](SPEC_SEARCH.md#comparisons-and-ordering).
 - [CNN features](../crates/tsumego_core/src/solver/spec_engine/cnn_order.rs) encode both colors, area, targets, ban and board membership in six bits. The spatial model combines a 5×5 neighborhood and distance-decayed global features. Keep the trained model’s channel numbering. The main game uses channel 3 for attack and 7 for defense. Cache all scores by position and channel in 1,024 slots. The local model uses 32,768 individual slots.
 - Line steps carry move, threat use, resulting board and survivors. Attach the terminal reason and any auxiliary ruling to the line. Return first moves separately and restore original coordinates.
@@ -111,7 +111,7 @@ Release build on x86-64 Linux with Rust 1.94.0. Add hash keys, bookkeeping, pare
 | --- | ---: |
 | Two ban-free IDs and terminal status | 9 per layout |
 | Growing `RootFact` | 16 per position in the on-demand table |
-| `Position` and `Visit` | 384 current, 144 per history value |
-| `Bound` | 160 per hash value |
+| `Position` and `Visit` | 224 current, 144 per history value |
+| `Bound` | 192 per hash value |
 
 Graphs and caches last one solve. Distinct turns and bans increase `board_states` separately. Revisiting a position under different histories increases `rule_states`. See [metrics](benchmarks/README.md#metrics).

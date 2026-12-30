@@ -109,8 +109,8 @@ struct Comparison {
 pub(super) struct BoardExamples {
     seen: HashSet<Comparison>,
     rows: Vec<(Comparison, u16)>,
-    observed: [[usize; 5]; 2],
-    probed: [u8; 2],
+    observed: [usize; 5],
+    probed: u8,
 }
 
 fn depth_bucket(depth: usize) -> usize {
@@ -125,14 +125,12 @@ fn depth_bucket(depth: usize) -> usize {
 
 impl BoardExamples {
     pub(super) fn wants_observations(&self, p: Position) -> bool {
-        let phase = usize::from(p.ko_enabled);
-        let quota = if p.ko_enabled { 36 } else { 24 };
-        self.observed[phase][depth_bucket(p.history.ply)] < quota
+        self.observed[depth_bucket(p.history.ply)] < 36
     }
 
     pub(super) fn take_probe(&mut self, p: Position) -> bool {
         let bucket = depth_bucket(p.history.ply);
-        let sampled = &mut self.probed[usize::from(p.ko_enabled)];
+        let sampled = &mut self.probed;
         if *sampled & (1 << bucket) != 0 {
             return false;
         }
@@ -186,8 +184,7 @@ impl BoardExamples {
                     if self.seen.insert(data) {
                         self.rows
                             .push((data, p.history.ply.min(u16::MAX as usize) as u16));
-                        self.observed[usize::from(p.ko_enabled)][bucket] +=
-                            usize::from(probe.is_none());
+                        self.observed[bucket] += usize::from(probe.is_none());
                     }
                 }
             }

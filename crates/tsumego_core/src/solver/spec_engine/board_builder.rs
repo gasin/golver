@@ -1,6 +1,7 @@
 //! Incremental graph used by df-pn and the proof-cost training collector.
 use super::{
-    board_graph::{BoardEdge, BoardIndex, BoardNodes, BoardProof, RootProofs},
+    board_graph::{BoardEdge, BoardIndex, BoardNodes},
+    board_proofs::{BoardProof, RootProofs},
     board_terminal::Checked,
     BoardContext, BoardMove, Child, Config, Move, Result, Side, Stop,
 };
@@ -62,7 +63,7 @@ impl BoardBuilder {
         goal: RootGoal,
     ) -> Result<Self> {
         let mut graph = Self::new(ctx, root.config, goal)?;
-        graph.proof_ko = root.ko_enabled;
+        graph.proof_ko = root.allows_paid_ko();
         graph.defer_placements = true;
         Ok(graph)
     }
