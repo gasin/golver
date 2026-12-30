@@ -761,10 +761,6 @@ boardSize.addEventListener('change', () => resizeBoard(Number(boardSize.value)))
 for (const input of tools) {
   input.addEventListener('change', () => {
     activeTool = input.value;
-    announce(activeTool === 'target'
-      ? t('同じ色の連を複数選べます。印を再度押すと解除します。',
-        'Select one or more chains of the same color. Tap a mark to remove it.')
-      : '');
     renderBoard();
   });
 }
