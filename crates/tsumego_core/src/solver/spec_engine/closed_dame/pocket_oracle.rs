@@ -1,6 +1,6 @@
 use super::*;
 use crate::solver::spec_engine::defense_order::{defensive_dame, whole_dame};
-use crate::solver::spec_engine::{Epoch, Move, Position, ProofMode, Search, Value};
+use crate::solver::spec_engine::{Config, Epoch, Move, Position, ProofMode, Search, Value};
 use std::collections::{HashMap, HashSet};
 
 // Literal play, without any early life/death rules. Give defense every
@@ -284,7 +284,7 @@ fn an_open_room_uses_wall_fill_instead_of_the_full_pocket() {
     // Only after granting the defender the wall-facing point is the
     // three-point pocket bounded. Check the actual capture independently.
     let neighbors = grid.adjacent(grid.current_walls(board)[0]);
-    assert!(grid.one_eye_after_wall_fill(grid.region, 6, neighbors));
+    assert!(grid.room_has_at_most_one_eye(grid.region | 0xf00, 0xf00, 6, neighbors, 0));
     check_literal_death(&grid, board, goal);
     assert!(grid.enclosed_target_is_dead(board, goal));
 }
@@ -367,9 +367,9 @@ fn table_and_direct_shapes_use_the_same_exterior_eye_test() {
             .room_eye_candidates(room, grid.adjacent(wall), board.stones(Side::Defense))
             .any(|p| p == d8);
         assert_eq!(possible, open);
-        // Two distinct pockets contain unprotected attackers. Even if the
-        // exterior is a false eye, K1 leaves the capture to search.
-        assert!(!grid.enclosed_target_is_dead(board, goal));
+        // The removable stone contributes zero eyes when D8 is a cut
+        // point. Keep the eye when E7 supplies a path around D8.
+        assert_eq!(grid.enclosed_target_is_dead(board, goal), !open);
         if !open {
             check_literal_death(&grid, board, goal);
         }
@@ -469,16 +469,12 @@ fn corner_bent_four_accepts_only_a_b_and_b_with_an_empty_corner() {
                         goals,
                         ban: None,
                     };
-                    assert_eq!(grid.corner_bent_four_dead(c), expected);
+                    assert_eq!(grid.corner_bent_four_dead(board, goals), expected);
                     if !expected {
                         continue;
                     }
                     grid.validate(board, goals).unwrap();
                     grid.anchor_walls(board, goals);
-                    assert!(!grid.corner_bent_four_dead(Config {
-                        ban: Some(free.trailing_zeros() as u8),
-                        ..c
-                    }));
                     for ko in [true, false] {
                         let mut p = Position::root(c);
                         p.ko_enabled = ko;
@@ -522,8 +518,21 @@ fn corner_bent_four_checks_the_pass_revisit() {
     assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Dead));
     assert_eq!(search.board.metrics.generated_moves.get(), before_moves);
     epoch.push(before);
-    let expected = Value::Dead;
-    assert_eq!(search.dfpn_value(after, &mut epoch), Ok(expected));
+    assert_eq!(search.dfpn_value(after, &mut epoch), Ok(Value::Dead));
+    assert_eq!(search.board.metrics.generated_moves.get(), before_moves);
+    // The second pass is a real revisit. Its ruling still takes priority.
+    let reply = search
+        .board
+        .generate_children(after.config, after.ko_enabled)
+        .find(|m| m.movement == Move::Pass)
+        .unwrap();
+    let again = after.child(&search.board.generated_child(after.config, reply, None));
+    assert_eq!(again.config, c);
+    epoch.push(after);
+    assert!(matches!(
+        search.inspect(again, &epoch).unwrap(),
+        super::super::Inspection::Finish(super::super::Ending::PassLoop(Value::Dead, ..))
+    ));
 }
 
 #[test]
@@ -532,15 +541,10 @@ fn corner_bent_four_excludes_other_liberties_and_other_plays() {
     let extra = 1 << 28;
     let grid = Grid::new(6, 6, area | extra).unwrap();
     let board = Board([7, grid.on_board & !(area | extra)]);
-    let c = Config {
-        board,
-        goals: 1 << 7,
-        turn: Side::Attack,
-        ban: None,
-    };
-    assert!(!grid.corner_bent_four_dead(c));
+    let goals = 1 << 7;
+    assert!(!grid.corner_bent_four_dead(board, goals));
     let grid = Grid::new(6, 6, area).unwrap();
-    assert!(!grid.corner_bent_four_dead(c));
+    assert!(!grid.corner_bent_four_dead(board, goals));
 }
 
 // Each point of a 3x3 or 4x3 corner can be empty, attacking or
@@ -795,4 +799,87 @@ fn live_pocket_with_three_attackers_can_wait_and_capture_four() {
     // A point occupied by an attacker may become necessary after capture.
     let restricted = Grid::new(5, 4, room ^ (1 << 2)).unwrap();
     assert!(!restricted.live_pocket(target, room, stones));
+}
+
+#[test]
+#[ignore = "exhaustive small corners and fixed samples of larger corners"]
+fn compare_pocket_links() {
+    for (w, h, tries) in [(3, 3, 0), (4, 3, 0), (4, 4, 1_500_000), (5, 4, 1_500_000)] {
+        let stride = w + 2;
+        let rect = |x: usize, y: usize| (0..y).fold(0u128, |b, _| (b << stride) | ((1 << x) - 1));
+        let area = rect(w, h);
+        let wall = rect(w + 1, h + 1) ^ area;
+        let mut g = Grid::new(stride, h + 2, area).unwrap();
+        let mut found = 0;
+        let mut rng = 419u64;
+        let layouts = if tries == 0 {
+            3u64.pow(area.count_ones())
+        } else {
+            tries
+        };
+        for i in 0..layouts {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            let mut n = if tries == 0 { i } else { rng };
+            let mut b = Board([wall, 0]);
+            for p in points(area) {
+                if n % 3 > 0 {
+                    b.0[(n % 3 - 1) as usize] |= 1 << p;
+                }
+                n /= 3;
+            }
+            let mut ds = b.stones(Side::Defense);
+            if ds == 0 {
+                continue;
+            }
+            let mut markers = 0;
+            while ds != 0 {
+                let m = ds & ds.wrapping_neg();
+                markers |= m;
+                ds &= !g.connected(m, ds);
+            }
+            if markers.is_power_of_two() {
+                continue;
+            }
+            for goal in points(markers).map(|q| 1 << q).chain([markers]) {
+                if g.validate(b, goal).is_err() {
+                    continue;
+                }
+                g.anchor_walls(b, goal);
+                g.bypass.pocket_links = false;
+                if !g.enclosed_target_is_dead(b, goal) {
+                    continue;
+                }
+                g.bypass.pocket_links = true;
+                if g.enclosed_target_is_dead(b, goal) {
+                    continue;
+                }
+                found += 1;
+                for turn in [Side::Defense, Side::Attack] {
+                    let mut read = Search::new(g.clone(), 100_000, ProofMode::OnDemand);
+                    let config = Config {
+                        board: b,
+                        goals: goal,
+                        turn,
+                        ban: None,
+                    };
+                    let value = read
+                        .solve(config, super::super::OutputMode::Value)
+                        .unwrap()
+                        .value;
+                    assert_eq!(
+                        value,
+                        Value::Dead,
+                        "{w}x{h} {i} {:?} goal={goal:x} turn={turn:?}",
+                        b.0
+                    );
+                }
+            }
+        }
+        if w >= 4 {
+            assert!(found > 0);
+        }
+        eprintln!("{w}x{h} newly decided target selections: {found}");
+    }
 }

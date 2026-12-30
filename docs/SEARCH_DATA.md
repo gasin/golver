@@ -17,9 +17,9 @@ Internal `Stop` values distinguish a limit, a proof of the root winner and an er
 
 ## Geometry and layouts
 
-[Input conversion](../crates/tsumego_core/src/solver/tsumego_spec.rs) stores the area, trimmed width and origin, neighbors, wall stones and their neighbors. Number points from the top left in row-major order. Use `u128` for up to 128 points and `u64` adjacency for up to 64. Start a flood with a neighbor lookup. Even on larger boards use 64 bits if seeds, traversable points and destinations fit. Eye tests stop once all neighbors are reachable without filling the point.
+[Input conversion](../crates/tsumego_core/src/solver/tsumego_spec.rs) stores the area, trimmed width and origin, orthogonal and diagonal neighbors, wall stones and their neighbors. Number points from the top left in row-major order. Use `u128` for up to 128 points and `u64` adjacency for up to 64. Start a flood with a neighbor lookup. Even on larger boards use 64 bits if seeds, traversable points and destinations fit. Eye tests stop once all neighbors are reachable without filling the point.
 
-Share both walls across area, dame and capture tests. Extend the attacking wall by a newly connected chain. Recompute after captures outside the area because new external liberties can appear. Sibling attacks preserving the target and wall reuse reachability and geometry-only eye tests until parent expansion finishes. After wall growth recompute inside the previous extent. Check internal occupants and potential connections per move.
+Share both walls across area, dame and capture tests. Extend the attacking wall by a newly connected chain. Recompute after captures outside the area because new external liberties can appear. Sibling attacks reuse one surviving target chain. Start the component flood from that whole chain and recompute the room and its eyes against the current wall for each move.
 
 A layout stores attacking stones, defending stones and surviving initial representatives. Choose once per problem.
 

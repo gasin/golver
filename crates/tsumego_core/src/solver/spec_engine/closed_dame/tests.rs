@@ -1,6 +1,6 @@
 use super::*;
 use crate::solver::spec_engine::{
-    BoardBuilder, BoardContext, Ending, Epoch, Inspection, OutputMode, Position, ProofMode,
+    BoardBuilder, BoardContext, Config, Ending, Epoch, Inspection, OutputMode, Position, ProofMode,
     RootGoal, Search, Value,
 };
 use std::collections::HashSet;
@@ -149,7 +149,7 @@ fn wall_fill_bounds_open_pockets_for_multiple_chains() {
         let space = room & !board.stones(Side::Defense);
         let inside = room & board.stones(Side::Attack);
         assert!(
-            grid.one_eye_after_wall_fill(space, inside, grid.adjacent(wall)),
+            grid.room_has_at_most_one_eye(room, room & !space, inside, grid.adjacent(wall), 0),
             "case {i}"
         );
         assert!(grid.enclosed_target_is_dead(board, goals), "case {i}");
@@ -157,14 +157,29 @@ fn wall_fill_bounds_open_pockets_for_multiple_chains() {
 }
 
 #[test]
-fn wall_fill_rejects_capture_splits_and_an_unbounded_three() {
+fn separate_pockets_count_only_points_that_can_be_eyes() {
+    // A wall-facing gap separates the two ends. An unprotected
+    // attacker on the left may become a vacancy after capture.
     let grid = Grid::new(6, 6, (1 << 36) - 1).unwrap();
-    // A single fill at ba must not leave a dead attacker on the board.
-    assert!(!grid.one_eye_after_wall_fill(0b111, 0b001, 0b010));
-    // Filling the middle can create two separate eyes.
-    assert!(!grid.one_eye_after_wall_fill(0b111, 0, 0b010));
-    // Three vacant points remain, so the defender may split them.
-    assert!(!grid.one_eye_after_wall_fill(0b1111, 0, 0b1000));
+    let room = 0b1111 | (0b1111 << 6);
+    let defenders = room & !0b111;
+    for attackers in [0, 1] {
+        assert!(!grid.room_has_at_most_one_eye(room, defenders, attackers, 0b010, 0));
+    }
+    assert!(!grid.room_has_at_most_one_eye(room, room & !0b1111, 0, 0b1000, 0));
+}
+
+#[test]
+fn a_protected_intruder_does_not_split_a_corner_square() {
+    let (grid, board, goals) = corner(["...X", "..OO", "OOTX", "OX.X", "X.XX"]);
+    let wall = grid.current_walls(board)[0];
+    let room = grid.block(goals.trailing_zeros() as usize, grid.region & !wall);
+    let empty = grid.on_board & !board.occupied();
+    let (extended, reachable) = grid.extend_closed_wall(board, empty, wall, room, goals);
+    assert_eq!(extended & !wall, 1 << 19);
+    assert_eq!(reachable & empty & !grid.adjacent(extended), 0xc3);
+    assert!(grid.enclosed_target_is_dead(board, goals));
+    check_without_enclosure(&grid, board, goals);
 }
 
 #[test]
@@ -430,7 +445,13 @@ fn later_rounds_cannot_borrow_an_earlier_connection() {
         grid.reserve_wall_connections(board, empty & !links, connected, wall | first),
         (0, 0),
     );
-    assert!(!grid.enclosed_target_is_dead(board, goal));
+    let (extended, reachable) = grid.extend_closed_wall(board, empty, wall, area, goal);
+    assert_eq!(extended, wall | first);
+    // The remaining intruders are potential vacancies, not extra wall.
+    // Even with these vacancies the eye bound suffices for a kill.
+    assert_eq!(reachable & board.stones(Side::Attack), (1 << 1) | (1 << 7));
+    assert!(grid.enclosed_target_is_dead(board, goal));
+    check_without_enclosure(&grid, board, goal);
 }
 
 #[test]
@@ -1304,27 +1325,181 @@ fn shared_room_extends_the_wall_across_target_chains() {
 }
 
 #[test]
-fn bent_four_is_an_eye_bound_only_in_fresh_value_search() {
+fn bent_four_counts_as_one_eye_with_or_without_a_ko_ban() {
     // Two separate target chains. At least one move outside the corner
     // remains. An unrelated second eye invalidates the joint conclusion.
     let (grid, board, goals) = corner(["XXX.T", ".OOOO", "OOOO.", "OO..T"]);
     assert!(goals.count_ones() > 1);
     assert!(!grid.enclosed_target_is_dead(board, goals));
+    assert!(grid.corner_bent_four_dead(board, goals));
     for turn in [Side::Attack, Side::Defense] {
-        let c = Config {
-            board,
-            turn,
-            goals,
-            ban: None,
-        };
-        assert!(grid.corner_bent_four_dead(c));
-        assert!(!grid.corner_bent_four_dead(Config { ban: Some(3), ..c }));
+        for ban in [None, Some(3)] {
+            let c = Config {
+                board,
+                turn,
+                goals,
+                ban,
+            };
+            let mut search = Search::new(grid.clone(), 10_000, ProofMode::Disabled);
+            let p = Position::root(c);
+            assert_eq!(search.dfpn_value(p, &mut Epoch::default()), Ok(Value::Dead));
+            assert_eq!(search.board.metrics.generated_moves.get(), 0);
+        }
     }
     let (grid, board, goals) = corner(["XXX.T", ".OOOO", "OO.OO", "OOOOO"]);
-    assert!(!grid.corner_bent_four_dead(Config {
-        board,
-        goals,
-        turn: Side::Attack,
-        ban: None
-    }));
+    assert!(!grid.corner_bent_four_dead(board, goals));
+}
+
+#[test]
+fn joining_a_cut_off_rim_reduces_a_five_point_pocket_to_a_square() {
+    // The top right target can join the lower target only through ca.
+    // Replacing db with a defender opens a bypass and White can live.
+    for (second, expected) in [("..TX", true), ("..OO", false)] {
+        let (mut grid, board, goals) = corner(["...T", second, "OOOX"]);
+        assert_eq!(grid.enclosed_target_is_dead(board, goals), expected);
+        grid.bypass.pocket_links = true;
+        assert!(!grid.enclosed_target_is_dead(board, goals));
+        for turn in [Side::Defense, Side::Attack] {
+            let c = Config {
+                board,
+                goals,
+                turn,
+                ban: None,
+            };
+            let mut search = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
+            let value = search.solve(c, OutputMode::Value).unwrap().value;
+            assert_eq!(
+                value,
+                if expected || turn == Side::Attack {
+                    Value::Dead
+                } else {
+                    Value::Alive
+                }
+            );
+        }
+    }
+}
+
+fn check_without_enclosure(grid: &Grid, board: Board, goals: Bits) {
+    let mut grid = grid.clone();
+    grid.bypass.enclosure = true;
+    for turn in [Side::Attack, Side::Defense] {
+        let mut read = Search::new(grid.clone(), 1_000_000, ProofMode::OnDemand);
+        let c = Config {
+            board,
+            goals,
+            turn,
+            ban: None,
+        };
+        assert_eq!(read.solve(c, OutputMode::Value).unwrap().value, Value::Dead);
+    }
+}
+
+#[test]
+fn separated_rooms_combine_atari_and_enclosure() {
+    // Left: ca is the only liberty and extending there leaves only da.
+    // The open space beyond da is too large for the one-eye bound.
+    // Right: a lone target with one eye cannot qualify for trapped atari.
+    for (grid, board, goals) in [
+        corner(["TO.....XT.", "XXX....XXX", "XXX....XXX"]),
+        corner(["T.XTO.....", "XXXXXX....", "XXXXXX...."]),
+    ] {
+        assert_eq!(goals.count_ones(), 2);
+        let wall = grid.current_walls(board)[Side::Attack as usize];
+        let first = grid.attack_room(
+            grid.block(goals.trailing_zeros() as usize, board.stones(Side::Defense)),
+            wall,
+        );
+        assert_eq!((first & goals).count_ones(), 1);
+        assert!(grid.enclosed_target_is_dead(board, goals));
+        check_without_enclosure(&grid, board, goals);
+    }
+}
+
+#[test]
+fn a_real_wall_must_separate_the_other_targets() {
+    for (grid, board, goals) in [
+        corner(["TO.....XT.O.O", "XXX....XOOOOO", "XXX....XXXXXX"]),
+        corner(["TO......T.O.O", "XXX....OOOOOO", "XXX....XXXXXX"]),
+    ] {
+        assert!(!grid.enclosed_target_is_dead(board, goals));
+        let mut ctx = BoardContext::new(grid, 1000);
+        assert_eq!(
+            ctx.evaluate_board_life(board, goals),
+            Ok(Some(Side::Defense))
+        );
+    }
+}
+
+#[test]
+fn playing_on_the_wall_can_split_a_joint_check() {
+    let (grid, board, goals) = corner(["TO......T.", "XXX....XXX", "XXX....XXX"]);
+    assert!(!grid.enclosed_target_is_dead(board, goals));
+    let next = grid.place(board, Side::Attack, 7).unwrap();
+    assert!(grid.enclosed_target_is_dead(next, goals));
+    check_without_enclosure(&grid, next, goals);
+}
+
+#[test]
+fn life_check_does_not_simulate_an_unrelated_capture() {
+    // The right target can be captured. No such capture can open
+    // either of the left target's two eyes through the real wall.
+    let (grid, board, goals) = corner(["T.O.OXT.", "OOOOOXXX"]);
+    let mut ctx = BoardContext::new(grid, 1);
+    assert_eq!(
+        ctx.evaluate_board_life(board, goals),
+        Ok(Some(Side::Defense))
+    );
+    assert_eq!(ctx.metrics.attack_states, 1);
+}
+
+#[test]
+fn a_single_local_chain_can_bound_its_room_outside_the_move_mask() {
+    let (grid, board, goals) = corner(["T.XT."]);
+    let mut grid = Grid::new(grid.width, 3, grid.region & !goals).unwrap();
+    grid.anchor_walls(board, goals);
+    assert!(grid.enclosed_target_is_dead(board, goals));
+    check_without_enclosure(&grid, board, goals);
+}
+
+#[test]
+fn local_eye_links_agree_with_a_full_flood() {
+    // Include corners, sides, one-dimensional grids, longer detours,
+    // and a neighborhood crossing the two words of the bitboard.
+    for (width, height) in [(1, 5), (5, 1), (2, 2), (3, 3), (4, 4), (8, 16)] {
+        let grid = Grid::new(width, height, 0).unwrap();
+        for p in 0..width * height {
+            let n = grid.edges[p];
+            let bit = 1u128 << p;
+            let mut variable = if width * height <= 16 {
+                grid.on_board & !bit
+            } else {
+                (n | grid.adjacent(n)) & !bit
+            };
+            let mask = variable;
+            loop {
+                let room = bit | variable;
+                let got = grid.room_eye_candidates(room, 0, variable).next().is_some();
+                assert_eq!(
+                    got,
+                    grid.connects_around(p, n & n.wrapping_neg(), room),
+                    "{width}x{height} point={p} room={room:x}"
+                );
+                if variable == 0 {
+                    break;
+                }
+                variable = (variable - 1) & mask;
+            }
+        }
+    }
+}
+
+#[test]
+fn merged_targets_need_only_one_survival_check() {
+    let (grid, board, goals) = corner(["T.T.", "XXXX"]);
+    let joined = grid.place(board, Side::Defense, 1).unwrap();
+    assert_eq!(goals.count_ones(), 2);
+    let mut ctx = BoardContext::new(grid, 1);
+    assert_eq!(ctx.evaluate_board_life(joined, goals), Ok(None));
+    assert_eq!(ctx.metrics.attack_states, 1);
 }

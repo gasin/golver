@@ -11,6 +11,7 @@ const REFERENCE: Bypass = Bypass {
     wall_dame_areas: true,
     regions: true,
     enclosure: true,
+    pocket_links: true,
     bent_four: true,
     shared_eye: true,
     pocket: true,
@@ -346,16 +347,27 @@ fn capture_then_paid_recapture_does_not_restore_a_target() {
 }
 
 #[test]
-fn after_partial_capture_the_ko_recapture_remains_visible() {
+fn partial_capture_closes_the_room_even_with_a_ko_recapture() {
     let mut game = fixture("closed W abacba bbcaaebecedadbdcddde abba aaabacadbabbbcbdcacbcccd");
     let capture = [Some(Point::new(0, 0))];
     let a = values(&mut game, &capture, Bypass::default()).unwrap();
     let b = values(&mut game, &capture, REFERENCE).unwrap();
-    // The separate intruder is unresolved. K1 now keeps the reply
-    // available, even though the joint value is still death.
+    // K1 now closes the board. Reopen it to check the complete reply
+    // list, including the paid recapture, against the reference.
     assert_eq!(a.value, b.value);
     assert_eq!(a.value, Value::Dead);
-    assert_eq!(a.initial, b.initial);
+    assert!(a.initial.is_empty());
+    let open = values(
+        &mut game,
+        &capture,
+        Bypass {
+            enclosure: true,
+            ..Bypass::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(open.initial, b.initial);
+    assert!(b.initial.iter().all(|(_, value)| *value == Value::Dead));
     assert!(b.initial.iter().any(|(m, _)| *m == Some(Point::new(1, 0))));
 }
 

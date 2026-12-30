@@ -15,6 +15,12 @@ pub(super) enum Checked {
 }
 
 impl Grid {
+    // Only actual attacking walls separate independent rooms. Keep
+    // off-mask stones and possible escape routes in the connectivity test.
+    pub(super) fn attack_room(&self, chain: Bits, wall: Bits) -> Bits {
+        self.connected(chain, self.on_board & !wall)
+    }
+
     // Generation can stop at a free win. A miss only rules out the checks
     // requested here, never the complete board predicate.
     #[inline]
@@ -96,6 +102,7 @@ impl BoardContext {
         mut liberties: Bits,
     ) -> Result<bool> {
         let wall = self.grid.walls[Side::Defense as usize];
+        let mut room = None;
         loop {
             self.charge_attack()?;
             let defenders = board.stones(Side::Defense) & !wall.stones;
@@ -109,7 +116,19 @@ impl BoardContext {
             // In any successful attack there has to be a first chain that can
             // be captured by filling its liberties. Extra plays before the
             // first capture cannot give a sealed block a new liberty.
+            // Only captures in the same room can free a local liberty.
+            // Compute its boundary lazily, before the first simulated capture.
             let mut other = defenders & !target;
+            if other != 0 {
+                other &= *room.get_or_insert_with(|| {
+                    let attack = self.grid.external_stones(
+                        board,
+                        self.grid.on_board & !board.occupied(),
+                        Side::Attack,
+                    );
+                    self.grid.attack_room(target, attack)
+                });
+            }
             let next_capture = loop {
                 let Some(point) = points(other).next() else {
                     return Ok(false);
@@ -188,8 +207,12 @@ impl BoardContext {
         goals: Bits,
         checked_point: Bits,
     ) -> Result<Option<Side>> {
-        for goal in points(goals) {
+        let mut remaining = goals;
+        while let Some(goal) = points(remaining).next() {
             let target = self.grid.block(goal, board.stones(Side::Defense));
+            // Merged markers have the same liberties and virtual joins.
+            // Keep the marker set intact for capture and revisit checks.
+            remaining &= !target;
             let liberties = self.grid.adjacent(target) & !board.occupied();
             // Generation uses only the local segment of a chain on a wall.
             let checked = target & checked_point != 0

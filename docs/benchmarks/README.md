@@ -36,7 +36,7 @@ Choose `--mode value`, `value-line` or `initial-values`. Default `all` matches C
 | Metric | What it counts |
 | --- | --- |
 | `rule_states` | History-aware checks across root, line and first moves. |
-| `attack_states` | Simulated attack-only checks during terminal evaluation |
+| `attack_states` | One per iteration of the [repeated-attack test](../TERMINAL.md#survival-under-repeated-attack). Merged markers share a chain check |
 | `board_states` | Expanded positions distinguished by stones, survivors, turn and ban |
 | `evaluations` | Sum of the three preceding counters |
 | `generated_moves` | Legal candidates including pass, discarded moves and regeneration. Cached reads add nothing |
@@ -53,6 +53,8 @@ For search changes match input SHA-256, specification commit, budget and CNN set
 Compare timing and RSS separately for cases complete on both versions, unresolved on both, or established but missing detail on both. Check changed cases individually. Use suite RSS if older snapshots lack per-case data.
 
 [CI](../../.github/workflows/checks.yml) runs one timed repetition after warm-up and saves the JSON for that commit. For local timing, omit `--runs 1` to use three timed repetitions.
+
+All three evaluation counters spend the same budget. A [short auxiliary probe](../../crates/tsumego_core/src/solver/spec_engine/rho/reach.rs) uses that budget to decide when to yield. Saving repeated-attack checks can therefore change which branch runs next, even when every board verdict agrees.
 
 Compare `board_states` for expansion and `rule_states` for repeated work at similar expansion counts. Sum counters across problems. Missing historical metrics remain unmeasured. With identical counts profile lookups and allocation costs.
 

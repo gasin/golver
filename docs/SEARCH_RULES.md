@@ -39,15 +39,16 @@ When a counterexample refutes a claim, record the failing history and both outco
 
 ### Board terminals
 
-The specification covers capture and unconditional life. Golver also declares early death with A1 or K1 and early life with L1 or L2. K2 and K4 extend the attacking wall for K1. X checks whether an internal pocket can supply at most one eye. K1 combines this with the exterior eye test.
+The specification covers capture and unconditional life. Golver also declares early death if every marked component passes A1 or K1 and early life with L1 or L2. K2 and K4 extend the attacking wall for K1. X checks whether an internal pocket can supply at most one eye. K1 sums the eye bounds across pockets in each sealed component.
 
 | ID | Rule | Status | Remaining question or limitation |
 | --- | --- | --- | --- |
 | A1 | [Trapped atari](#trapped-atari) under optimal play from the initial position | Assumed | [Fixed trial prefix](VERIFICATION.md#trapped-atari) gives death where the reference gives life. |
-| K1 | [Sealed components](TERMINAL.md#sealed-components), one or more chains | Experimental | Can a captured defending stone become a needed eye? Can a recapture, ko, false eye or assumed wall fill prevent a joint kill? |
+| K1 | [Sealed components](TERMINAL.md#sealed-components), one or more chains | Experimental | Can a kill in one component interfere with an A1 or K1 kill in another? Can a captured defending stone become a needed eye? Can a recapture, ko or virtual connection change the pocket boundaries or prevent a joint kill? |
 | K2 | [Two-point connections](TERMINAL.md#two-point-connections) in one or more layers | Assumed | Can life, a revisit or a resource change intervene before all connections are played? Does K1 hold afterwards? |
 | K4 | [Reserve an unplayable bridge](TERMINAL.md#virtual-walls) and spare liberties in a closed region | Assumed | Check life and revisits before connecting, including interactions with K1 and K2 |
 | X | [At most one eye](TERMINAL.md#at-most-one-eye) in a pocket of up to six points | Assumed | Can edge play, passes, false eyes or exterior ko invalidate the local responses? |
+| K1 extension | [Required connections inside a pocket](TERMINAL.md#required-connections-inside-a-pocket) after X misses | Experimental | Must defense connect every rim stone, or can it sacrifice one and live? |
 | L1 | [Life after virtual connection](TERMINAL.md#independent-and-shared-eyes) through a shared two-point eye | Assumed | Can the defender answer every attack under alternating play? |
 | L2 | [Local life in a four- to six-point pocket](TERMINAL.md#local-life) | Assumed | Check revisits while waiting outside and competing cutoffs |
 
@@ -62,7 +63,7 @@ A board already terminal on first arrival cannot recur later on a valid path. A 
 
 #### Trapped atari
 
-**A1** declares death on the first board satisfying the [shape conditions](TERMINAL.md#trapped-atari). The rule applies to either turn regardless of ko ban, resources or history. It runs before revisit adjudication and ends trial play as well as search.
+**A1** settles a marked component on the first board satisfying the [shape conditions](TERMINAL.md#trapped-atari). The rule applies to either turn regardless of ko ban, resources or history. It runs before revisit adjudication. A1 ends play only if every other marked component also passes A1 or K1.
 
 **Assumed for the initial optimum.** If the attacker could have taken the target earlier, optimal play can choose that capture. We assume A1 preserves the value when both players are free to choose their moves from the initial position.
 
@@ -110,7 +111,7 @@ If this and the cutoff condition hold everywhere reached, backward induction on 
 
 ### Value shortcuts
 
-[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, with an empty revisit interval and no ko ban. Forms A, B and B′ apply to both turns. The extension to a single pocket within a larger sealed position is experimental. The auxiliary game adjudicates a balanced pass loop before the shortcut applies. See [capture tests](VERIFICATION.md#corner-bent-four).
+[Corner bent four](TERMINAL.md#corner-bent-four) (**Assumed**) gives death **after** revisit handling, regardless of the ko ban or length of the revisit interval. Forms A, B and B′ apply to both turns. The extension to a single pocket within a larger sealed position is experimental. The auxiliary game adjudicates a balanced pass loop before the shortcut applies. See [capture tests](VERIFICATION.md#corner-bent-four).
 
 A compatible [terminal proof](SPEC_SEARCH.md#terminal-proofs-and-caching) or a winning child can also settle a value. The position stays open for trial play and first-move comparison. Individual moves can have different values.
 
@@ -140,11 +141,11 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 
 | Role | Check | Scope with multiple markers |
 | --- | --- | --- |
-| Board terminal | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands unrestricted successive attacks |
-| Board terminal | A1 | The real chain under test must contain **all** surviving markers before using the shape shortcut. This can hold after a merge |
-| Board terminal | K1 and X | Every marked component must pass. Only a chain carrying all surviving markers can extend the [test area](TERMINAL.md#sealed-components) outside `XQ`. Several defending chains may bound one pocket. Reserve K4 and K2 connections jointly per component |
+| Board terminal | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands repeated attacks. Check each merged chain once and simulate supporting captures only within its real component |
+| Board terminal | A1 | The real chain must contain all surviving markers in its [component](TERMINAL.md#sealed-components). Only the actual attacking wall separates components |
+| Board terminal | K1 and X | Every marked component still open after A1 must pass. Only a chain carrying all local markers can extend the [test area](TERMINAL.md#sealed-components) outside `XQ`. Several defending chains may bound one pocket. Reserve K4 and K2 connections jointly per component |
 | Board terminal | L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
-| Value shortcut | Corner bent four | Allow one matching pocket in the shared eye test only at a fresh interval without a ko ban. Every marked component must pass |
+| Value shortcut | Corner bent four | Allow one matching pocket in the shared eye test after revisit handling, even with a ko ban or earlier moves. Every marked component must pass |
 | Move pruning | D1 | Test dame point by point for every defending chain, including unmarked chains |
 | Move pruning | D2 | Use the same point test as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |
 | Move pruning | D3 | Exactly one marker must remain. Merging chains preserves all their markers |
