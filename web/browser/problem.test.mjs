@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
+import { distinctTargets, toggleTarget } from './setup.js';
 import { maxFileBytes, problemUrl, readDiagram, readLink, readSavedProblems, withLine } from './problem.js';
 
 const sgf = '(;SZ[3]PL[W]AB[ba]AW[aa]TR[aa]XQ[ab][ca])';
@@ -17,12 +18,15 @@ test('import only the first setup, ignoring comments, moves and variations', () 
   assert.equal(readDiagram('(;AB[ss])').size, 19);
 });
 
-test('retain a single marked stone, distinguish empty and missing areas', () => {
+test('keep one target per chain and distinguish empty and missing areas', () => {
   const setup = readDiagram(sgf);
   assert.deepEqual(setup.targets, ['aa']);
   assert.equal(setup.turn, 'W');
   assert.deepEqual(setup.move_points, ['ab','ca']);
-  assert.deepEqual(readDiagram('(;AB[bb][aa]TR[aa][bb])').targets, []);
+  assert.deepEqual(readDiagram('(;AB[bb][aa]TR[aa][bb])').targets, ['aa','bb']);
+  assert.deepEqual(readDiagram('(;AB[aa][ab][bb]TR[ab][aa][bb])').targets, ['ab']);
+  assert.deepEqual(readDiagram('(;AB[aa]AW[bb]TR[aa][bb])').targets, []);
+  assert.deepEqual(readDiagram('(;AB[aa]TR[aa][bb])').targets, []);
   assert.deepEqual(readDiagram('(;AB[aa]TR[bb])').targets, []);
   assert.deepEqual(readDiagram('(;AB[aa]XQ[])').move_points, []);
   assert.equal(readDiagram('(;AB[aa])').move_points, null);
@@ -97,10 +101,38 @@ test('allow displaying recoverable problems but never overwrite unreadable data'
   assert.deepEqual(readSavedProblems(JSON.stringify([entry]), options), [entry]);
 });
 
-test('reopen a multi-chain practice problem only in its published collection', async () => {
+test('toggle same-color targets by chain and keep only the first mark after an edit joins them', () => {
+  const setup = readDiagram('(;SZ[4]AW[aa][ab][ca]AB[dd])');
+  const tap = i => { setup.targets = toggleTarget(setup, i); };
+  tap(0);
+  tap(2);
+  assert.deepEqual(setup.targets, ['aa','ca']);
+  assert.equal(toggleTarget(setup, 15), null);
+  tap(4);
+  assert.deepEqual(setup.targets, ['ab','ca']);
+  tap(4);
+  assert.deepEqual(setup.targets, ['ca']);
+  tap(0);
+  setup.board[1] = {color:'W'};
+  assert.deepEqual(distinctTargets(setup.board, setup.size, setup.targets), ['ca']);
+  assert.deepEqual(setup.targets, ['ca','aa']);
+});
+
+test('ambiguous SGF marks can be edited but cannot be shared as a valid target set', async () => {
+  for (const marks of ['[aa][ba]', '[aa][ca]']) {
+    const sgf = '(;SZ[3]AB[aa]AW[ba]TR'+marks+'XQ[aa:cc])';
+    assert.deepEqual(readDiagram(sgf).targets, []);
+    const url = new URL(await problemUrl(root+'solver/', {sgf, moves:[]}));
+    await assert.rejects(readLink(url.hash));
+  }
+});
+
+test('multiple targets survive sharing while collection links still require a published SGF', async () => {
   const sgf = '(;SZ[9]PL[W]AB[aa][ca]TR[aa][ca]XQ[aa:ed])';
   const url = new URL(await problemUrl(root+'practice/corner5x4/', {sgf, moves:['ba', null]}));
-  await assert.rejects(readLink(url.hash));
+  const solver = await readLink(url.hash);
+  assert.deepEqual(solver.setup.targets, ['aa', 'ca']);
+  assert.deepEqual(solver.moves, ['ba',null]);
   await assert.rejects(readLink(url.hash, [{sgf: problem.sgf}]));
   const link = await readLink(url.hash, [{sgf}]);
   assert.equal(link.sgf, sgf);

@@ -2,6 +2,7 @@
 // beyond the reply table. Run after the static build with Node.js 22+.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readDiagram } from '../browser/problem.js';
 import { catalog } from './collection.mjs';
 
 const site = new URL('../dist-static/', import.meta.url);
@@ -20,6 +21,31 @@ async function send(data, id) {
   await self.onmessage({data});
   assert(response?.current, id + ' ' + (response?.error ?? 'missing worker result'));
   return response;
+}
+
+// The same corner tests a merge and a capture. Connecting during play
+// preserves both markers. A paid recapture restores a stone but no marker.
+{
+  const diagram = turn => `(;SZ[9]PL[${turn}]AB[ab][ac][ba]AW[bb][ca][ae:ee][ea:ed]TR[ba][ab]XQ[aa:dd])`;
+  async function restore(turn, moves) {
+    const sgf = diagram(turn);
+    response = undefined;
+    await self.onmessage({data: {sgf, setup: readDiagram(sgf), moves, restore: 'analysis'}});
+    assert(response?.restored, response?.error);
+    return response.restored.line.map(step => step.current);
+  }
+  const merged = await restore('B', ['aa']);
+  assert.deepEqual(merged[1].targets, ['ba','ab']);
+
+  const moves = ['aa','ba'];
+  const line = await restore('W', moves);
+  assert.deepEqual(line.map(s => s.targets), [['ba','ab'], ['ab'], ['ab']]);
+  assert.equal(line[1].board[1], null);
+  assert.equal(line[2].board[1].color, 'B');
+  const {current} = await send({moves, analysis: 1}, 'paid recapture');
+  assert.deepEqual(current.targets, ['ab']);
+  assert(current.legal.length > 0);
+  assert.equal(current.initial.length, current.legal.length);
 }
 
 for (const {id: collection} of catalog()) {

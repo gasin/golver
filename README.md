@@ -27,13 +27,13 @@ your previous position and score.
 ## Set up your own problem
 
 1. Open **Tsumego solver** and choose **New problem → Blank board**. On mobile, tap **+** next to the problem name to open **New problem**. Set the board size and first player, then place the stones, including the surrounding walls.
-2. Choose **Target** and mark one stone in the group you want to save or kill.
+2. Choose **Target** and mark one stone in each chain you want to save or kill. All targets must be the same color. The defender needs only one of the marked chains to live.
 3. Use **Area** to select a chain or a connected region of empty points. Use **Point** to select a single intersection. Select again to remove it. Include occupied points that could become playable after a capture.
 4. Choose **Analyze**. Results appear as each move is solved.
 
 An empty point outside the area still counts as a liberty. Neither player can fill it. Check for unmarked escape routes if a group lives unexpectedly. The rectangle covering all stones and playing points, with a one-point margin wherever the board allows, must fit in 128 intersections.
 
-Use **New problem → Import SGF** to open a file or paste a diagram. The editor reads the first setup node only. Check the first player, target and area before solving.
+Use **New problem → Import SGF** to open a file or paste a diagram. The editor reads the first setup node only. Check the first player, targets and area before solving.
 
 In **Analyze**, choose **Share** to save or copy the SGF with or without the current line. Shared links open the current position in the same mode and include the moves played, including passes.
 

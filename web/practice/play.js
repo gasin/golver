@@ -92,6 +92,7 @@ function createWorker() {
     const state = line().at(-1);
     if (data.played) {
       state.board = data.played;
+      state.targets = data.targets;
       render();
       // Let the player see the move and captures while the worker reads.
       replyReady = new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 200)));
@@ -135,11 +136,12 @@ function play(move) {
     next = [...state.moves.slice(0,-1), move];
     state.moves = next;
     state.board = current.board;
+    state.targets = current.targets;
     state.current = undefined;
   } else {
     next = [...state.moves, move];
     const wrong = !analysis && (state.wrong || !current.best.includes(move));
-    line().push({moves:next,board:current.board,wrong});
+    line().push({moves:next,board:current.board,targets:current.targets,wrong});
   }
   busy = true;
   render();
@@ -228,6 +230,7 @@ function render(showAnswer=false) {
   }
   const heading = document.querySelector('.collection-heading h2').textContent;
   el('mobile-title').textContent = custom ? customTitle || heading : numberLabel(index, true);
+  const targets = custom ? current?.targets ?? state.targets ?? puzzle.setup.targets : [];
   el('board').replaceChildren();
   for (let n=0;n<span*rows;n++) {
     const x=n%span, y=Math.floor(n/span), m=String.fromCharCode(97+x,97+y);
@@ -237,7 +240,7 @@ function render(showAnswer=false) {
     const outside = custom ? !puzzle.move_points.includes(m) : x === span - 1 || y === rows - 1;
     if ((analysis || custom) && outside) b.classList.add('outside');
     if (stone) addMark(b, stone==='B' ? 'stone black' : 'stone white');
-    const isTarget = m === puzzle.target && stone === defender;
+    const isTarget = targets.includes(m) && stone === defender;
     if (isTarget) addMark(b, 'target');
     if (stone && m===moves.at(-1)) addMark(b, 'last-move');
     b.disabled=!active || !current.legal.includes(m);
@@ -353,7 +356,7 @@ async function startPractice() {
       const target = setup.targets[0];
       const stones = setup.board.map(p=>p?.color ?? '.').join('');
       defender = stones[(target.charCodeAt(1)-97)*size+target.charCodeAt(0)-97];
-      puzzles.push({id:'custom',sgf,title,setup,target,stones,turn:setup.turn,move_points:setup.move_points});
+      puzzles.push({id:'custom',sgf,title,setup,stones,turn:setup.turn,move_points:setup.move_points});
       document.querySelector('section').hidden = false;
     }
     updateShare = bindShare({
