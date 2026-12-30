@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from .gotools_format import FormatError, iter_problems
+from .format import FormatError, iter_problems
 
 
 class GoToolsFormatTests(unittest.TestCase):

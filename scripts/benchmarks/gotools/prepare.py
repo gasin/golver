@@ -10,12 +10,12 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from .gotools_board import UnsupportedPosition, connected, local_position, make_sgf
-from .gotools_format import iter_problems
+from .cases import FIELDS
+from .board import UnsupportedPosition, connected, local_position, make_sgf
+from .format import iter_problems
 from scripts.gotools_private import private_path, private_root
 
 
-FIELDS = ("case", "source_id", "turn", "sgf_sha256", "sgf", "golver-private-gotools")
 SOURCE = "Thomas Wolf, GoTools life and death problem database"
 SOURCE_URL = "https://lie.math.brocku.ca/GoTools/index.php?content=extra_probs"
 
@@ -42,7 +42,7 @@ def prepare(data_dir, min_target_stones=1):
         staging = Path(temp)
         with (staging / "manifest.tsv").open("x", encoding="utf-8", newline="") as manifest:
             writer = csv.writer(manifest, delimiter="\t", lineterminator="\n")
-            writer.writerow(FIELDS)
+            writer.writerow((*FIELDS, "golver-private-gotools"))
             for problem in iter_problems(archive):
                 if problem.issue:
                     rejected[problem.issue] += 1

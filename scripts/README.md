@@ -17,4 +17,6 @@ python3 -m unittest discover -s scripts -t . -p 'test_*.py'
 python3 scripts/gotools_private.py --check-index
 ```
 
+The public runner loads the [GoTools package](benchmarks/gotools/) only for private runs and comparisons. See [private suites](../docs/benchmarks/GOTOOLS.md) for preparation and measurement. The package tests use synthetic inputs.
+
 The [Git hooks](../.githooks/) call the shared private-data checker directly. To enable them in this checkout, run `git config core.hooksPath .githooks`. Keep GoTools archives, extracted positions and per-position results outside the repository. See [dataset terms](../fixtures/benchmarks/README.md#gotools).

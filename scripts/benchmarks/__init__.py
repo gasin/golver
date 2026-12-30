@@ -1,1 +1,1 @@
-"""Measure solver performance and prepare private benchmark data."""
+"""Measure and compare current-spec solver runs."""
