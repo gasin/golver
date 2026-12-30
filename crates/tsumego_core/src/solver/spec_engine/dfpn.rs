@@ -420,13 +420,17 @@ impl Search<'_> {
         let outcome = match inspected {
             Inspection::Finish(end) => Some(end.value()),
             Inspection::Choose => {
-                if let Some((m, bound)) = shortcut {
+                if pending.is_none()
+                    && self
+                        .board
+                        .grid
+                        .corner_bent_four_dead(p.config.board, p.config.goals)
+                {
+                    Some(Value::Dead)
+                } else if let Some((m, bound)) = shortcut {
                     *reply = Some(m);
                     self.hints.record(p, m);
                     return Ok(Some(bound));
-                }
-                if entry && pending.is_none() && self.board.grid.corner_bent_four_dead(p.config) {
-                    Some(Value::Dead)
                 } else if let Some(proof) = self.accepted_proof(p, epoch) {
                     Some(board_result(proof.winner))
                 } else {

@@ -47,7 +47,7 @@ Trial plays and displayed first moves use the full `XQ` area. Chains, liberties 
 
 A placement sets a ko ban on the captured point if it captures one stone inside the area and leaves the new stone alone with that point as its only liberty. Other moves clear the ban. Playing at the banned point spends a ko threat. Pass is always legal during play and switches turns.
 
-Run the [life and death checks](TERMINAL.md) first. During move generation, complete capture, external liberties and independent eyes can settle a child immediately.
+Run the [life and death checks](TERMINAL.md) first. During move generation, complete capture, [death in every marked component](TERMINAL.md#sealed-components), external liberties and eye checks can settle a child immediately. Only the real attacking wall separates components. Search still uses one history for the whole position.
 
 ### Resource balances
 
@@ -85,7 +85,7 @@ Order ko results by (μp, μk, ρ, βp, βk). The μ and β components come from
 
 ## Comparisons and ordering
 
-Check compatible proofs and immediate terminal wins before hints or CNN scoring. After a paid recapture, the opponent may be able to spend a threat and restore the preceding position in the same interval. After terminal and repetition checks, that reply gives an upper bound if defense recaptured first or a lower bound if attack recaptured first. If the bound settles the comparison, skip expanding the recapture position. The position can already have a graph ID.
+Check compatible proofs and immediate terminal wins before hints or CNN scoring. After a paid recapture, the opponent may be able to spend a threat and restore the preceding position in the same interval. Check [corner bent four](TERMINAL.md#corner-bent-four) after terminal and repetition checks but before using the paid reply. That reply gives an upper bound if defense recaptured first or a lower bound if attack recaptured first. If the bound settles the comparison, skip expanding the recapture position. The position can already have a graph ID.
 
 **Classification.** When a move fits several categories, check category 1 first, then 11, then attacking eye fills in 7. Otherwise use the highest applicable priority.
 

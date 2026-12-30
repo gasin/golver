@@ -6,7 +6,7 @@ The [board terminal inventory](SEARCH_RULES.md#board-terminals) records the assu
 
 ## Board checks
 
-[BoardContext::terminal](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) checks for capture of all targets, [trapped atari](#trapped-atari) and [enclosure](#enclosed-targets). Any one suffices for death. Otherwise it checks each surviving target for life. One living chain suffices. If neither side is established, search continues.
+[BoardContext::terminal](../crates/tsumego_core/src/solver/spec_engine/board_terminal.rs) declares death when no markers remain or when each [marked component](#sealed-components) passes either [trapped atari](#trapped-atari) or [enclosure](#enclosed-targets). Different components can use different rules. Otherwise it checks each surviving target for life. One living chain suffices. If neither side is established, search continues.
 
 Generation runs the part of the same check that can settle a move immediately. Pass the placed chain, its liberties and any captures to `placement_terminal`. A miss leaves the position open for `finish_terminal`.
 
@@ -16,11 +16,13 @@ Generation runs the part of the same check that can settle a move immediately. P
 
 ### Survival under repeated attack
 
-A defending chain with a liberty outside the playing area survives. For any other target, simulate attacks without defensive replies.
+Check each current target chain once, even if it contains multiple markers after a merge. This skips duplicate simulations only. Keep all markers for captures, repetition and [move restrictions](SEARCH_RULES.md#multiple-targets). A defending chain with a liberty outside the playing area survives. For any other target, simulate attacks without defensive replies.
 
 1. Tentatively fill the chain’s liberties with attacking stones. Among the resulting attacking chains that contain a new stone, count those with no remaining liberty and no connection to the attacking wall. Only the chain played last can rely on the final capture for air.
 2. If the count is zero or one, the target fails this survival test. This alone does not establish death.
-3. Otherwise find another defending chain without external liberties whose count is zero or one. Fill its liberties and remove all captured chains. If the target remains, repeat on the new board. If no other chain qualifies, the target survives.
+3. Otherwise find another defending chain in the same component without external liberties whose count is zero or one. Use the real attacking wall before the first simulated capture. A capture across that wall cannot free a local liberty. Fill its liberties and remove all captured chains. If the target remains, repeat on the new board. If no other chain qualifies, the target survives.
+
+The fill can skip starting points adjacent to a wall or to air that survives the fill. Keep those points traversable, since they can supply air to the rest of a chain.
 
 ### Independent and shared eyes
 
@@ -38,9 +40,9 @@ White is the target. After Black fills one vacancy, White captures four at the o
 
 ### Trapped atari
 
-**A1** declares death on the [first arrival](SEARCH_RULES.md#first-terminal-position) when all three conditions hold.
+**A1** settles one component on [first arrival](SEARCH_RULES.md#first-terminal-position) when all three conditions hold. No enclosure test is needed in that component.
 
-1. All surviving markers belong to one actual chain of at least two stones. Its only liberty $q$ lies in the playing area.
+1. All surviving markers in the component belong to one actual chain of at least two stones. Its only liberty $q$ lies in the playing area.
 2. Try the defensive play at $q$ even if a ko ban would forbid it. It must be suicide or leave the resulting chain off the defending wall with exactly one liberty inside the playing area and none outside.
 3. No adjacent attacking chain outside the attacking wall has a sole liberty in the playing area other than $q$. Such a chain could be captured elsewhere to create air.
 
@@ -50,104 +52,76 @@ The [small-board check](VERIFICATION.md#trapped-atari) verifies the local captur
 
 ## Enclosed targets
 
-Start with the actual attacking wall. If the [pocket and exterior tests](#eye-potential) apply, their eye count decides whether to declare death. If the count permits two eyes, stop this check and continue with the life tests.
+**K1** checks each marked component that A1 did not settle. All its markers need a joint verdict. Separate wins against individual chains may require incompatible replies.
 
-Only when the decomposition fails does the solver retry with the actual target and no pocket distinction. This fallback can use [virtual walls](#virtual-walls).
+1. Find the [sealed components](#sealed-components) using the real attacking wall.
+2. In each marked component, extend the wall with [K4 and K2](#virtual-walls), in that order.
+3. Count [potential eyes](#eye-potential) across the pockets within that component. If any component could have two eyes, leave the decision to the life checks and search.
+
+For example, two pockets worth one eye each in the same component prevent a K1 cutoff. One such pocket in each of two separately sealed components allows it. The [experimental status](SEARCH_RULES.md#board-terminals) describes the proof gap.
+
+### Sealed components
+
+Use the [geometry notation](SEARCH_RULES.md#geometry). Remove the current real attacking wall $W$ from the board $P$. A marked component $C$ is a connected component of $P \setminus W$ meeting $G$. Compute connectivity across all other points, including those outside the move mask $M$. Virtual connections never split this test.
+
+For K1, reject a component containing a permanent defending wall stone. Require $C \subseteq M$ with one exception. If a single actual defending chain $T$ contains every marker in $G \cap C$, allow $C \subseteq M \cup T$. Capturing that chain removes every local marker. With two marked chains in the same component, a capture outside $M$ could expose unfillable air for the survivor. The move mask never changes.
+
+A path to outside air or a permanent defending wall rules out K1 in that component. A1 can still apply because it checks the immediate extension. Combining local death checks assumes the attacker can settle all marked components in one game. The search still shares the turn, ko resources and history across the board. No local minimax values are combined.
 
 ### Eye potential
 
-[Enclosed death](../crates/tsumego_core/src/solver/spec_engine/closed_dame.rs) assumes **K1** at the **first cutoff**. The test ignores turn, ko ban and resources. [Later histories can differ](SEARCH_RULES.md#why-history-matters). A potential eye can stay empty while the target connects to all its on-board neighbors. Include reachable capturable stones as future empty points. A false eye fails if connection requires filling it.
+For each sealed component $C$, apply the [virtual wall rules](#virtual-walls) once, starting from **all** its surviving markers. Let $W^*$ be the resulting wall and $U$ the points still reachable from the markers through $C$ outside that wall. Use the same $U$ for every pocket in this component. These virtual connections apply only to the death check. They never place stones, change captures or modify the life test.
 
-Use the [geometry notation](SEARCH_RULES.md#geometry). Write $\mathrm{Comp}(U)$ for the connected components of $U$. With no survivors the caller declares death. Otherwise let $g$ be the first surviving representative in row-major order.
-
-**Target and wall.** Let $T$ be the target chain, $L$ its liberties, $W$ the attacking wall and $I$ the other attackers. Require $G \subseteq T$ and $L \subseteq M$.
+Extract pockets as the connected components of the following set, where $D$ denotes the defending stones.
 
 ```math
-\begin{aligned}
-T &= \mathrm{Reach}(D,\{g\}) \\[0pt]
-L &= E \cap N(T) \\[0pt]
-W &= \mathrm{Reach}(A,H_A \cup N(E \setminus M)) \\[0pt]
-I &= A \setminus W \\[0pt]
-U &= P \setminus (T \cup W)
-\end{aligned}
+B = U \setminus (D \cup N(W^*)).
 ```
 
-**Shared liberties.** In each component $C$ of $U$, test whether the target can reach every neighbor of $p$ while leaving $p$ vacant. Exclude points adjacent to the wall.
+Defending stones and the wall margin remain available for connecting around a point. Treat unprotected attacking stones as future vacancies, both as possible eyes and as paths. A reserved connection point stays empty. A protected chain belongs to the wall even if filling the margin would take away all its liberties.
+
+A point $p \in B$ is a candidate if all its on-board neighbors remain connected through $U \setminus \{p\}$. Otherwise it is a false eye. Three accessible diagonals suffice to connect the four neighbors of an interior point. At the edge or corner all on-board diagonals must be accessible for this shortcut. If the short paths do not suffice, check connectivity through the whole component, including paths outside the pocket.
+
+For each pocket $Q$ assign an upper bound capped at two.
+
+| Candidates in $Q$ | Bound |
+| --- | --- |
+| None | 0 |
+| No two nonadjacent candidates | 1 |
+| A nonadjacent pair, but the shape test bounds $Q$ at one eye | 1 |
+| Otherwise | 2 (undecided) |
+
+The shape test restores the original attackers in $Q$. Require at least one vacancy and at most six intersections. A value query first accepts a matching [corner bent four](#corner-bent-four) in its original shape. Otherwise apply [X](#at-most-one-eye), then try [required connections](#required-connections-inside-a-pocket) on a miss.
+
+Accept $C$ if the sum of these bounds is at most one. Candidates in different pockets cannot be adjacent. The implementation therefore stops on the second nonzero pocket and needs at most one shape test. Two adjacent candidates in one pocket need no shape test unless a third candidate exists.
+
+[Open assumptions](SEARCH_RULES.md#board-terminals) include the timing of virtual connections, captures of defending stones, seki, ko and the compatibility of local attacks across pockets. The check does not prove a forced capture in the underlying game.
+
+### Required connections inside a pocket
+
+When X fails, try this additional death bound on the same pocket. Let $Q$ be the pocket, $U$ the reachable area and $S$ the **actual** defending stones on the boundary of $Q$. A virtual margin point cannot be a seed. Skip this test if the rim has fewer than two stones or stays connected outside the pocket. For any $s \in S$, collect the empty points whose removal would disconnect the rim.
 
 ```math
-\begin{aligned}
-Q_0(C) = \{\,p &\in C \setminus N(W) \mid \\[0pt]
-  N(\{p\}) &\subseteq \mathrm{Reach}((T \cup C) \setminus \{p\},T)\,\}
-\end{aligned}
+F = \{p \in Q \cap E \mid S \not\subseteq \mathrm{Reach}(U \setminus \{p\}, \{s\})\}
 ```
 
-Ignore closed eyeless regions $J$ only when comparing shared liberties. Keep all liberties in open or potentially eyed regions.
+The paths may cross other vacancies, attackers and points outside the pocket. If two routes are alternatives, neither is required. When $F$ is nonempty, test X again on $Q \setminus F$ with the original internal attackers. Require a connected remainder with a vacancy. This guarantees each remaining internal attacking chain has a liberty within the remainder. Keep the other pocket bounds, size limits and board unchanged. Never use this reduction for life or to recognize a new bent four.
 
-```math
-\begin{aligned}
-J &= \bigcup_{\substack{C \in \mathrm{Comp}(U),\ C \subseteq M \\ Q_0(C) = \varnothing}} C \\[0pt]
-L' &= L \setminus J
-\end{aligned}
+For example, the two white targets T in the upper left corner need the third intersection of the top row to join. Treating it as filled leaves a two-by-two square. O represents other white stones and X the attacking wall extending along the right and bottom.
+
+```text
+...T
+..TX
+OOOX
 ```
 
-A chain qualifies if it touches every remaining liberty. Take the union $S$ of these chains once, without iterating. The virtual target $V$ retains the added chains' own liberties. Its liberties are $L_V = E \cap N(V)$. Dame generation stays unchanged.
-
-```math
-S =
-\begin{cases}
-\displaystyle\bigcup_{\substack{C \in \mathrm{Comp}(D \setminus T) \\ L' \subseteq N(C)}} C
-  & L' \ne \varnothing \\[0pt]
-\varnothing & L' = \varnothing
-\end{cases}
-```
-
-```math
-V =
-\begin{cases}
-T \cup S & S \subseteq M \\[0pt]
-T & \text{otherwise}
-\end{cases}
-```
-
-**Pockets and exterior.** Let $U_V = P \setminus (V \cup W)$. Collect the components of $U_V$ touching $V$ in $F$. An internal pocket has no boundary outside $V$. Let $K$ be the set of pockets and $R$ the union of the other components.
-
-```math
-\begin{aligned}
-F &= \{ C \in \mathrm{Comp}(U_V) \mid C \cap N(V) \ne \varnothing \} \\[0pt]
-B(C) &= N(C) \setminus (C \cup V) \\[0pt]
-K &= \{ C \in F \mid B(C) = \varnothing \} \\[0pt]
-R &= \bigcup_{C \in F \setminus K} C
-\end{aligned}
-```
-
-Test exterior eye potential with the virtual target.
-
-```math
-\begin{aligned}
-Q = \{\,p &\in R \setminus N(W) \mid \\[0pt]
-  N(\{p\}) &\subseteq \mathrm{Reach}((V \cup R) \setminus \{p\},V)\,\}
-\end{aligned}
-```
-
-**When the decomposition applies.** Require all of the following conditions.
-
-```math
-\begin{aligned}
-&\varnothing \ne L_V \subseteq M,\quad V \cap H_D = \varnothing,\quad \lvert K\rvert \le 1 \\[0pt]
-&\forall C \in F,\quad C \subseteq M \\[0pt]
-&\forall C \in K,\quad C \cap D = \varnothing \\[0pt]
-&\forall C \in K,\quad \mathrm{AtMostOneEye}(C,C \cap I) \\[0pt]
-&\forall C \in F \setminus K,\ C \cap I \ne \varnothing \Rightarrow C \cap Q = \varnothing
-\end{aligned}
-```
-
-With one pocket require $Q = \varnothing$ for death. With none require no nonadjacent pair in $Q$. Each exterior component containing removable attackers must remain eyeless after their removal. The area condition excludes routes to external defenders since they touch an external liberty.
+The connectivity test proves necessity only for joining **all** rim stones. Whether abandoning a chain, a capture sequence, seki or ko can invalidate this death bound remains open. Run the differential check with `cargo test --release -p tsumego_core compare_pocket_links -- --ignored`.
 
 ### At most one eye
 
-**X** is the predicate $\mathrm{AtMostOneEye}(C,C \cap I)$ used by [K1](#eye-potential). Count both vacancies and attackers in the size of the pocket $C$. A match bounds this pocket at one eye. K1 still requires the exterior test and the other enclosure conditions. A miss leaves this bound unknown.
+**X** is the predicate $\mathrm{AtMostOneEye}(Q,Q \cap A)$ used by [K1](#enclosed-targets). Count both vacancies and attackers in the size of the pocket $Q$. A match bounds this pocket at one eye. K1 still checks the other pockets and all enclosure conditions. A miss leaves this bound unknown.
 
-Check the following shapes first. Degree counts neighbors inside $C$.
+Check the following shapes first. Degree counts neighbors inside $Q$.
 
 | Shape | Condition |
 | --- | --- |
@@ -155,6 +129,8 @@ Check the following shapes first. Degree counts neighbors inside $C$.
 | Three points | Attacker at degree two |
 | Four-cycle | Except exactly two opposite attackers |
 | Degree sequence 1,1,1,3 | Attacker at the junction with at least two empty neighbors |
+
+The [corner bent four](#corner-bent-four) variants can also count as one eye during a value query. They do not extend the board terminal table.
 
 For every other configuration of up to six points, consult the [pocket table](#pocket-table). Skip the lookup if the pocket touches both top and bottom edges or both left and right edges. This restriction applies only to the lookup.
 
@@ -171,14 +147,7 @@ Defensive moves shrink the pocket and attacks reduce vacancies. Aggregating pass
 
 ### Virtual walls
 
-Start with the actual target $T$, attacking wall $W_0 = W$ and no reserved points. Extend the wall for eye testing only.
-
-```math
-U_0 = \mathrm{Reach}(T \cup (M \setminus W_0),T),
-\qquad S_0 = \varnothing
-```
-
-The region is closed at layer $i$ if $N(U_i) \subseteq M \cup T \cup W_i$. Apply the exterior eye test with $V=T$, $R=U_i \setminus T$ and wall $W_i$. Test the original wall first. If the region is closed and has no pair of nonadjacent eye candidates, declare death. Otherwise try the connections below and retest only if the wall grows.
+For each sealed component $C$, let $G_C = C \cap G$ be its surviving markers. Begin with the real wall $W_0 = W$, the full component $U_0 = C$ and no reserved points $S_0 = \varnothing$. The reachable area $U_i$ limits where to reserve connections. Use the final wall and reachable area in the [eye test](#eye-potential).
 
 **K4** runs once in initially closed regions. A bridge is an empty point $p \in E \cap M \cap U_0 \cap N(W_0)$ surrounded on board by attackers and touching at least one non-wall chain.
 
@@ -190,7 +159,7 @@ With the spares free, playing at $p$ first would be suicide for defense. Filling
 
 #### Two-point connections
 
-**K2** applies the same connection test in every layer. If K4 added chains, take its updated wall, reservations and reachable region as the starting sets for K2. The initial closure test determines how many layers are allowed.
+**K2** applies the same connection test in every layer. If K4 added chains, take its updated wall, reservations and reachable region as the starting sets for K2.
 
 1. Scan reachable attacking chains outside the wall in row-major order of their first reachable point. Use the wall as it stood at the start of the layer.
 2. For each chain, reserve the first two unused empty points in row-major order within $U_i \cap M$ touching both the chain and the wall. Skip the chain if fewer than two exist. Reservations take effect immediately and persist across layers.
@@ -202,29 +171,22 @@ For added chains $J_i$ and newly reserved points $L_i$, update the sets as follo
 \begin{aligned}
 W_{i+1} &= W_i \cup J_i \\[0pt]
 S_{i+1} &= S_i \cup L_i \\[0pt]
-U_{i+1} &= \mathrm{Reach}(U_i \setminus J_i,T)
+U_{i+1} &= \mathrm{Reach}(U_i \setminus J_i,G_C)
 \end{aligned}
 ```
 
-**Initially closed region.** Repeat until no further chain can join. If the wall grew through K4 or K2, check the final region once for a pair of nonadjacent eye candidates. Absence of such a pair gives death under K1.
+Repeat until no further chain can join. No other pocket or layer can spend a reserved bridge, spare or pair point again.
 
-**Initially open region.** Try only one layer, even if it closes the region. For death, require closure after that layer, no nonadjacent pair of eye candidates and all of the following for $R_1 = U_1 \setminus T$.
-
-```math
-\begin{aligned}
-U_1 &= U_0 \setminus J_0 \\[0pt]
-L_0 &\subseteq R_1 \subseteq N(T) \\[0pt]
-\lvert R_1 \cap E \cap N(W_1)\rvert &\ge 2
-\end{aligned}
-```
-
-Answer an invaded pair at its partner, prioritize K4 responses, otherwise connect any outstanding pair. Reservations never overlap and connections depend on earlier layers only. This local argument leaves [history and K1 open](SEARCH_RULES.md#proof-status).
+The intended defense against an invasion of a reserved pair is to answer at its partner. K4 responses take priority. Reservations never overlap and connections depend on earlier layers only. This argument leaves [history and the joint kill open](SEARCH_RULES.md#proof-status).
 
 ## Value shortcut
 
 ### Corner bent four
 
-After revisit handling, with empty interval history and no ban, the solver assumes death for these five-point corner forms and their symmetries for either turn. Keep all first moves. The board remains open for trial play. All targets share one enclosing chain. The L lies entirely inside the area, stops short of other corners and leaves no external target liberties or other playable vacancies.
+After revisit handling, the solver assumes death for these five-point corner forms and their symmetries for either turn. The shape check ignores the ko ban and prior moves. A revisit that already has a ruling keeps that ruling. Keep all legal first moves and allow trial play. The L lies entirely inside the move area and stops short of other corners. It must be a real pocket surrounded by defending stones and board edges.
+
+- If all targets share the enclosing chain and no outside liberties or other playable vacancies remain, the original shortcut applies directly.
+- Otherwise allow that specific pocket as an extra match for X in the [eye test](#eye-potential). Require zero candidates in the other pockets of that component. Every other marked component must pass A1 or K1 independently. This extension is experimental. Never use a pocket obtained by filling the wall boundary for this match.
 
 ![Upper-left corner forms A, B and B′. A has unequal arms, B has equal arms and B′ leaves the corner empty.](images/corner-bent-four.svg)
 

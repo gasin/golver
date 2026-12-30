@@ -48,9 +48,11 @@ The last command compares the diagrams, root values and legal first moves agains
 | Saved analysis or training data | Keep each rules version separate. Recompute first moves, optimal lines, practice replies and training labels from inputs. Check `spec_version` on Wasm results. |
 | Practice link | Use the puzzle ID or shared SGF. Display numbers can change when the shortest solution changes. |
 
-Compared with `v1-web`, the 1,476 published problems retain their IDs, diagrams,
-life/death/ko classifications and best opening moves. The reply tables change for
-15 of 187 corner4 problems and 67 of 1,289 corner5x4 problems.
+Of the 1,476 problems in `v1-web`, 1,474 retain their IDs, diagrams,
+life/death/ko classifications and best opening moves. The stored move trees
+change for 33 of 187 corner4 problems and 602 of 1,287 corner5x4 problems.
+Two 5×4 links (`corner5x4-019c6-ab-W` and `corner5x4-21b06-ca-W`) no longer
+open a practice problem. Both now end before the [third player decision](GENERATION.md#prepare-practice-replies).
 
 ## Browser upgrade
 

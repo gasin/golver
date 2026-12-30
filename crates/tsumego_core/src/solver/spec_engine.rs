@@ -138,6 +138,7 @@ impl Board {
 #[derive(Clone)]
 pub(super) struct Grid {
     edges: Vec<Bits>,
+    diagonals: Vec<Bits>,
     region: Bits,
     width: usize,
     on_board: Bits,
@@ -160,6 +161,7 @@ pub(super) struct Bypass {
     pub(super) wall_dame_areas: bool,
     pub(super) regions: bool,
     pub(super) enclosure: bool,
+    pub(super) pocket_links: bool,
     pub(super) bent_four: bool,
     pub(super) shared_eye: bool,
     pub(super) pocket: bool,
@@ -258,7 +260,15 @@ impl Grid {
             }
         }
         let on_board = Bits::MAX >> (Bits::BITS as usize - size);
+        let diagonals = (0..size)
+            .map(|p| {
+                let bit = 1u128 << p;
+                let horizontal = ((bit & has_west) >> 1) | ((bit & has_east) << 1);
+                ((horizontal << width) | (horizontal >> width)) & on_board
+            })
+            .collect();
         Ok(Self {
+            diagonals,
             edges,
             region,
             width,
@@ -509,11 +519,12 @@ impl Grid {
         // leaves the attackers inside it with no liberties.
         let attackers = board.stones(Side::Attack);
         let wall = self.walls[Side::Attack as usize];
-        // A permanent attacker has outside air, so its component cannot be
-        // sealed. Keep wall-adjacent liberties in the fill, but skip them as
-        // seeds. A fill from elsewhere still sees the wall on its boundary.
+        // A vacancy bordering anything outside the pocket and target
+        // cannot start a sealed pocket. Keep it traversable: a flood
+        // from elsewhere must still see the opening on its boundary.
         let inside = liberties | (attackers & !wall.stones);
-        let mut remaining = liberties & !wall.adjacent;
+        let outside = self.on_board & !(inside | target);
+        let mut remaining = liberties & !self.adjacent(outside);
         let mut found = false;
         while let Some(point) = points(remaining).next() {
             let pocket = self.block(point, inside);
@@ -593,7 +604,13 @@ impl Grid {
         let wall = self.walls[Side::Attack as usize];
         let attack_after = (board.stones(Side::Attack) | liberties) & !wall.stones;
         let empty_after = !board.occupied() & !liberties;
-        let mut rest = liberties & !wall.adjacent;
+        // A liberty beside surviving air or the wall cannot belong to
+        // a sealed chain. Two sealed chains require two remaining seeds.
+        // Flood through all liberties so these air routes stay visible.
+        let mut rest = liberties & !(wall.adjacent | self.adjacent(empty_after & self.on_board));
+        if rest & rest.wrapping_sub(1) == 0 {
+            return true;
+        }
         let mut sealed = false;
         while let Some(q) = points(rest).next() {
             let block = self.block(q, attack_after);

@@ -127,7 +127,10 @@ The bundled 5×4 collection uses exactly seven black stones. Both turns on
 77,520 placements gave 155,040 positions. The initial screening and verification
 budgets were 10 million and 50 million evaluations. Twelve positions needed
 a retry at 50 million and 100 million. No unresolved positions remained.
-After filtering and deduplication, 1,289 problems qualified.
+After filtering and deduplication, 1,289 problems qualified. Rechecking those
+positions with the component death test left 1,287. Two now end on ply 3
+even under the longest forced reply. The generator counts them under
+`early_choice` because they no longer require three player decisions.
 
 **Similarity to 4×4.** Move the right wall in one column, removing column E
 from the move area and replacing its contents with white stones. Track the

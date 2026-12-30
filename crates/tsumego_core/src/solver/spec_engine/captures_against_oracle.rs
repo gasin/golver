@@ -222,7 +222,7 @@ pub(super) fn tiny_loop(grid: &Grid, p: Position, base: Value) -> Value {
     }
 }
 
-fn tiny_value(
+pub(super) fn tiny_value(
     grid: &Grid,
     p: Position,
     path: &mut Vec<Position>,
@@ -309,7 +309,25 @@ fn multi_chain_minimax() {
                         .unwrap()
                         .unwrap();
                     assert_eq!(output.value, value, "{c:?} region={region}");
-                    assert_eq!(output.initial.unwrap(), expected, "{c:?} region={region}");
+                    // A new board terminal has no first moves. Reopen
+                    // the board to retain the literal all-move comparison.
+                    let initial = if anchored.enclosed_target_is_dead(board, goals) {
+                        assert_eq!(value, Value::Dead, "{c:?} region={region}");
+                        assert!(output.initial.unwrap().is_empty());
+                        let mut open = anchored.clone();
+                        open.bypass.enclosure = true;
+                        Search::new(open, 1_000_000, ProofMode::OnDemand)
+                            .continuation(c, &[], Some(OutputMode::InitialValues))
+                            .unwrap()
+                            .2
+                            .unwrap()
+                            .unwrap()
+                            .initial
+                            .unwrap()
+                    } else {
+                        output.initial.unwrap()
+                    };
+                    assert_eq!(initial, expected, "{c:?} region={region}");
                     let mut direct = Search::new(anchored.clone(), 1_000_000, ProofMode::OnDemand);
                     let direct = direct
                         .continuation(c, &[], Some(OutputMode::Value))
