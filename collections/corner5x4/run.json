@@ -3,10 +3,10 @@
   "budget": 10000000,
   "counts": {
     "converging": 10,
-    "early_choice": 499,
+    "early_choice": 501,
     "included": 93,
     "joint_opening_changed": 276,
-    "kept": 1289,
+    "kept": 1287,
     "no_unique_placement": 137352,
     "obvious": 13547,
     "replaceable": 1598,
