@@ -24,11 +24,8 @@
     </details>
     <details>
       <summary data-en="Passes and ko threats">パスとコウ材</summary>
-      <p data-en="A pass represents a move elsewhere. An immediate ko recapture costs one ko threat.">パスは局所の外に一手打つことを表します。コウをすぐに取り返すと、コウ材を 1 つ使います。</p>
-      <p data-en="Only nonzero advantages are shown. A 1.5-step approach ko favoring Black gives Black a 1.5-move advantage. White can still have the advantage in ko threats. Expand a result to see (U, μk), the pass balance, pass-loop resistance and ko threat balance. Unknown means the breakdown is unavailable.">ヨセとコウ材のうち差がある項目だけを表示します。「黒有利な1.5手ヨセコウ」でも、コウ材は白が有利な場合があります。詳細には評価値 (U, μk)、パス収支、万年耐久度、コウ材収支を表示します。内訳が分からない項目は「未確定」と表示します。</p>
-      <p data-en="A pass-loop ruling adds half the resistance to the pass balance. “Equivalent” expresses the adjusted balance in approach moves. The pass-loop label requires a verified ruling.">万年判定では、耐久度の半分をパス収支に加えます。「ヨセコウ換算」は補正後の手数差を表します。万年判定を確認できた場合だけ「万年コウ」と表示します。</p>
-      <p data-en="First compare the effective pass balance U = μp + ρ/2. If tied, compare the ko threat balance μk. Higher favors the defender. Equal pairs are tied.">まず補正後のパス収支 U = μp + ρ/2 を比べ、同じならコウ材の収支 μk を比べます。大きいほど守り側に有利で、両方が同じなら同率です。</p>
-      <p data-en="μp and μk are long-run averages of cumulative balances. For a finite pass loop, resistance ρ is the average of the two delays. Other ko results use ρ = 0.">μp と μk は累積収支の長期平均です。万年判定で遅延が有限のとき、耐久度 ρ は攻め番と守り番の遅延の平均です。他のコウでは ρ = 0 です。</p>
+      <p data-en="A pass represents a move elsewhere.">パスは局所の外に一手打つことを表します。</p>
+      <p data-en="An immediate ko recapture costs one ko threat.">コウはすぐに取り返すと、コウ材を 1 つ使います。</p>
     </details>
     <details>
       <summary data-en="Repeated positions">同じ局面に戻ったとき</summary>
@@ -36,7 +33,7 @@
       <ol>
         <li data-en="The player with more passes wins.">パスの回数が多い側の勝ちです。</li>
         <li data-en="If tied, whoever used fewer ko threats wins.">同じなら、使ったコウ材が少ない側の勝ちです。</li>
-        <li data-en="If both spent the same nonzero number of ko threats, the result is ko with ρ = 0.">双方がコウ材を使い、その数が同じならコウ（ρ = 0）です。</li>
+        <li data-en="If both spent the same nonzero number of ko threats, the result is ko.">双方がコウ材を使い、その数が同じならコウです。</li>
         <li data-en="With no ko threats and no passes, the group lives.">コウ材もパスもなければ生きです。</li>
         <li data-en="Otherwise the solver evaluates the pass loop automatically. Expand a ko result to see the adjustment.">万年コウのように、双方が同じ回数パスし、コウ材を使わなかった場合は「万年判定」を行います。</li>
       </ol>
