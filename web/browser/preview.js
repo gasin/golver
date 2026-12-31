@@ -283,7 +283,7 @@ async function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
     };
   }
   if (data.error) throw new DisplayError(solverError(data.error, language));
-  if (data.preview.initial != null && !hasCurrentValues(data.preview)) {
+  if (data.preview.initial != null && !hasCurrentValues(data.preview, specVersion)) {
     throw new DisplayError(solverError('ページを再読み込みしてください。', language));
   }
   return data.preview;
@@ -335,12 +335,17 @@ function displayedInitialValues(preview) {
 function renderInitialValues() {
   const moves = displayedInitialValues(current);
   const settledKo = isSettled() && current.result === 'Ko' ? current.ko : null;
-  renderValues(current.size, moves, moveEvaluations(current, moves), settledKo, current.revisits?.at(-1)?.ruling);
+  renderValues(current.size, moves, moveEvaluations(current, moves), settledKo,
+    current.revisits?.at(-1)?.ruling, targetColor(branchBase ?? current));
+}
+
+function targetColor(preview) {
+  const target = preview.targets[0];
+  return target && preview.board[boardIndex(target, preview.size)]?.color;
 }
 
 function defending(preview) {
-  const target = preview.targets[0];
-  return target && preview.board[boardIndex(target, preview.size)]?.color === preview.turn;
+  return targetColor(preview) === preview.turn;
 }
 
 function moveEvaluations(preview, moves = displayedInitialValues(preview)) {

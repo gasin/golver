@@ -114,7 +114,7 @@ function buildReview(wasm, binary, dir, target) {
       .replace("history.replaceState(null, '', url);", "if (location.protocol.startsWith('http')) window.history.replaceState(null, '', url);"))
     .replace("import '../../v3/icons.js';", () => read('../browser/icons.js'))
     .replace("import { boardCoordinate } from '../../v3/setup.js';", () => read('../browser/setup.js').replace(/^export /gm,''))
-    .replace(/^import .* from '..\/..\/v3\/analysis-ui.js';$/m, () => read('../browser/analysis-ui.js')
+    .replace(/^import .* from '..\/..\/v3\/analysis-ui.js';$/m, () => [read('../browser/ko-display.js'), read('../browser/analysis-ui.js')].join('\n')
       .replace(/^import .*;$/gm,'').replace(/^export /gm,''))
     .replace("import { analysisLine } from '../../v3/practice/analysis.js';", () => read('analysis.js').replace(/^export /gm,''))
     .replace("import { bindMobileLayout } from '../../v3/mobile.js';", () => read('../browser/mobile.js').replace(/^export /gm,''))

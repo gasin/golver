@@ -224,6 +224,22 @@ for (const fixture of fixtures) {
       assert.deepEqual(restored[key], replayed[key], key);
     }
   }
+  // A first-move value need not identify its ruling. Verify one optimal
+  // continuation at build time so opening details never trigger a second search.
+  for (const [move, score] of initialValues.initial) {
+    if (!score.ko) continue;
+    const prefix = [move === 'pass' ? null : move];
+    const child = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), 'value-line'));
+    assert.deepEqual(child.ko, score.ko, id);
+    const path = [...prefix, ...child.trace.steps.map(step => step.point)];
+    const end = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(path)));
+    assert.deepEqual(end.legal_moves, [], id);
+    assert.deepEqual(end.ko, score.ko, id);
+    const ruling = end.revisits.at(-1).ruling;
+    assert.deepEqual(child.trace.ruling, ruling, id);
+    if (ruling) assert(!score.ko[1].includes('/'), id);
+    score.lineRuling = ruling ?? null;
+  }
   const url = `./examples/${id}.sgf`;
   const path = resolve(output, url);
   await writeFile(path, initialValues.sgf + '\n');

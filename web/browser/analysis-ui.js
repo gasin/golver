@@ -1,3 +1,4 @@
+import { describeKo, passBreakdown } from './ko-display.js';
 import { t } from './i18n.js';
 import { boardCoordinate, columnNames } from './setup.js';
 
@@ -53,8 +54,18 @@ export function stoneColor(value) {
   return value === 'B' ? t('黒', 'Black') : t('白', 'White');
 }
 
-export function renderKoTable(table, ko) {
+function koSummary(container, ko, defender, ruling) {
+  const [headline, threats] = describeKo(ko, defender, ruling, t);
+  const detail = document.createElement('span');
+  detail.className = 'ko-threats';
+  detail.textContent = threats;
+  container.replaceChildren(headline, detail);
+}
+
+export function renderKoTable(table, ko, defender, ruling) {
   table.hidden = !ko;
+  if (ko) koSummary(table.createCaption(), ko, defender, ruling);
+  else table.deleteCaption();
   const fields = ko ?? [];
   for (const cell of table.tBodies[0].rows[0].cells) {
     cell.textContent = fields[cell.cellIndex]?.replaceAll('-', '−') ?? '';
@@ -62,7 +73,7 @@ export function renderKoTable(table, ko) {
 }
 
 // Only the actual ruling certifies the delays. U alone cannot recover ρ.
-export function renderRuling(container, ruling) {
+export function renderRuling(container, ruling, ko) {
   container.hidden = !ruling;
   container.replaceChildren();
   if (!ruling) return;
@@ -83,11 +94,13 @@ export function renderRuling(container, ruling) {
     row(defense, 0);
     row(t('守り側の脱出', 'Defender can escape'), ruling.escaped ? t('可能', 'Yes') : t('不可', 'No'));
   } else {
-    const sum = ruling.attack + ruling.defense;
-    const rho = sum % 2 ? sum + '/2' : String(sum / 2);
+    const { mean, resistance, adjustment, effective } = passBreakdown(ko[0], ruling);
     row(attack, ruling.attack);
     row(defense, ruling.defense);
-    row(t('抵抗力 ρ', 'Resistance ρ'), `(${ruling.attack} + ${ruling.defense}) / 2 = ${rho}`);
+    row(t('耐久度 ρ', 'Resistance ρ'), `(${ruling.attack} + ${ruling.defense}) / 2 = ${resistance}`);
+    row(t('パス収支 μp', 'Pass balance μp'), mean);
+    row(t('補正 ρ/2', 'Adjustment ρ/2'), '+' + adjustment);
+    row(t('補正後 U', 'Adjusted U'), `${mean} + ${adjustment} = ${effective}`);
   }
   container.append(rows);
 }
@@ -100,12 +113,12 @@ export function renderResult(status) {
   result.dataset.outcome = ['Alive','Dead','Ko','Unknown'].includes(status) ? status : '';
 }
 
-export function renderValues(size, moves, evaluations, settledKo, ruling) {
+export function renderValues(size, moves, evaluations, settledKo, ruling, defender) {
   const loop = document.getElementById('pass-loop');
   loop.hidden = !ruling;
   if (!ruling) loop.querySelector('details').open = false;
-  renderRuling(loop.querySelector('.ruling'), ruling);
-  renderKoTable(document.getElementById('settled-ko'), settledKo);
+  renderRuling(loop.querySelector('.ruling'), ruling, settledKo);
+  renderKoTable(document.getElementById('settled-ko'), settledKo, defender, ruling ?? null);
   const initialValues = document.getElementById('initial-values');
   initialValues.hidden = !moves.length;
   initialValues.tBodies[0].replaceChildren(...moves.map(([point, value]) => {
@@ -118,12 +131,17 @@ export function renderValues(size, moves, evaluations, settledKo, ruling) {
     const score = row.insertCell();
     const ko = value.ko;
     if (ko) {
-      score.append(t('コウ ', 'Ko '));
-      for (const [i, field] of ko.entries()) {
-        const part = document.createElement('span');
-        part.textContent = ['U ', ' · μk '][i] + field;
-        score.append(part);
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      koSummary(summary, ko, defender, value.lineRuling);
+      details.append(summary, `U = ${ko[0]} · μk = ${ko[1]}`.replaceAll('-', '−'));
+      if (value.lineRuling) {
+        const explanation = document.createElement('div');
+        explanation.className = 'ruling';
+        renderRuling(explanation, value.lineRuling, ko);
+        details.append(document.createElement('br'), t('最善手順の一例での万年判定', 'Ruling on one optimal line'), explanation);
       }
+      score.append(details);
     } else {
       score.textContent = outcome(value.result);
     }

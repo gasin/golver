@@ -32,8 +32,8 @@ function showVerdictDetails(current) {
   const ruling = current?.revisits?.at(-1)?.ruling;
   const ko = value?.[0] === 'Ko' ? value.slice(1) : null;
   details.hidden = !ko && !ruling;
-  renderKoTable(details.querySelector('table'), ko);
-  renderRuling(details.querySelector('.ruling'), ruling);
+  renderKoTable(details.querySelector('table'), ko, defender, ruling ?? null);
+  renderRuling(details.querySelector('.ruling'), ruling, ko);
 }
 
 function select(n, shared) {
@@ -190,7 +190,7 @@ function renderStatus(current, moves, white) {
   renderResult(analysis && busy ? 'Analyzing' : status);
   const settledKo = settled && status === 'Ko' ? current.value.slice(1) : null;
   const ruling = settled ? current.revisits?.at(-1)?.ruling : null;
-  renderValues(size, status ? current.initial : [], marks, settledKo, ruling);
+  renderValues(size, status ? current.initial : [], marks, settledKo, ruling, defender);
   const incomplete = status && current.incomplete;
   note.hidden = !incomplete && (!settled || !!settledKo || !!ruling);
   note.classList.toggle('settled', settled);

@@ -121,7 +121,16 @@ h3 { font-size: 1rem; }
 .board-header { align-items: center; margin-bottom: 1rem; }
 #workspace[data-mode="edit"] label[for="example"] { display: none; }
 .board-turn { font-variant-numeric: tabular-nums; color: var(--accent); font-size: .875rem; font-weight: 700; }
-#initial-values td span { white-space: nowrap; }
+#initial-values details { color: var(--ink-muted); font-size: .86rem; line-height: 1.5; }
+#initial-values summary, #settled-ko caption, #ko-details caption {
+  color: var(--brand); font-size: .94rem; font-weight: 600; text-align: start; text-wrap: pretty;
+}
+#initial-values summary { cursor: pointer; }
+#initial-values details[open] summary, #settled-ko caption, #ko-details caption { padding-bottom: .4rem; }
+.ko-threats { display: block; color: var(--ink-muted); font-size: .86rem; font-weight: 400; }
+#initial-values .ko-threats { padding-inline-start: 1em; }
+#initial-values .ruling dl { font-size: .85rem; padding: .55rem; gap: .2rem .45rem; }
+#initial-values tr:has(details[open]) th { vertical-align: top; }
 #pass-loop, .ruling { font-size: .91rem; line-height: 1.55; }
 #pass-loop > p { margin: .7rem 0 .25rem; color: var(--ink-muted); }
 #pass-loop summary { color: var(--accent); padding: .45rem 0; font-weight: 650; cursor: pointer; }
