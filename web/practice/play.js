@@ -33,7 +33,7 @@ function showVerdictDetails(current) {
   const ko = value?.[0] === 'Ko' ? value.slice(1) : null;
   details.hidden = !ko && !ruling;
   renderKoTable(details.querySelector('table'), ko);
-  renderRuling(details.querySelector('.ruling'), ruling, ko?.[2]);
+  renderRuling(details.querySelector('.ruling'), ruling);
 }
 
 function select(n, shared) {
@@ -63,14 +63,14 @@ function stopWorker() {
 function requestPosition(request) {
   if (!worker) {
     worker = createWorker();
-    request = {...request, sgf:puzzle.sgf, setup:puzzle.setup, plan:puzzle.plan,
+    request = {...request, specVersion:rulesVersion, sgf:puzzle.sgf, setup:puzzle.setup, plan:puzzle.plan,
       initialValue:history[0].current?.value};
   }
   worker.postMessage(request);
 }
 
 function createWorker() {
-  const w = new Worker('../../v2/practice/worker.js', {type:'module'});
+  const w = new Worker('../../v3/practice/worker.js', {type:'module'});
   w.onmessageerror = w.onerror = () => { if (worker === w) error(); };
   let replyReady;
   w.onmessage = async ({data}) => {
@@ -334,9 +334,18 @@ document.addEventListener('golver-language',()=>{
   if (!puzzle) return;
   render(answerVisible);
 });
+async function openRetired({sgf, id}, moves = []) {
+  const {problemUrl} = await import('../../v3/problem.js');
+  const url = new URL(await problemUrl(new URL('../../solver/', location.href), {sgf, title:id, moves}));
+  url.search = location.search;
+  location.replace(url);
+}
+
 function openHash() {
   if (site && location.hash.startsWith('#v1=')) return location.reload();
   const hash=location.hash.slice(1);
+  const previous = retired.find(p => p.id === hash);
+  if (previous) return openRetired(previous);
   const id=puzzles.findIndex(p=>p.id===hash);
   const n=Number(hash);
   select(id>=0 ? id : Number.isInteger(n) && n>=1 && n<=puzzles.length ? n-1 : 0);
@@ -345,9 +354,11 @@ async function startPractice() {
   let shared;
   // The offline, single-file collection does not support sharing.
   if (site) {
-    const {readLink} = await import('../../v2/problem.js');
-    const {bindShare} = await import('../../v2/transfer.js');
-    if (custom || location.hash.startsWith('#v1=')) shared = await readLink(location.hash, puzzles);
+    const {readLink} = await import('../../v3/problem.js');
+    const {bindShare} = await import('../../v3/transfer.js');
+    if (custom || location.hash.startsWith('#v1=')) shared = await readLink(location.hash, [...puzzles, ...retired]);
+    const previous = shared && retired.find(p => p.sgf === shared.sgf);
+    if (previous) return openRetired(previous, shared.moves);
     if (custom) {
       document.querySelector('.pager').hidden = true;
       document.querySelector('section').hidden = true;

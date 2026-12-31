@@ -35,8 +35,9 @@ jobs:
       - name: Measure current-spec fixtures and compare against baseline
         run: |
           cargo build --release --locked -p tsumego_cli
+          python3 experiments/rho/check.py
           python3 -m scripts.benchmarks.spec_benchmark run --solver-revision "$GITHUB_SHA" --runs 1 --output "$RUNNER_TEMP/spec-benchmark.json"
-          python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v2-three-modes.json "$RUNNER_TEMP/spec-benchmark.json"
+          python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v3-three-modes.json "$RUNNER_TEMP/spec-benchmark.json"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -45,9 +46,18 @@ jobs:
       - name: Check current-spec fixtures and compare native and Wasm traces
         run: |
           bash web/build-cloudflare-pages.sh target/release/tsumego_cli
+      - uses: actions/checkout@v4
+        with:
+          repository: gasin/tsumego-spec
+          ref: 3e9873c192d1bd34614c218c70a73138ee41ac60
+          path: target/tsumego-spec
+          persist-credentials: false
+      - run: node web/check-spec.mjs target/tsumego-spec
       - name: Verify all optimal move sets in both practice collections
         if: github.event_name != 'push' || github.ref == 'refs/heads/main'
-        run: node web/practice/build.mjs --check-replies
+        run: |
+          node web/practice/build.mjs --check-openings
+          node web/practice/build.mjs --check-replies
       - name: Upload verified static site
         if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4

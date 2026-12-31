@@ -139,15 +139,21 @@ test('retiring a worker settles pending requests without waiting for the timeout
   await assert.rejects(pending, /worker failed/);
 });
 
-test('require structured initial values and five exact fractions before reusing a result', () => {
-  const ko = {result:'Ko', ko:['1/2','-1/2','2','0','-1/4']};
-  const old = {...ko, ko:ko.ko.slice(0, 4)};
+test('require structured initial values and two exact fractions before reusing a result', () => {
+  const ko = {result:'Ko', ko:['1/2','-1/2']};
+  const old = {...ko, ko:['1/2','-1/2','2','0','-1/4']};
   const solved = {...ko, initial:[['aa', ko], ['pass', {result:'Dead', ko:null}]]};
-  assert(hasCurrentValues(solved));
-  assert(hasCurrentValues({result:'Alive', initial:[]}));
-  assert(!hasCurrentValues({...solved, ...old}));
-  for (const value of ['Dead', old, {result:'Unknown'}, {...ko, ko:['1/0','0','0','0','0']}]) {
-    assert(!hasCurrentValues({...solved, initial:[['aa', value]]}));
+  const valid = value => hasCurrentValues({spec_version:'3', ...value}, '3');
+  assert(!valid({result:'Alive', initial:[], spec_version:undefined}));
+  assert(!valid({result:'Dead', initial:[], spec_version:'2'}));
+  assert(valid(solved));
+  assert(valid({result:'Alive', initial:[]}));
+  assert(!valid({...solved, ...old}));
+  for (const value of ['Dead', old, {result:'Unknown'}, {...ko, ko:['1/0','0']}]) {
+    assert(!valid({...solved, initial:[['aa', value]]}));
   }
-  assert(!hasCurrentValues({...solved, initial:null}));
+  for (const x of ['-0', '01', '2/4', '0/2', '-3/1', '1/-2', 0]) {
+    assert(!valid({...solved, ko:[x, '0']}));
+  }
+  assert(!valid({...solved, initial:null}));
 });

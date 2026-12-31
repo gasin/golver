@@ -14,13 +14,13 @@ from . import spec_benchmark as bench
 def fixture():
     row = dict(case="test-B", mode="value", value="Dead", rule_states=1,
                board_states=2, attack_states=3, median_ms=10, peak_rss_kib=600)
-    return dict(format=1, suite="public/spec-v2", spec_revision="s",
+    return dict(format=1, suite="public/spec-v3", spec_version="3.0.0-draft.1", spec_revision="s",
                 input_set_sha256="inputs", budget=100_000_000, results=[row], peak_rss_kib=600)
 
 
 class BenchmarkTest(unittest.TestCase):
     @patch.object(bench, "measure_suite", return_value=(fixture()["results"], None))
-    @patch.object(bench, "manifest_cases", return_value=("public/spec-v2", {}, None))
+    @patch.object(bench, "manifest_cases", return_value=("public/spec-v3", {}, None))
     def test_solver_revision_is_independent_of_the_checkout(self, _cases, _measure):
         with TemporaryDirectory() as directory:
             solver = Path(directory) / "other-build"
@@ -34,7 +34,8 @@ class BenchmarkTest(unittest.TestCase):
                 with (
                     patch("sys.argv", argv),
                     patch.object(bench, "git", side_effect=["b" * 40, " M file"]),
-                    patch.object(bench.subprocess, "check_output", return_value="rustc test"),
+                    patch.object(bench.platform, "platform", return_value="test"),
+                    patch.object(bench.subprocess, "check_output", side_effect=["cli (tsumego-spec 3.0.0-draft.1)", "rustc test"]),
                 ):
                     self.assertEqual(bench.main(), 0)
                 record = json.loads(output.read_text())
@@ -51,6 +52,15 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(failure.exception.code, 2)
         self.assertIn("--solver-revision", err.getvalue())
 
+    def test_legacy_values_and_unversioned_comparisons_are_rejected(self):
+        legacy = fixture()
+        legacy["results"][0]["value"] = "Ko(0,0,0,0,0)"
+        with self.assertRaisesRegex(ValueError, "invalid exact"):
+            bench.compare(legacy, legacy, False)
+        for version in [None, "2.0.0"]:
+            with self.assertRaisesRegex(ValueError, "spec_version"):
+                bench.compare(fixture(), dict(fixture(), spec_version=version), False)
+
     def test_duplicate_results_are_rejected_before_aggregation(self):
         base = fixture()
         duplicate = deepcopy(base)
@@ -64,7 +74,7 @@ class BenchmarkTest(unittest.TestCase):
                                         "scripts.gotools_private": None}):
             args = Namespace(gotools=None, gotools_suite=None)
             suite, cases, tiers = bench.manifest_cases(args, bench.read_json(bench.MANIFEST))
-            self.assertEqual(suite, "public/spec-v2")
+            self.assertEqual(suite, "public/spec-v3")
             self.assertTrue(cases)
             self.assertIsNone(tiers)
             with redirect_stdout(StringIO()):

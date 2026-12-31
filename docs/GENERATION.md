@@ -27,7 +27,7 @@ cargo run --locked --release -p tsumego_generator -- corner4 target/corner4 --bu
 cargo run --locked --release -p tsumego_generator -- export target/corner4 target/corner4-export
 ```
 
-The bundled 187 problems keep their original IDs from the 264-problem run
+The 187 problems in the v2 input set kept their original IDs from the 264-problem run
 at `493837c`. The joint opening check removed 20 entries. Solving the
 remaining 244 with all black chains removed another 57 that lacked a unique
 player move on ply 3 or 5. These checks ran after the original deduplication.
@@ -40,8 +40,16 @@ localized titles, corner width and optional height (defaulting to the width).
 In each directory, `puzzles.json` contains stable IDs and setup SGFs.
 The file `expected.json` records the unique first move and exact value for
 regression tests, and `run.json` records generation settings and counts.
-New runs include `spec_version` and `screen_revision` for tracing the screening
-rules. Older collections can omit both fields.
+Run metadata and reply tables must match the Wasm rules version, including collections with only life and death results. The v3 review covers the v2 input set only. See [the migration notes](V3_MIGRATION.md) for counts and archived links.
+
+To recheck only the current entries, run the following with a fresh output path. Review `run.json` and resolve any incomplete searches before exporting.
+
+```sh
+cargo run --release --locked -p tsumego_generator -- rescreen collections/corner4 target/review4 --budget 50000000 --verify-budget 100000000
+cargo run --release --locked -p tsumego_generator -- export target/review4 target/review4-export
+```
+
+
 A corner4 ID encodes the black placement mask, comparison point and turn, so links
 survive renumbering. The file `replies.json` holds the [practice plans](#prepare-practice-replies) keyed by ID.
 
@@ -90,7 +98,7 @@ marker identifies the largest chain, breaking ties by the first SGF point
    remaining black chains together. If any eligible replacement preserves
    the unique opening and exact value, reject the original.
 4. Solve the opening again for the largest chain alone. Require the same
-   unique move and exact value, including all five ko components. Include
+   unique move and exact value, including both ko components. Include
    pass. Skip this check for a single chain. Count a difference at this step
    as `joint_opening_changed` and an unfinished check as `unresolved`.
 5. Require **one correct player move on plies 1, 3 and 5** along the selected
@@ -125,7 +133,7 @@ For all 251,940 starting positions with exactly eight black stones, omit
 `--limit` and add `--min-stones 8 --max-stones 8`. Open `target/pilot/index.html`
 to review the stored line and mistakes offline. Use the single-file practice
 build below to keep playing past the first non-unique decision.
-The bundled 5×4 collection uses exactly seven black stones. Both turns on
+The v2 input for the 5×4 collection used exactly seven black stones. Both turns on
 77,520 placements gave 155,040 positions. The initial screening and verification
 budgets were 10 million and 50 million evaluations. Twelve positions needed
 a retry at 50 million and 100 million. No unresolved positions remained.
@@ -218,7 +226,7 @@ node web/practice/check-targets.mjs target/pilot > target/targets.jsonl
 ```
 
 Grade only the player's moves. Accept every move that preserves the current
-optimal value, including all five ko components. Replay the actual history from the setup for legality, captures and revisits. An incomplete
+optimal value, including both ko components. Replay the actual history from the setup for legality, captures and revisits. An incomplete
 evaluation stops play without grading the missing result.
 
 The player can replace the last automatic reply with any legal move, including
@@ -228,7 +236,7 @@ outcome and any revisit information. Skip grading, ko hints and completion
 marks for that line. Restoring or undoing all changed replies resumes grading.
 Undo removes the player's last move and its reply together.
 
-Show optional μ and β details only when the played line ends in ko.
+Show U and μk when the played line ends in ko. Show the pass ruling only at the actual terminal.
 If a better ko was possible, a graded mistake gets a hint without revealing
 the optimal value. The browser remembers whether the panel is open
 when local storage is available.
@@ -295,7 +303,7 @@ python3 -m scripts.generation.generate_forced "$out/branches" --cli "$cli" --poo
 ## Forced moves and refutations
 
 For one problem run `target/release/tsumego_cli forced-line --sgf problem.sgf --budget 4000000 --refutations`.
-Replay history at each step and compare all legal moves including pass and all five ko components.
+Replay history at each step and compare all legal moves including pass and both ko components.
 
 `score` counts unique moves needed by the starting player to preserve the optimum. Stop at a choice for that player or a terminal.
 The generator uses the [forced-run ranking](#prepare-practice-replies) before the extra build-time comparison.

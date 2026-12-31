@@ -1,12 +1,22 @@
 import unittest
 
 from .generate_forced import (
+    scored_row, SPEC_VERSION,
     different_reply_mistakes, distinct_counters, empty_count, forced_replies, neighbors, parse,
 )
 from .generate_tsumego import positions, points
 
 
 class ForcedTests(unittest.TestCase):
+    def test_scored_inputs_require_current_rules_even_for_plain_results(self):
+        import json
+        row = dict(value='Dead', spec_version=SPEC_VERSION)
+        self.assertEqual(scored_row(json.dumps(row)), row)
+        for old in [dict(value='Alive'), dict(row, spec_version='2.0.0'),
+                    dict(row, value='Ko(0,0,0,0,0)')]:
+            with self.assertRaises(ValueError):
+                scored_row(json.dumps(old))
+
     def test_opponent_branches_and_stop(self):
         line = parse("""value=Alive score=2 work=200
 play aa 4 aa=2
@@ -54,7 +64,7 @@ play aa 3 aa=2
 play bb 2 bb=1 pass=0
 play ba 2 ba=1
 terminal
-mistake bb value=Dead score=0 aa=Dead pass=Ko(0,1/2,0,0,1/4)
+mistake bb value=Dead score=0 aa=Dead pass=Ko(0,1/2)
 choice aa pass"""
         result = parse(text, refutations=True)
         self.assertEqual(result['trap'], 'ab')
@@ -73,7 +83,7 @@ terminal
 mistake ab value=Dead score=1 aa=Alive ba=Dead pass=Alive
 play ba 3 ba=1
 terminal
-mistake ac value=Dead score=0 aa=Ko(0,0,0,0,0) ba=Dead pass=Alive
+mistake ac value=Dead score=0 aa=Ko(0,0) ba=Dead pass=Alive
 choice aa ba
 mistake ad value=Dead score=0 aa=Alive ba=Dead bb=Dead pass=Alive
 choice ba bb
@@ -108,7 +118,7 @@ terminal""", refutations=True)
             return dict(value=value, score=score, steps=[dict(move=q) for q in (reply,'bc','bd')])
         item = dict(value='Alive', steps=[dict(move='ad')], refutations={
             'aa':line('bb'), 'ab':line('bb'), 'ac':line('cc'), 'ba':line('da',1),
-            'ca':line('pass'), 'da':line('dc', value='Ko(0,1/2,0,0,1/4)')})
+            'ca':line('pass'), 'da':line('dc', value='Ko(0,1/2)')})
         self.assertEqual(distinct_counters(item), {'bb':['aa','ab'], 'cc':['ac']})
         item['steps'].append(dict(move='pass'))
         self.assertFalse(distinct_counters(item))

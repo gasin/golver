@@ -16,10 +16,10 @@ import tempfile
 
 from scripts.gotools_private import private_path, private_root
 
-HEADER = b"golver-private-gotools\nspec-board-order-pairs-v2\n"
+HEADER = b"golver-private-gotools\nspec-board-order-pairs-v3\n"
 ROW = 104
-MOVE_HEADER = b"golver-private-gotools\nspec-move-targets-v2\n"
-VALUE_HEADER = b"golver-private-gotools\nspec-move-values-v2\n"
+MOVE_HEADER = b"golver-private-gotools\nspec-move-targets-v3\n"
+VALUE_HEADER = b"golver-private-gotools\nspec-move-values-v3\n"
 FORMATS = {
     "pairs": (HEADER, "--collect-board-order", "pairs", "gotools-board", "examples.pairs.gz"),
     "targets": (MOVE_HEADER, "--collect-move-targets", "moves", "gotools-board-targets", "targets.tsv.gz"),

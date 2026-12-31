@@ -224,8 +224,8 @@ fn require_unique_player_moves_through_ply_five() {
     ]);
     for (stones, expected) in [
         ("ab ac bc bd ca db eb ed", 1),
-        ("ab ac ad ca cd dc dd ea", 2),
-        ("ba cd da dc dd ea eb ec", 3),
+        ("ab ac ad bd ca cd ea", 2),
+        ("bb ca cd da dd ea ec", 3),
     ] {
         let shape = wide(stones, White);
         let line = shape
@@ -416,4 +416,21 @@ fn joint_opening_counts_a_tied_pass() {
         line: None,
     };
     assert!(!same_opening(&tied, answer, Value::Alive));
+}
+
+#[test]
+fn formerly_tied_lines_now_reach_a_terminal() {
+    for (stones, decisions) in [
+        ("ab ac ad ca cd dc dd ea", 4),
+        ("ba cd da dc dd ea eb ec", 8),
+    ] {
+        let game = wide(stones, White).joint_setup().game().unwrap();
+        let line = game.forced_line(2_000_000).unwrap().unwrap();
+        assert_eq!(line.score, decisions);
+        assert!(line.stop_moves.is_empty());
+        let path = line.steps.iter().map(|s| s.play).collect::<Vec<_>>();
+        let end = solve(&game, &path, OutputMode::InitialValues, 2_000_000).unwrap();
+        assert!(end.initial.is_empty());
+        assert_eq!(end.value, line.value);
+    }
 }

@@ -53,21 +53,16 @@ export function stoneColor(value) {
   return value === 'B' ? t('黒', 'Black') : t('白', 'White');
 }
 
-function koFields([passMean, koMean, rho, passOrder, koOrder]) {
-  return [`(${passMean}, ${koMean})`, rho, `(${passOrder}, ${koOrder})`];
-}
-
 export function renderKoTable(table, ko) {
   table.hidden = !ko;
-  const fields = ko ? koFields(ko) : [];
+  const fields = ko ?? [];
   for (const cell of table.tBodies[0].rows[0].cells) {
     cell.textContent = fields[cell.cellIndex]?.replaceAll('-', '−') ?? '';
   }
 }
 
-// Display only certified results from the played prefix. A positive ρ in an
-// initial move evaluation does not imply that the user reached a pass loop.
-export function renderRuling(container, ruling, rho) {
+// Only the actual ruling certifies the delays. U alone cannot recover ρ.
+export function renderRuling(container, ruling) {
   container.hidden = !ruling;
   container.replaceChildren();
   if (!ruling) return;
@@ -88,6 +83,8 @@ export function renderRuling(container, ruling, rho) {
     row(defense, 0);
     row(t('守り側の脱出', 'Defender can escape'), ruling.escaped ? t('可能', 'Yes') : t('不可', 'No'));
   } else {
+    const sum = ruling.attack + ruling.defense;
+    const rho = sum % 2 ? sum + '/2' : String(sum / 2);
     row(attack, ruling.attack);
     row(defense, ruling.defense);
     row(t('抵抗力 ρ', 'Resistance ρ'), `(${ruling.attack} + ${ruling.defense}) / 2 = ${rho}`);
@@ -107,7 +104,7 @@ export function renderValues(size, moves, evaluations, settledKo, ruling) {
   const loop = document.getElementById('pass-loop');
   loop.hidden = !ruling;
   if (!ruling) loop.querySelector('details').open = false;
-  renderRuling(loop.querySelector('.ruling'), ruling, settledKo?.[2]);
+  renderRuling(loop.querySelector('.ruling'), ruling);
   renderKoTable(document.getElementById('settled-ko'), settledKo);
   const initialValues = document.getElementById('initial-values');
   initialValues.hidden = !moves.length;
@@ -122,9 +119,9 @@ export function renderValues(size, moves, evaluations, settledKo, ruling) {
     const ko = value.ko;
     if (ko) {
       score.append(t('コウ ', 'Ko '));
-      for (const [i, field] of koFields(ko).entries()) {
+      for (const [i, field] of ko.entries()) {
         const part = document.createElement('span');
-        part.textContent = ['μ ', ' · ρ ', ' · β '][i] + field;
+        part.textContent = ['U ', ' · μk '][i] + field;
         score.append(part);
       }
     } else {

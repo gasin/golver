@@ -600,8 +600,8 @@ async function loadFixture(fixture) {
     if (!response.ok) throw new Error();
     if (solution) {
       const saved = await response.json();
-      if (specVersion && saved.spec_version === specVersion && hasCurrentValues(saved)) return saved;
-      // A cached result may contain string values, four ko fields
+      if (hasCurrentValues(saved, specVersion)) return saved;
+      // A cached result may contain string values, obsolete ko fields
       // and obsolete legal moves. Reuse only the setup and solve it again.
       sgf = saved.sgf;
     } else {

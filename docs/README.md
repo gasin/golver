@@ -18,7 +18,7 @@
 
 [tsumego-spec](https://github.com/gasin/tsumego-spec) defines legal play, repetition and ko values. Its [Lean proofs](https://github.com/gasin/tsumego-spec/tree/main/proofs) cover properties of the model, including termination and uniqueness of the optimal value.
 
-golver implements the search in Rust. The [rule inventory](SEARCH_RULES.md#proof-status) tracks which shortcuts still need a proof that they preserve the result. The [verification guide](VERIFICATION.md) describes how we test them.
+The [v3 migration](V3_MIGRATION.md) uses draft scoring with the published v2 board and repetition rules. The upstream proofs do not certify this Rust implementation. The [rule inventory](SEARCH_RULES.md#proof-status) tracks which shortcuts still need a proof that they preserve the result. The [verification guide](VERIFICATION.md) describes how we test them.
 
 ## Repository layout
 

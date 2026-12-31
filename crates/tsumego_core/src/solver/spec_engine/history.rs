@@ -22,7 +22,10 @@ impl Rat {
 
 impl Ord for Rat {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        // Arithmetic is bounded by MAX_WORK, see solve().
+        // For N = MAX_WORK, event sums and delays are O(N), area <= N².
+        // Denominators divide 4 * lap length (or 4 for a finite stream).
+        // Integer prefix shifts keep that divisor. Cross products are
+        // O(4² N³), well within i128 at N = 10^9.
         (self.0 * other.1).cmp(&(other.0 * self.1))
     }
 }
@@ -43,7 +46,7 @@ impl fmt::Display for Rat {
     }
 }
 
-pub(super) const WIDTH: usize = 5;
+pub(super) const WIDTH: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Value {
@@ -67,16 +70,7 @@ impl fmt::Display for Value {
         match self {
             Self::Dead => f.write_str("Dead"),
             Self::Alive => f.write_str("Alive"),
-            Self::Ko(values) => {
-                write!(f, "Ko(")?;
-                for (i, x) in values.iter().enumerate() {
-                    if i != 0 {
-                        write!(f, ",")?;
-                    }
-                    write!(f, "{x}")?;
-                }
-                write!(f, ")")
-            }
+            Self::Ko([u, k]) => write!(f, "Ko({u},{k})"),
         }
     }
 }
@@ -86,7 +80,6 @@ struct Moments {
     n: i128,
     s: i128,
     a: i128,
-    b: i128,
 }
 
 impl Moments {
@@ -95,27 +88,28 @@ impl Moments {
             self.n += 1;
             self.s += i128::from(x);
             self.a += self.s;
-            self.b += self.a;
         }
         self
     }
 
-    fn finite(self) -> [Rat; 2] {
-        [Rat::new(self.s, 1), Rat::new(self.a - self.n * self.s, 1)]
-    }
-
-    fn close(self, before: Self) -> [Rat; 2] {
+    fn close(self, before: Self) -> Rat {
         let len = self.n - before.n;
-        if len == 0 {
-            return self.finite();
-        }
         assert_eq!(self.s, before.s);
-        let area = self.a - before.a;
-        let volume = self.b - before.b;
-        [
-            Rat::new(area, len),
-            Rat::new(2 * volume - area * (2 * before.n + len + 1), 2 * len),
-        ]
+        if len == 0 {
+            Rat::new(self.s, 1)
+        } else {
+            Rat::new(self.a - before.a, len)
+        }
+    }
+}
+
+impl Value {
+    // Called on the unadjusted lap only. A finite ruling adds ρ/2 to μp.
+    pub(super) fn with_quarters(self, quarters: i128) -> Self {
+        let Self::Ko([p, k]) = self else {
+            unreachable!()
+        };
+        Self::Ko([Rat::new(4 * p.0 + quarters * p.1, 4 * p.1), k])
     }
 }
 
@@ -158,36 +152,20 @@ impl History {
     }
 
     pub(super) fn rebase(self, value: Value, restore: bool) -> Value {
-        let Value::Ko([pm, km, rho, pb, kb]) = value else {
+        let Value::Ko([u, k]) = value else {
             return value;
         };
-
-        let convert = |prefix: Moments, mu: Rat, beta: Rat| {
-            // Prepending a finite word changes the constant coefficient by its
-            // net sum and the linear coefficient by its own coefficient minus
-            // the word length times the suffix's constant coefficient.
-            if prefix.n == 0 {
-                return [mu, beta];
-            }
-            let direction = if restore { 1 } else { -1 };
-            let shifted = Rat::new(mu.0 + direction * prefix.s * mu.1, mu.1);
-            let suffix_mu = if restore { mu } else { shifted };
-            let correction =
-                (prefix.a - prefix.n * prefix.s) * suffix_mu.1 - prefix.n * suffix_mu.0;
-            let shifted_beta = Rat::new(
-                beta.0 * suffix_mu.1 + direction * correction * beta.1,
-                beta.1 * suffix_mu.1,
-            );
-            [shifted, shifted_beta]
+        // For the same first revisit and ruling a common prefix translates
+        // both coordinates by its net balances and preserves every tie.
+        let shift = |x: Rat, sum: i128| {
+            let delta = if restore { sum } else { -sum };
+            Rat::new(x.0 + delta * x.1, x.1)
         };
-        let [pm, pb] = convert(self.pass, pm, pb);
-        let [km, kb] = convert(self.ko, km, kb);
-        Value::Ko([pm, km, rho, pb, kb])
+        Value::Ko([shift(u, self.pass.s), shift(k, self.ko.s)])
     }
 
     pub(super) fn value(self, before: Visit) -> Value {
-        let ([pm, pb], [km, kb]) = (self.pass.close(before.pass), self.ko.close(before.ko));
-        Value::Ko([pm, km, Rat::new(0, 1), pb, kb])
+        Value::Ko([self.pass.close(before.pass), self.ko.close(before.ko)])
     }
 }
 
@@ -203,7 +181,7 @@ pub(super) struct Position {
 }
 
 impl Position {
-    // v2 allows paid recaptures throughout the main game. Auxiliary proofs
+    // v3 allows paid recaptures throughout the main game. Auxiliary proofs
     // restrict moves independently and never consult the main-game caches.
     pub(super) fn allows_paid_ko(&self) -> bool {
         #[cfg(test)]
@@ -216,7 +194,7 @@ impl Position {
         }
     }
 
-    /// Preserve the trained model's channel layout. Passes always count in v2.
+    /// Preserve the trained model's channel layout. Passes always count in v3.
     pub(super) fn model_phase(self) -> usize {
         1 + 2 * usize::from(self.allows_paid_ko())
             + 4 * usize::from(self.config.turn == super::Side::Defense)
@@ -316,6 +294,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn different_pass_means_can_tie_after_a_ruling() {
+        let ko = |p| Value::Ko([Rat::new(p, 2), Rat::ZERO]);
+        let low = ko(-1);
+        let high = ko(1);
+        assert!(low.with_quarters(3) < high);
+        assert_eq!(low.with_quarters(4), high);
+        assert!(low.with_quarters(5) > high);
+        assert_eq!(low.with_quarters(3).to_string(), "Ko(1/4,0)");
+    }
+
+    #[test]
     fn a_finite_prefix_round_trips_a_ko_bound() {
         let history = History {
             ko: Moments::default().append(1).append(-1).append(1),
@@ -324,20 +313,8 @@ mod tests {
         };
         // The infinite ko suffix is (+,-) repeated. The actual ko sequence
         // prepends (+,-,+), with one pass.
-        let relative = Value::Ko([
-            Rat::new(0, 1),
-            Rat::new(1, 2),
-            Rat::new(7, 2),
-            Rat::new(0, 1),
-            Rat::new(1, 4),
-        ]);
-        let absolute = Value::Ko([
-            Rat::new(1, 1),
-            Rat::new(3, 2),
-            Rat::new(7, 2),
-            Rat::new(0, 1),
-            Rat::new(-9, 4),
-        ]);
+        let relative = Value::Ko([Rat::new(3, 4), Rat::new(1, 2)]);
+        let absolute = Value::Ko([Rat::new(7, 4), Rat::new(3, 2)]);
         assert_eq!(history.rebase(relative, true), absolute);
         assert_eq!(history.rebase(absolute, false), relative);
     }

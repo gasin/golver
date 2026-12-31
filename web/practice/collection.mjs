@@ -75,11 +75,12 @@ function prepare(wasm, collection, {puzzles, expected, minForced}, getPlan, veri
   });
 }
 
-function readCollection(collection) {
+function readCollection(collection, wasm) {
   const base = new URL(collection.id+'/', root);
   const puzzles = readJSON(new URL('puzzles.json', base));
   const expected = readJSON(new URL('expected.json', base));
   const run = readJSON(new URL('run.json', base));
+  assert.equal(run.spec_version, wasm.spec_version(), collection.id);
   assert.equal(puzzles.length, run.counts.kept);
   assert.equal(run.all_initial_chains, true);
   assert.equal(run.require_same_joint_opening, true);
@@ -93,7 +94,7 @@ function readCollection(collection) {
 // Do not consult stored plans. They can still replay successfully when
 // a second optimal opening has appeared.
 export function checkOpenings(wasm, collection) {
-  const { puzzles, expected } = readCollection(collection);
+  const { puzzles, expected } = readCollection(collection, wasm);
   const answers = new Map(expected.map(row => [row.id, row]));
   assert.equal(answers.size, expected.length);
   for (const puzzle of puzzles) {
@@ -111,14 +112,14 @@ export function checkOpenings(wasm, collection) {
 }
 
 export function compileReplies(wasm, collection) {
-  const data = readCollection(collection);
+  const data = readCollection(collection, wasm);
   const positions = prepare(wasm, collection, data, solvePlan);
   writeFileSync(data.file, serializeBooks(positions, wasm.spec_version()));
   return positions.length;
 }
 
 export function replayCollection(wasm, collection, verifyMoves = false) {
-  const data = readCollection(collection);
+  const data = readCollection(collection, wasm);
   const plans = loadBooks(data.puzzles, readJSON(data.file), collection.id, wasm.spec_version());
   return prepare(wasm, collection, data, ({id}) => {
     assert(Object.hasOwn(plans, id), id);
@@ -128,6 +129,7 @@ export function replayCollection(wasm, collection, verifyMoves = false) {
 
 export function reviewRun(wasm, dir) {
   const run = readJSON(join(dir, 'run.json'));
+  assert.equal(run.spec_version, wasm.spec_version(), dir);
   const width = run.width ?? 4;
   assert(width === 4 || width === 5);
   const collection = {width, height: 4, title: {ja: '隅の'+width+'×4', en: width+'×4 corner'}};

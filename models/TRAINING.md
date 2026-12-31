@@ -75,7 +75,9 @@ done
 python3 -m scripts.training.encode_move_values "$MOVE_VALUES_DIR"
 ```
 
-The compressed TSV under `scalar/` retains exact values and a final defensive score from `value-map.json`. Death scores 0, life 1. Order training ko tuples lexicographically and symmetrically around `Ko(0,0,0,0,0)` at 0.5. Use midpoints for new intermediate values. Defense prefers higher scores and attack lower.
+Regenerate the raw and encoded labels from SGFs for v3. Collectors and readers check v3 data headers independently of the network format. The bundled CNN only orders moves.
+
+The compressed TSV under `scalar/` retains exact values and a final defensive score from `value-map.json`. Death scores 0, life 1. Order training ko tuples lexicographically and symmetrically around `Ko(0,0)` at 0.5. Use midpoints for new intermediate values. Defense prefers higher scores and attack lower.
 
 Train the spatial CNN on the parent board with target $v$ for defense and $1-v$ for attack. Apply sigmoid during training, rank by descending logits at inference and save the lowest validation loss.
 

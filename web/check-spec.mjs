@@ -4,26 +4,31 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import * as wasm from './dist-static/v2/wasm/tsumego_wasm.js';
+import * as wasm from './dist-static/v3/wasm/tsumego_wasm.js';
 import { editorSetup, sgfPoint } from './browser/setup.js';
 import { initialValueText } from './browser/initial-values.js';
 
 const [spec, cli = 'target/release/tsumego_cli'] = process.argv.slice(2);
 if (!spec) throw new Error('Usage: node web/check-spec.mjs PATH_TO_TSUMEGO_SPEC [CLI]');
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
-const { current } = json(resolve(spec, 'versions.json'));
-const suite = json('fixtures/benchmarks/spec-v2.json');
+const { current: published } = json(resolve(spec, 'versions.json'));
+const suite = json('fixtures/benchmarks/spec-v3.json');
 const revision = execFileSync('git', ['-C', spec, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 assert.equal(revision, suite.spec_revision, 'Check out the pinned tsumego-spec revision');
+// The pinned upstream release still defines v2. Use its board inputs with
+// the independently computed draft expectations until v3 is published.
+const draft = suite.spec_version === '3.0.0-draft.1';
+if (draft) assert.equal(published.version, '2.0.0', 'Unexpected draft board source');
+const current = draft ? {version: suite.spec_version, ko_fields: suite.ko_fields} : published;
 assert.equal(current.version, suite.spec_version);
-await wasm.default({ module_or_path: readFileSync('web/dist-static/v2/wasm/tsumego_wasm_bg.wasm') });
+await wasm.default({ module_or_path: readFileSync('web/dist-static/v3/wasm/tsumego_wasm_bg.wasm') });
 assert.equal(wasm.spec_version(), current.version);
 assert.equal(execFileSync(cli, ['--version'], { encoding: 'utf8' }).trim(),
   `tsumego_cli ${wasm.golver_version()} (tsumego-spec ${current.version})`);
-assert.deepEqual(current.ko_fields, ['mu_p', 'mu_k', 'rho', 'beta_p', 'beta_k']);
+assert.deepEqual(current.ko_fields, ['effective_pass', 'mu_k']);
 
 const render = v => Array.isArray(v) ? `Ko(${v.join(',')})` : v;
-const fixtures = json(resolve(spec, current.fixtures));
+const fixtures = draft ? json('fixtures/benchmarks/draft14.json') : json(resolve(spec, current.fixtures));
 const referenceIds = Object.keys(suite.cases).filter(id => !id.startsWith('6x6_'));
 assert.deepEqual(Object.keys(fixtures).sort(), referenceIds.map(id => id.toUpperCase()).sort());
 let moves = 0;
@@ -62,6 +67,14 @@ for (const [id, expected] of Object.entries(fixtures)) {
   // Optimal play may have ties. Replay the reference line instead of requiring
   // identical move ordering or the same representative line from both solvers.
   const line = expected.line.map(m => m === 'pass' ? null : m);
+  for (let i = 0; i < line.length; i++) {
+    const state = i === 0 ? result : JSON.parse(wasm.preview_continuation(
+      input, JSON.stringify(line.slice(0, i)), 'initial-values'));
+    assert.equal(initialValueText(state), render(expected.value), id);
+    const choice = state.initial.find(([move]) => move === expected.line[i]);
+    assert(choice, id + ' illegal reference move at ply ' + (i + 1));
+    assert.equal(initialValueText(choice[1]), render(expected.value), id);
+  }
   const end = JSON.parse(wasm.preview_continuation(input, JSON.stringify(line)));
   assert.deepEqual(end.legal_moves, [], id);
   assert.equal(initialValueText(end), render(expected.value), id);
@@ -74,5 +87,5 @@ for (const [id, expected] of Object.entries(fixtures)) {
   assert.deepEqual(lap?.ruling ?? null, expected.ruling ?? null, id);
   moves += first.length;
 }
-console.log(`Golver ${wasm.golver_version()} / tsumego-spec ${current.version} @ ${revision}`);
+console.log(`Golver ${wasm.golver_version()} / tsumego-spec ${current.version} / board source @ ${revision}`);
 console.log(`Verified ${Object.keys(fixtures).length} roots and reference lines, ${moves} first moves`);

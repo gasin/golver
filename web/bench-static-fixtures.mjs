@@ -6,7 +6,7 @@ import { editorSetup } from './browser/setup.js';
 const runs = Number(process.argv[2] ?? 5);
 assert.ok(Number.isSafeInteger(runs) && runs > 0, 'expected a positive run count');
 
-const output = new URL('./dist-static/v2/', import.meta.url);
+const output = new URL('./dist-static/v3/', import.meta.url);
 const wasm = await import(new URL('wasm/tsumego_wasm.js', output));
 await wasm.default({ module_or_path: await readFile(new URL('wasm/tsumego_wasm_bg.wasm', output)) });
 const fixtures = JSON.parse(await readFile(new URL('examples/index.json', output), 'utf8'));
@@ -14,6 +14,7 @@ assert.ok(fixtures.length > 0, 'build the browser site before benchmarking');
 
 const results = [];
 for (const fixture of fixtures) {
+  assert.equal(fixture.spec_version, wasm.spec_version(), fixture.url);
   const sgf = await readFile(new URL(fixture.url, output), 'utf8');
   const setup = editorSetup(JSON.parse(wasm.preview_sgf(sgf, undefined, false)));
   const { turn, targets } = setup;
@@ -43,4 +44,4 @@ for (const fixture of fixtures) {
   });
 }
 
-console.log(JSON.stringify({ engine: 'Wasm', node: process.version, runs, results }, null, 2));
+console.log(JSON.stringify({ engine: 'Wasm', spec_version: wasm.spec_version(), node: process.version, runs, results }, null, 2));

@@ -48,11 +48,13 @@ self.onmessage = async ({data}) => {
     await ready;
     set_memory_stop(Math.floor(4096 * 0.85));
     if (data.sgf) {
-      if (data.plan && data.plan.spec_version !== spec_version()) {
+      if (data.specVersion !== spec_version() ||
+          (data.plan && data.plan.spec_version !== spec_version())) {
         setup = plan = initialKo = undefined;
         self.postMessage({error: 'version', analysis: data.analysis});
         return;
       }
+      if (data.plan) initialValueText(data.plan.value);
       const {board, size, targets, turn, move_points} = data.setup ?? JSON.parse(preview_sgf(data.sgf, undefined, false));
       const [x,y] = [...targets[0]].map(c => c.charCodeAt(0)-97);
       defender = board[y*size+x].color;

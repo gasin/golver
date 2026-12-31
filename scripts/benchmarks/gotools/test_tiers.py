@@ -14,7 +14,7 @@ def fixture():
                  initial={"pass": "Dead"}, rule_states=1, board_states=2, attack_states=3,
                  board_layouts=4, generated_moves=5, median_ms=ms, peak_rss_kib=600)
             for i, ms in enumerate([100, 10000])]
-    return dict(format=1, suite="golver-private-gotools/speed-v2-hard", spec_revision="s",
+    return dict(format=1, suite="golver-private-gotools/speed-v2-hard", spec_version="3.0.0-draft.1", spec_revision="s",
                 input_set_sha256="inputs", budget=100_000_000, results=rows,
                 tiers={row["case"]: "hard" for row in rows})
 

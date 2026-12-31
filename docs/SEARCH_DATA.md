@@ -77,12 +77,11 @@ Keep separate `i128` accumulators for passes and ko threats. For each [signed ev
 \begin{aligned}
 n' &= n + 1 \\[0pt]
 s' &= s + x \\[0pt]
-a' &= a + s' \\[0pt]
-b' &= b + a'
+a' &= a + s'
 \end{aligned}
 ```
 
-Compute means and corrections as reduced `i128` fractions at repetition. Track plies and passes separately.
+On a balanced lap, divide the change in a by the change in n. For a resource with no events on the lap, use s. Apply the pass correction once and reduce each fraction with integer arithmetic. Track plies and passes separately.
 
 Push position ID, entry totals and ply. Scan backward in the interval or use full position keys off graph. Differences give cycle balances and pass presence. Restore the parent stack and union of occupied points on return. Conditional irreversibility requires the point to have stayed vacant throughout. Irreversible moves start fresh intervals retaining [resource totals](../crates/tsumego_core/src/solver/spec_engine/history.rs).
 
@@ -94,7 +93,7 @@ The table stores a winner and a `u32` upper bound on terminal distance per posit
 
 `ProofCheck` compares a proof with the minimum ancestor rank for the same winner. An ancestor can gain a proof after entry, so each sibling scan reads the latest ranks at most once per winner. The scan borrows the graph and history immutably, so neither can change before the scan ends. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
-Cache only main-game entries with empty revisit history. Use the position ID or the full off-graph position, including turn and ko ban. One byte per indexed position stores the winner or an empty slot. Hash other exact values and bounds once per key. Store five reduced ko fractions relative to entry. Restore the prefix for μ and β on lookup. The prefix leaves ρ unchanged.
+Cache only main-game entries with empty revisit history. Use the position ID or the full off-graph position, including turn and ko ban. One byte per indexed position stores the winner or an empty slot. Hash other exact values and bounds once per key. Store the pair (U, μk) relative to entry. Subtract the two prefix balances on insertion and add them back on lookup. Translation preserves ties for the same first revisit and ruling. A lower or upper bound remains directional until the bounds coincide.
 
 ## Ordering and output
 

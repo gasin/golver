@@ -1,3 +1,5 @@
+import { validKo } from './initial-values.js';
+
 // Foreground moves and cancellable analysis each own one worker. A cancelled
 // search must never terminate the worker replaying the user's next move.
 export class SolverWorker {
@@ -79,12 +81,12 @@ export class SolverWorker {
   }
 }
 
-// A cached example may predate structured initial values or the fifth ko field.
+// A cached example may predate structured initial values or use a different rules version.
 // In that case the caller can still recover the diagram from its SGF.
-export function hasCurrentValues(preview) {
+export function hasCurrentValues(preview, specVersion) {
+  if (!specVersion || preview?.spec_version !== specVersion) return false;
   const valid = value => value?.result === 'Ko'
-    ? Array.isArray(value.ko) && value.ko.length === 5
-      && value.ko.every(x => typeof x === 'string' && /^-?\d+(?:\/[1-9]\d*)?$/.test(x))
+    ? validKo(value.ko)
     : (value?.result === 'Alive' || value?.result === 'Dead') && value.ko == null;
   return valid(preview) && Array.isArray(preview.initial)
     && preview.initial.every(entry => Array.isArray(entry) && valid(entry[1]));
