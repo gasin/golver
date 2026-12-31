@@ -129,6 +129,40 @@ The solver no longer assumes a delay bound from the number of cached
 positions. These tests give empirical coverage. The [proof inventory](SEARCH_RULES.md#proof-status)
 describes outstanding limits.
 
+### Cache and pass-loop timing follow-up
+
+We repeated the comparison after removing redundant fraction reduction
+on integer cache shifts. All three builds matched all 1,505 inputs and
+20,250 first moves. With lazy ruling enabled, every input retained its
+original rule, attack and board state counts.
+
+| Cache shift | Pass-loop evaluation | Evaluations | Sum of per-input medians (s) |
+| --- | --- | ---: | ---: |
+| Full reduction (`997416a`) | Lazy | 138,516,724 | 84.05 |
+| Integer shift | Lazy | 138,516,724 | 80.10 |
+| Integer shift | Eager | 138,193,875 | 80.39 |
+
+Each release build ran three times, one build at a time. Four pinned
+workers split the corpus by input index modulo four. Each worker timed
+`continue_after` separately for each input. These sums measure search time
+across workers. Wall time and the earlier single-run timings use different
+measurement conditions.
+
+Eager evaluation reduced work on 448 inputs, increased it on 674 and
+left 383 unchanged. To check sensitivity to the input set, we also ran
+[the CLI comparison](../experiments/rho/compare.py) on one pinned CPU
+with all initial values, one warm-up and six timed rounds per input,
+alternating build order. Both builds used integer shifts. All values matched.
+
+| Inputs | Lazy evaluations | Eager evaluations | Lazy sum of medians (ms) | Eager sum of medians (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 21 public benchmark cases | 315,092 | 351,065 | 330.06 | 392.42 |
+| 3 adjacent ko diagrams with both turns | 14,943 | 13,389 | 26.85 | 21.88 |
+| 30 corners (first and every 50th thereafter in corpus order) | 3,236,866 | 3,286,725 | 1,862.56 | 1,937.22 |
+
+Timing varied across runs and the advantage changed with the inputs.
+The default retains `rho-lazy`.
+
 ## Before release
 
 1. Pin the published v3 revision in the manifest and CI. Verify the upstream

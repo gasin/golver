@@ -93,7 +93,9 @@ The table stores a winner and a `u32` upper bound on terminal distance per posit
 
 `ProofCheck` compares a proof with the minimum ancestor rank for the same winner. An ancestor can gain a proof after entry, so each sibling scan reads the latest ranks at most once per winner. The scan borrows the graph and history immutably, so neither can change before the scan ends. See [proof reuse](SPEC_SEARCH.md#terminal-proofs-and-caching).
 
-Cache only main-game entries with empty revisit history. Use the position ID or the full off-graph position, including turn and ko ban. One byte per indexed position stores the winner or an empty slot. Hash other exact values and bounds once per key. Store the pair (U, μk) relative to entry. Subtract the two prefix balances on insertion and add them back on lookup. Translation preserves ties for the same first revisit and ruling. A lower or upper bound remains directional until the bounds coincide.
+Cache only main-game entries with empty revisit history. Use the position ID or the full off-graph position, including turn and ko ban. One byte per indexed position stores the winner or an empty slot. Hash other exact values and bounds once per key.
+
+Store the pair (U, μk) relative to entry. Subtract the two prefix balances on insertion and add them back on lookup. Each balance is an integer, so shifting a reduced fraction by $k$ preserves its denominator and requires no further reduction ($\gcd(n+kd,d)=\gcd(n,d)$). The pass-loop correction can change the denominator and still requires reduction. Translation preserves ties for the same first revisit and ruling. A lower or upper bound remains directional until the bounds coincide.
 
 ## Ordering and output
 

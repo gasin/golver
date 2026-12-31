@@ -18,6 +18,11 @@ impl Rat {
         }
         Self(num / a, den / a)
     }
+
+    fn shifted(self, delta: i128) -> Self {
+        // gcd(n + delta * d, d) = gcd(n, d). An integer shift preserves reduction.
+        Self(self.0 + delta * self.1, self.1)
+    }
 }
 
 impl Ord for Rat {
@@ -157,11 +162,8 @@ impl History {
         };
         // For the same first revisit and ruling a common prefix translates
         // both coordinates by its net balances and preserves every tie.
-        let shift = |x: Rat, sum: i128| {
-            let delta = if restore { sum } else { -sum };
-            Rat::new(x.0 + delta * x.1, x.1)
-        };
-        Value::Ko([shift(u, self.pass.s), shift(k, self.ko.s)])
+        let delta = |sum: i128| if restore { sum } else { -sum };
+        Value::Ko([u.shifted(delta(self.pass.s)), k.shifted(delta(self.ko.s))])
     }
 
     pub(super) fn value(self, before: Visit) -> Value {
@@ -302,6 +304,21 @@ mod tests {
         assert_eq!(low.with_quarters(4), high);
         assert!(low.with_quarters(5) > high);
         assert_eq!(low.with_quarters(3).to_string(), "Ko(1/4,0)");
+    }
+
+    #[test]
+    fn integer_shifts_match_full_reduction() {
+        for numerator in -12..=12 {
+            for denominator in 1..=12 {
+                let x = Rat::new(numerator, denominator);
+                for delta in [-7, -1, 0, 1, 7] {
+                    assert_eq!(
+                        x.shifted(delta),
+                        Rat::new(numerator + delta * denominator, denominator)
+                    );
+                }
+            }
+        }
     }
 
     #[test]
