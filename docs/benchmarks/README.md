@@ -1,12 +1,12 @@
 # Solver benchmarks
 
-The [public suite](../../fixtures/benchmarks/spec-v3.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [draft v3 baseline](spec-v3-three-modes.json) records three timed runs after warm-up at `4a5457d`. See [migration status](../V3_MIGRATION.md) for the source of the draft expectations and board revision.
+The [public suite](../../fixtures/benchmarks/spec-v3.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [v3 baseline](spec-v3-three-modes.json) records three timed runs after warm-up at `7c88136`. The [migration guide](../V3_MIGRATION.md) identifies the published reference data and board revision.
 
 ## Migration comparison
 
 Both release builds used Rust 1.94.0, the same input SGFs and the bundled CNN. The v2 column is a fresh run of the base solver at `db61fba`. Both builds completed every case. The table measures search work under each scoring rule. Machine load varied during the runs, so the timings should be measured again for a speed comparison.
 
-| Output requested | Complete per build | v2 evaluations | Draft v3 evaluations | Change |
+| Output requested | Complete per build | v2 evaluations | v3 evaluations | Change |
 | --- | ---: | ---: | ---: | ---: |
 | Value | 21/21 | 110,923 | 114,650 | +3.4% |
 | Value and one optimal line | 21/21 | 131,813 | 135,566 | +2.8% |

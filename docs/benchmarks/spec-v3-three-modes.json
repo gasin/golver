@@ -2,11 +2,11 @@
   "format": 1,
   "suite": "public/spec-v3",
   "input_set_sha256": "2038d4b4166f778ba7e87b8ffd75213e36dd8b829898b33e695ec5c42839cbec",
-  "spec_version": "3.0.0-draft.1",
-  "spec_revision": "3e9873c192d1bd34614c218c70a73138ee41ac60",
-  "solver_revision": "4a5457df9ced93c706151ef123ebf724d3a0a136",
-  "solver_binary_sha256": "119142d19a0c4ec798284125574697492740a24d5614b7f75bf9709a3057f23e",
-  "checkout_revision": "4a5457df9ced93c706151ef123ebf724d3a0a136",
+  "spec_version": "3.0.0",
+  "spec_revision": "cbcccc1752cc3803b286f89fbbb8a58cbc8e1ec0",
+  "solver_revision": "7c88136f164d71bf1d676e3deb98c2dc1b3da2a3",
+  "solver_binary_sha256": "1ce8367ea0bb8748d701f642ef43cad67e763e0c2e5f5a25a46c518e7b3ad346",
+  "checkout_revision": "7c88136f164d71bf1d676e3deb98c2dc1b3da2a3",
   "checkout_dirty": false,
   "runner_rustc": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
   "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
@@ -30,7 +30,7 @@
       "evaluations": 315092,
       "generated_moves": 243386,
       "board_layouts": 54113,
-      "sum_median_ms": 390.776
+      "sum_median_ms": 348.942
     },
     "value": {
       "Alive": 7,
@@ -46,7 +46,7 @@
       "evaluations": 114650,
       "generated_moves": 87112,
       "board_layouts": 20365,
-      "sum_median_ms": 159.975
+      "sum_median_ms": 156.267
     },
     "value-line": {
       "Alive": 7,
@@ -62,7 +62,7 @@
       "evaluations": 135566,
       "generated_moves": 102308,
       "board_layouts": 24139,
-      "sum_median_ms": 211.309
+      "sum_median_ms": 232.3
     }
   },
   "results": [
@@ -75,8 +75,8 @@
       "board_states": 77,
       "generated_moves": 258,
       "board_layouts": 84,
-      "median_ms": 1.794265,
-      "peak_rss_kib": 3700
+      "median_ms": 3.063224,
+      "peak_rss_kib": 3772
     },
     {
       "case": "seki-001",
@@ -96,8 +96,8 @@
         "ab"
       ],
       "end": "Board",
-      "median_ms": 1.63803,
-      "peak_rss_kib": 3564
+      "median_ms": 1.860793,
+      "peak_rss_kib": 3868
     },
     {
       "case": "seki-001",
@@ -118,8 +118,8 @@
         "bc",
         "pass"
       ],
-      "median_ms": 1.937141,
-      "peak_rss_kib": 3688
+      "median_ms": 3.413011,
+      "peak_rss_kib": 3840
     },
     {
       "case": "ko-001",
@@ -130,8 +130,8 @@
       "board_states": 8,
       "generated_moves": 15,
       "board_layouts": 5,
-      "median_ms": 1.474823,
-      "peak_rss_kib": 3212
+      "median_ms": 1.099196,
+      "peak_rss_kib": 3236
     },
     {
       "case": "ko-001",
@@ -149,8 +149,8 @@
         "ca*"
       ],
       "end": "Revisit { first_seen_at: 2, difference: [0, 0] }",
-      "median_ms": 1.201532,
-      "peak_rss_kib": 3060
+      "median_ms": 1.583796,
+      "peak_rss_kib": 2952
     },
     {
       "case": "ko-001",
@@ -169,8 +169,8 @@
       "best_moves": [
         "ba"
       ],
-      "median_ms": 1.097976,
-      "peak_rss_kib": 2952
+      "median_ms": 1.964359,
+      "peak_rss_kib": 3208
     },
     {
       "case": "ko-002",
@@ -181,8 +181,8 @@
       "board_states": 19,
       "generated_moves": 71,
       "board_layouts": 21,
-      "median_ms": 1.754395,
-      "peak_rss_kib": 3212
+      "median_ms": 3.233461,
+      "peak_rss_kib": 3220
     },
     {
       "case": "ko-002",
@@ -202,8 +202,8 @@
         "pass"
       ],
       "end": "Revisit { first_seen_at: 0, difference: [0, 0] }",
-      "median_ms": 1.364768,
-      "peak_rss_kib": 3204
+      "median_ms": 1.457545,
+      "peak_rss_kib": 3200
     },
     {
       "case": "ko-002",
@@ -223,8 +223,8 @@
       "best_moves": [
         "aa"
       ],
-      "median_ms": 1.267521,
-      "peak_rss_kib": 3204
+      "median_ms": 1.144634,
+      "peak_rss_kib": 3208
     },
     {
       "case": "ko-003",
@@ -235,8 +235,8 @@
       "board_states": 26,
       "generated_moves": 70,
       "board_layouts": 21,
-      "median_ms": 1.494733,
-      "peak_rss_kib": 3156
+      "median_ms": 2.049743,
+      "peak_rss_kib": 3212
     },
     {
       "case": "ko-003",
@@ -256,8 +256,8 @@
         "aa*"
       ],
       "end": "Revisit { first_seen_at: 4, difference: [0, 0] }",
-      "median_ms": 1.321933,
-      "peak_rss_kib": 3128
+      "median_ms": 1.949696,
+      "peak_rss_kib": 3208
     },
     {
       "case": "ko-003",
@@ -277,8 +277,8 @@
       "best_moves": [
         "ab"
       ],
-      "median_ms": 1.369805,
-      "peak_rss_kib": 3208
+      "median_ms": 1.20212,
+      "peak_rss_kib": 3212
     },
     {
       "case": "ko-004",
@@ -289,8 +289,8 @@
       "board_states": 981,
       "generated_moves": 3786,
       "board_layouts": 932,
-      "median_ms": 8.763453,
-      "peak_rss_kib": 3972
+      "median_ms": 12.491067,
+      "peak_rss_kib": 4072
     },
     {
       "case": "ko-004",
@@ -314,8 +314,8 @@
         "pass"
       ],
       "end": "Revisit { first_seen_at: 4, difference: [0, 0] }",
-      "median_ms": 24.061317,
-      "peak_rss_kib": 3976
+      "median_ms": 15.622863,
+      "peak_rss_kib": 4132
     },
     {
       "case": "ko-004",
@@ -337,8 +337,8 @@
       "best_moves": [
         "ab"
       ],
-      "median_ms": 12.963571,
-      "peak_rss_kib": 3976
+      "median_ms": 10.359124,
+      "peak_rss_kib": 3972
     },
     {
       "case": "ko-005",
@@ -349,8 +349,8 @@
       "board_states": 84,
       "generated_moves": 260,
       "board_layouts": 83,
-      "median_ms": 2.194233,
-      "peak_rss_kib": 3680
+      "median_ms": 1.403104,
+      "peak_rss_kib": 3840
     },
     {
       "case": "ko-005",
@@ -368,8 +368,8 @@
         "ba*"
       ],
       "end": "Revisit { first_seen_at: 2, difference: [0, 0] }",
-      "median_ms": 5.611981,
-      "peak_rss_kib": 3840
+      "median_ms": 2.506721,
+      "peak_rss_kib": 3848
     },
     {
       "case": "ko-005",
@@ -390,8 +390,8 @@
         "da",
         "db"
       ],
-      "median_ms": 5.349465,
-      "peak_rss_kib": 3768
+      "median_ms": 2.379314,
+      "peak_rss_kib": 3608
     },
     {
       "case": "ko-006",
@@ -402,8 +402,8 @@
       "board_states": 86,
       "generated_moves": 265,
       "board_layouts": 86,
-      "median_ms": 3.77071,
-      "peak_rss_kib": 3768
+      "median_ms": 1.456654,
+      "peak_rss_kib": 3824
     },
     {
       "case": "ko-006",
@@ -419,7 +419,7 @@
         "pass"
       ],
       "end": "PassLoop { first_seen_at: 0, ruling: Finite { attack: 2, defense: 3 } }",
-      "median_ms": 2.969367,
+      "median_ms": 1.647712,
       "peak_rss_kib": 3848
     },
     {
@@ -440,8 +440,8 @@
       "best_moves": [
         "pass"
       ],
-      "median_ms": 2.936127,
-      "peak_rss_kib": 3768
+      "median_ms": 2.733908,
+      "peak_rss_kib": 3824
     },
     {
       "case": "ko-007",
@@ -452,8 +452,8 @@
       "board_states": 146,
       "generated_moves": 456,
       "board_layouts": 143,
-      "median_ms": 2.689265,
-      "peak_rss_kib": 3848
+      "median_ms": 3.170346,
+      "peak_rss_kib": 3792
     },
     {
       "case": "ko-007",
@@ -469,8 +469,8 @@
         "pass"
       ],
       "end": "PassLoop { first_seen_at: 0, ruling: Finite { attack: 2, defense: 3 } }",
-      "median_ms": 2.726661,
-      "peak_rss_kib": 3840
+      "median_ms": 2.580226,
+      "peak_rss_kib": 3876
     },
     {
       "case": "ko-007",
@@ -491,7 +491,7 @@
       "best_moves": [
         "pass"
       ],
-      "median_ms": 3.003528,
+      "median_ms": 2.734589,
       "peak_rss_kib": 3852
     },
     {
@@ -503,8 +503,8 @@
       "board_states": 0,
       "generated_moves": 0,
       "board_layouts": 1,
-      "median_ms": 2.201439,
-      "peak_rss_kib": 2924
+      "median_ms": 0.573845,
+      "peak_rss_kib": 3080
     },
     {
       "case": "bent-001",
@@ -520,8 +520,8 @@
         "da"
       ],
       "end": "Board",
-      "median_ms": 2.432167,
-      "peak_rss_kib": 3668
+      "median_ms": 1.864458,
+      "peak_rss_kib": 3712
     },
     {
       "case": "bent-001",
@@ -540,8 +540,8 @@
       "best_moves": [
         "pass"
       ],
-      "median_ms": 1.901196,
-      "peak_rss_kib": 3716
+      "median_ms": 1.098615,
+      "peak_rss_kib": 3720
     },
     {
       "case": "chosei-001",
@@ -552,8 +552,8 @@
       "board_states": 10,
       "generated_moves": 30,
       "board_layouts": 11,
-      "median_ms": 1.633343,
-      "peak_rss_kib": 3216
+      "median_ms": 0.771222,
+      "peak_rss_kib": 3200
     },
     {
       "case": "chosei-001",
@@ -571,8 +571,8 @@
         "fa"
       ],
       "end": "Board",
-      "median_ms": 2.220738,
-      "peak_rss_kib": 3208
+      "median_ms": 0.820736,
+      "peak_rss_kib": 3200
     },
     {
       "case": "chosei-001",
@@ -591,8 +591,8 @@
         "ea",
         "pass"
       ],
-      "median_ms": 1.177766,
-      "peak_rss_kib": 3128
+      "median_ms": 3.971542,
+      "peak_rss_kib": 3212
     },
     {
       "case": "ko-008",
@@ -603,8 +603,8 @@
       "board_states": 199,
       "generated_moves": 627,
       "board_layouts": 187,
-      "median_ms": 4.820788,
-      "peak_rss_kib": 3680
+      "median_ms": 2.608388,
+      "peak_rss_kib": 3852
     },
     {
       "case": "ko-008",
@@ -621,8 +621,8 @@
         "pass"
       ],
       "end": "PassLoop { first_seen_at: 1, ruling: Finite { attack: 3, defense: 4 } }",
-      "median_ms": 3.423291,
-      "peak_rss_kib": 3844
+      "median_ms": 3.427182,
+      "peak_rss_kib": 3848
     },
     {
       "case": "ko-008",
@@ -644,8 +644,8 @@
       "best_moves": [
         "ac"
       ],
-      "median_ms": 8.639646,
-      "peak_rss_kib": 3828
+      "median_ms": 2.940279,
+      "peak_rss_kib": 3852
     },
     {
       "case": "cap-001",
@@ -656,8 +656,8 @@
       "board_states": 1,
       "generated_moves": 1,
       "board_layouts": 2,
-      "median_ms": 5.509367,
-      "peak_rss_kib": 2924
+      "median_ms": 2.513801,
+      "peak_rss_kib": 3072
     },
     {
       "case": "cap-001",
@@ -672,8 +672,8 @@
         "ab"
       ],
       "end": "Board",
-      "median_ms": 7.649123,
-      "peak_rss_kib": 2924
+      "median_ms": 0.698062,
+      "peak_rss_kib": 2960
     },
     {
       "case": "cap-001",
@@ -691,8 +691,8 @@
       "best_moves": [
         "ab"
       ],
-      "median_ms": 1.084044,
-      "peak_rss_kib": 2944
+      "median_ms": 0.729264,
+      "peak_rss_kib": 3024
     },
     {
       "case": "ext-001",
@@ -703,25 +703,25 @@
       "board_states": 0,
       "generated_moves": 0,
       "board_layouts": 0,
-      "median_ms": 0.921809,
-      "peak_rss_kib": 2820
-    },
-    {
-      "case": "ext-001",
-      "mode": "value-line",
-      "value": "Alive",
-      "rule_states": 1,
-      "attack_states": 1,
-      "board_states": 0,
-      "generated_moves": 0,
-      "board_layouts": 0,
-      "line": [],
-      "end": "Board",
-      "median_ms": 1.451779,
+      "median_ms": 1.619159,
       "peak_rss_kib": 2948
     },
     {
       "case": "ext-001",
+      "mode": "value-line",
+      "value": "Alive",
+      "rule_states": 1,
+      "attack_states": 1,
+      "board_states": 0,
+      "generated_moves": 0,
+      "board_layouts": 0,
+      "line": [],
+      "end": "Board",
+      "median_ms": 0.862459,
+      "peak_rss_kib": 2952
+    },
+    {
+      "case": "ext-001",
       "mode": "initial-values",
       "value": "Alive",
       "rule_states": 1,
@@ -731,8 +731,8 @@
       "board_layouts": 0,
       "initial": {},
       "best_moves": [],
-      "median_ms": 0.659024,
-      "peak_rss_kib": 2952
+      "median_ms": 0.475627,
+      "peak_rss_kib": 2940
     },
     {
       "case": "live-001",
@@ -743,8 +743,8 @@
       "board_states": 0,
       "generated_moves": 0,
       "board_layouts": 0,
-      "median_ms": 0.791974,
-      "peak_rss_kib": 3072
+      "median_ms": 1.491016,
+      "peak_rss_kib": 2936
     },
     {
       "case": "live-001",
@@ -757,8 +757,8 @@
       "board_layouts": 0,
       "line": [],
       "end": "Board",
-      "median_ms": 0.664702,
-      "peak_rss_kib": 2932
+      "median_ms": 0.719264,
+      "peak_rss_kib": 2936
     },
     {
       "case": "live-001",
@@ -771,8 +771,8 @@
       "board_layouts": 0,
       "initial": {},
       "best_moves": [],
-      "median_ms": 0.760286,
-      "peak_rss_kib": 2912
+      "median_ms": 0.938704,
+      "peak_rss_kib": 3100
     },
     {
       "case": "6x6_life",
@@ -783,8 +783,8 @@
       "board_states": 8626,
       "generated_moves": 36786,
       "board_layouts": 8602,
-      "median_ms": 48.18327,
-      "peak_rss_kib": 5000
+      "median_ms": 49.939486,
+      "peak_rss_kib": 4948
     },
     {
       "case": "6x6_life",
@@ -806,8 +806,8 @@
         "ad"
       ],
       "end": "Board",
-      "median_ms": 47.221395,
-      "peak_rss_kib": 4948
+      "median_ms": 107.880314,
+      "peak_rss_kib": 5096
     },
     {
       "case": "6x6_life",
@@ -848,8 +848,8 @@
         "cc",
         "pass"
       ],
-      "median_ms": 33.956657,
-      "peak_rss_kib": 4488
+      "median_ms": 73.761015,
+      "peak_rss_kib": 4588
     },
     {
       "case": "6x6_black_ad",
@@ -860,8 +860,8 @@
       "board_states": 967,
       "generated_moves": 4142,
       "board_layouts": 985,
-      "median_ms": 6.090052,
-      "peak_rss_kib": 3976
+      "median_ms": 16.933297,
+      "peak_rss_kib": 3972
     },
     {
       "case": "6x6_black_ad",
@@ -882,8 +882,8 @@
         "ba"
       ],
       "end": "Board",
-      "median_ms": 6.923229,
-      "peak_rss_kib": 3976
+      "median_ms": 19.538827,
+      "peak_rss_kib": 3980
     },
     {
       "case": "6x6_black_ad",
@@ -913,8 +913,8 @@
         "ac",
         "bc"
       ],
-      "median_ms": 44.72409,
-      "peak_rss_kib": 4320
+      "median_ms": 24.134435,
+      "peak_rss_kib": 4484
     },
     {
       "case": "6x6_black_af_white_ae",
@@ -925,8 +925,8 @@
       "board_states": 4523,
       "generated_moves": 18199,
       "board_layouts": 4266,
-      "median_ms": 26.128163,
-      "peak_rss_kib": 4468
+      "median_ms": 22.30207,
+      "peak_rss_kib": 4328
     },
     {
       "case": "6x6_black_af_white_ae",
@@ -954,8 +954,8 @@
         "ab*"
       ],
       "end": "Revisit { first_seen_at: 12, difference: [0, 0] }",
-      "median_ms": 28.960589,
-      "peak_rss_kib": 4492
+      "median_ms": 22.184928,
+      "peak_rss_kib": 4432
     },
     {
       "case": "6x6_black_af_white_ae",
@@ -982,8 +982,8 @@
       "best_moves": [
         "bb"
       ],
-      "median_ms": 22.828343,
-      "peak_rss_kib": 4352
+      "median_ms": 19.384875,
+      "peak_rss_kib": 4364
     },
     {
       "case": "6x6_life_white",
@@ -994,8 +994,8 @@
       "board_states": 704,
       "generated_moves": 3420,
       "board_layouts": 686,
-      "median_ms": 4.506449,
-      "peak_rss_kib": 3980
+      "median_ms": 4.119416,
+      "peak_rss_kib": 3924
     },
     {
       "case": "6x6_life_white",
@@ -1020,8 +1020,8 @@
         "ba"
       ],
       "end": "Board",
-      "median_ms": 5.490317,
-      "peak_rss_kib": 3972
+      "median_ms": 4.40818,
+      "peak_rss_kib": 3952
     },
     {
       "case": "6x6_life_white",
@@ -1060,7 +1060,7 @@
         "cb",
         "pass"
       ],
-      "median_ms": 83.97291,
+      "median_ms": 76.609339,
       "peak_rss_kib": 5772
     },
     {
@@ -1072,8 +1072,8 @@
       "board_states": 409,
       "generated_moves": 1803,
       "board_layouts": 402,
-      "median_ms": 3.432325,
-      "peak_rss_kib": 3856
+      "median_ms": 3.114813,
+      "peak_rss_kib": 3848
     },
     {
       "case": "6x6_black_ad_black",
@@ -1096,8 +1096,8 @@
         "ae"
       ],
       "end": "Board",
-      "median_ms": 24.215389,
-      "peak_rss_kib": 4204
+      "median_ms": 18.53635,
+      "peak_rss_kib": 4336
     },
     {
       "case": "6x6_black_ad_black",
@@ -1129,8 +1129,8 @@
         "bc",
         "cb"
       ],
-      "median_ms": 38.427307,
-      "peak_rss_kib": 4436
+      "median_ms": 27.439628,
+      "peak_rss_kib": 4480
     },
     {
       "case": "6x6_black_ae",
@@ -1141,8 +1141,8 @@
       "board_states": 3017,
       "generated_moves": 12408,
       "board_layouts": 2755,
-      "median_ms": 27.377672,
-      "peak_rss_kib": 4844
+      "median_ms": 17.095122,
+      "peak_rss_kib": 5000
     },
     {
       "case": "6x6_black_ae",
@@ -1169,8 +1169,8 @@
         "aa*"
       ],
       "end": "Revisit { first_seen_at: 11, difference: [0, 0] }",
-      "median_ms": 29.383701,
-      "peak_rss_kib": 5004
+      "median_ms": 17.175352,
+      "peak_rss_kib": 4976
     },
     {
       "case": "6x6_black_ae",
@@ -1198,8 +1198,8 @@
       "best_moves": [
         "ad"
       ],
-      "median_ms": 27.259319,
-      "peak_rss_kib": 4980
+      "median_ms": 20.258407,
+      "peak_rss_kib": 4992
     },
     {
       "case": "6x6_black_bb",
@@ -1210,8 +1210,8 @@
       "board_states": 1053,
       "generated_moves": 4515,
       "board_layouts": 1093,
-      "median_ms": 4.442678,
-      "peak_rss_kib": 3972
+      "median_ms": 5.218122,
+      "peak_rss_kib": 3976
     },
     {
       "case": "6x6_black_bb",
@@ -1238,8 +1238,8 @@
         "pass"
       ],
       "end": "Revisit { first_seen_at: 9, difference: [0, -1] }",
-      "median_ms": 10.376976,
-      "peak_rss_kib": 3980
+      "median_ms": 4.974997,
+      "peak_rss_kib": 3816
     },
     {
       "case": "6x6_black_bb",
@@ -1269,8 +1269,8 @@
         "ad",
         "bc"
       ],
-      "median_ms": 95.460084,
-      "peak_rss_kib": 5304
+      "median_ms": 71.269348,
+      "peak_rss_kib": 5332
     }
   ]
 }
