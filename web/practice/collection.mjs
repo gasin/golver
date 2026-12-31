@@ -75,16 +75,22 @@ function prepare(wasm, collection, {puzzles, expected, minForced}, getPlan, veri
   });
 }
 
+export function checkRun(run, specVersion, id) {
+  assert.equal(run.spec_version, specVersion, id + ': incompatible rules version');
+  // Revision 1 used the same threshold but also rejected short finishes.
+  assert.equal(run.screen_revision, 2, id + ': incompatible screening revision');
+  assert.equal(run.min_forced_decisions, 3, id + ': incompatible forced decision threshold');
+}
+
 function readCollection(collection, wasm) {
   const base = new URL(collection.id+'/', root);
   const puzzles = readJSON(new URL('puzzles.json', base));
   const expected = readJSON(new URL('expected.json', base));
   const run = readJSON(new URL('run.json', base));
-  assert.equal(run.spec_version, wasm.spec_version(), collection.id);
+  checkRun(run, wasm.spec_version(), collection.id);
   assert.equal(puzzles.length, run.counts.kept);
   assert.equal(run.all_initial_chains, true);
   assert.equal(run.require_same_joint_opening, true);
-  assert.equal(run.min_forced_decisions, 3);
   assert.equal(run.counts.unresolved ?? 0, 0);
   assert.equal(Object.values(run.counts).reduce((sum, n) => sum + n, 0), run.positions);
   assert.equal(run.width ?? 4, collection.width);
@@ -129,7 +135,7 @@ export function replayCollection(wasm, collection, verifyMoves = false) {
 
 export function reviewRun(wasm, dir) {
   const run = readJSON(join(dir, 'run.json'));
-  assert.equal(run.spec_version, wasm.spec_version(), dir);
+  checkRun(run, wasm.spec_version(), dir);
   const width = run.width ?? 4;
   assert(width === 4 || width === 5);
   const collection = {width, height: 4, title: {ja: '隅の'+width+'×4', en: width+'×4 corner'}};
@@ -137,7 +143,7 @@ export function reviewRun(wasm, dir) {
     const {sgf, value, solution, score, stop} = JSON.parse(line);
     return {id: 'run-'+(i+1), sgf, value, first: solution[0], score, width: stop.length};
   });
-  const data = {puzzles: records, expected: records, minForced: run.min_forced_decisions ?? 1};
+  const data = {puzzles: records, expected: records, minForced: run.min_forced_decisions};
   const positions = prepare(wasm, collection, data, solvePlan);
   return {collection, positions};
 }

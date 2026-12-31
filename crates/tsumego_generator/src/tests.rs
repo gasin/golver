@@ -112,6 +112,21 @@ fn unresolved_is_not_a_rejection() {
 }
 
 #[test]
+fn export_requires_current_screen_even_with_the_same_rules_and_threshold() {
+    for source in [
+        include_str!("../../../collections/corner4/run.json"),
+        include_str!("../../../collections/corner5x4/run.json"),
+    ] {
+        let mut run: Json = serde_json::from_str(source).unwrap();
+        super::collection::check_run(&run).unwrap();
+        run["screen_revision"] = Json::from(1);
+        assert!(super::collection::check_run(&run).is_err());
+        run.as_object_mut().unwrap().remove("screen_revision");
+        assert!(super::collection::check_run(&run).is_err());
+    }
+}
+
+#[test]
 fn published_corner4_has_unique_optimal_openings() {
     let puzzles: Vec<Json> =
         serde_json::from_str(include_str!("../../../collections/corner4/puzzles.json")).unwrap();

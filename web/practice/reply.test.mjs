@@ -9,6 +9,17 @@ import { moveEvaluation } from '../browser/move-evaluation.js';
 import { checkBook, loadBooks, serializeBooks } from './books.mjs';
 import { planReplies, practiceOrder, shortestLine } from './plan.mjs';
 import { blackChains } from './targets.mjs';
+import { checkRun } from './collection.mjs';
+
+test('reject old selections even with matching rules and three forced decisions', () => {
+  const run = {spec_version:'current', screen_revision:2, min_forced_decisions:3};
+  checkRun(run, 'current', 'corner4');
+  for (const screen_revision of [undefined, 1, '2', 3]) {
+    assert.throws(() => checkRun({...run, screen_revision}, 'current', 'corner4'), /screening revision/);
+  }
+  assert.throws(() => checkRun(run, 'other', 'corner4'), /rules version/);
+  assert.throws(() => checkRun({...run, min_forced_decisions:2}, 'current', 'corner4'), /threshold/);
+});
 
 test('practice marks each initial black chain once, comparison point first', () => {
   const board = [...'B..B' + 'B.B.' + '..BB' + 'W...'].map(color => ({color}));

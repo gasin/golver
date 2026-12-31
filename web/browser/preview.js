@@ -824,21 +824,17 @@ try {
 updateExamples();
 if (location.hash.startsWith('#v1=')) {
   await run(async () => {
-    try {
-      const { setup, title, moves } = await readLink(location.hash);
-      const incomplete = setup.move_points === null;
-      const continuation = !incomplete && moves.length ? await requestBranch(setup,moves) : null;
-      loadDraft(setup,title,incomplete,continuation,moves);
-      if (!incomplete && new URLSearchParams(location.search).has('edit')) {
-        const url = new URL(location.href);
-        url.searchParams.delete('edit');
-        history.replaceState(null, '', url);
-        startEditing();
-      }
-    } catch {
-      throw new DisplayError(t('共有リンクが無効です。','Invalid problem link.'));
+    const { setup, title, moves } = await readLink(location.hash);
+    const incomplete = setup.move_points === null;
+    const continuation = !incomplete && moves.length ? await requestBranch(setup,moves) : null;
+    loadDraft(setup,title,incomplete,continuation,moves);
+    if (!incomplete && new URLSearchParams(location.search).has('edit')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('edit');
+      history.replaceState(null, '', url);
+      startEditing();
     }
-  });
+  }, () => t('共有リンクが無効です。', 'Invalid problem link.'));
 } else if (!selectedProblem) {
   const requested = new URLSearchParams(location.search).get('example');
   const match = requested ? defaults.findIndex(fixture =>

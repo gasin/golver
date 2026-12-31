@@ -124,6 +124,6 @@ git fetch origin
 git push origin <verified-commit-sha>:refs/heads/release/web
 ```
 
-Confirm the new commit SHA in Pages and run the [deployment checks](../docs/V2_MIGRATION.md#deployment-checks). If checks fail, restore the last working deployment in Pages. A rollback leaves Git refs unchanged. Reconcile `release/web` with a reviewed fix before the next deployment.
+Confirm the new commit SHA in Pages and run the [v3 deployment checks](../docs/V3_MIGRATION.md#deployment-checks). If checks fail, restore the last working deployment in Pages. A rollback leaves Git refs unchanged. Reconcile `release/web` with a reviewed fix before the next deployment.
 
 [Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) · [Branch controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/) · [Custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/)

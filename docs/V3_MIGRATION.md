@@ -81,6 +81,7 @@ roots and 7,337 first moves. Use the [Web build tools](../web/README.md)
 and check out the exact board revision above at `../tsumego-spec`.
 
 ```sh
+cargo test --release --locked -p tsumego_fixtures --test v3_regression native_reference_lines_and_rulings
 cargo build --release --locked -p tsumego_cli
 python3 experiments/rho/check.py
 node --test web/browser/*.test.mjs web/practice/*.test.mjs
@@ -94,8 +95,9 @@ node web/check-spec.mjs ../tsumego-spec
 ```
 
 The independent reference calculation reproduced the checked-in 14 cases.
-Native and Wasm agreed with all 14 roots and 46 first moves. Wasm also checked
-each step of the reference lines, first revisits and rulings. The site has
+Native and Wasm agreed with all 14 roots and 46 first moves. Both replayed
+each reference line and checked the value at every ply, the terminal reason,
+the first occurrence of the repeated position and the pass-loop ruling. The site has
 22 initial positions and four continuations. Keep the benchmark and Web
 CHOSEI-001 separate because the white stones and playing areas differ.
 
@@ -131,11 +133,32 @@ describes outstanding limits.
 
 1. Pin the published v3 revision in the manifest and CI. Verify the upstream
    field names, boards, reference values, lines and rulings. Investigate
-   differences before updating expectations. Remove the draft fallback.
+   differences before updating expectations. Replace the draft reference in
+   the [native test](../crates/tsumego_fixtures/tests/v3_regression.rs) and remove
+   the draft fallback in the [Wasm check](../web/check-spec.mjs).
 2. Set the product and rules versions independently, regenerate versioned
    inputs and reply tables, regenerate the benchmark from a clean build and
    repeat the checks above. Review the collection changes before tagging.
 3. Follow the [Pages procedure](../web/README.md#release) separately.
-   Record the previous deployment, check saved SGFs, shared histories, both
-   languages, two passes, undo and both collections. Roll back the entire
-   deployment together, including JS, Wasm, examples and practice tables.
+   Record the previous deployment before publishing.
+
+## Deployment checks
+
+1. Reload open tabs. Confirm the expected product and rules versions in
+   the solver and check that the browser loads JS, workers and Wasm from
+   `/v3/`. Repeat the following checks in Japanese and English.
+2. Open a saved SGF and a shared `#v1=` link with moves. Verify the board,
+   turn and history. If the page and solver versions differ, expect a
+   reload prompt. Reload and confirm that the same link works.
+3. Pass twice in [KO-005](https://golver.pages.dev/solver/?example=mannen).
+   Expand the result. Expect `(0.25, 0)`, pass balance −0.5 and resistance
+   1.5. Undo once to resume play, then undo again to restore D9 and D8
+   as optimal moves. Two passes in [bent four](https://golver.pages.dev/solver/?example=bent)
+   should give Dead.
+4. Play a problem in each collection (183 in 4×4 and 1,215 in 5×4).
+   Check that retired links such as [this 4×4 problem](https://golver.pages.dev/practice/corner4/#corner4-e884-bd-W)
+   and [this 5×4 problem](https://golver.pages.dev/practice/corner5x4/#corner5x4-d8882-bd-W)
+   open their original diagrams in the solver.
+
+If any check fails, restore the previous Pages deployment as a unit,
+including JS, Wasm, examples and practice tables.

@@ -18,6 +18,8 @@ test('every built-in example has a Japanese and an English name', () => {
 
 test('localize both plain Wasm diagnostics and worker errors', () => {
   for (const prefix of ['', 'Error: ']) {
+    assert.match(solverError(prefix + 'ページを再読み込みしてください。', 'ja'), /再読み込み/);
+    assert.match(solverError(prefix + 'ページを再読み込みしてください。', 'en'), /Reload the page/);
     assert.match(solverError(prefix + 'initial block has no liberties', 'ja'), /呼吸点/);
     assert.match(solverError(prefix + 'その交点には着手できません。', 'en'), /cannot play/);
     assert.match(solverError(prefix + '交点の指定が無効です (zz)', 'en'), /Invalid point/);

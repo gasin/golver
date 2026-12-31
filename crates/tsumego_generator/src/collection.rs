@@ -23,11 +23,22 @@ pub fn parse_shape(sgf: &str, width: u8) -> Result<shape::Shape, Box<dyn std::er
     Ok(shape)
 }
 
+pub(super) fn check_run(run: &Json) -> Result<(), &'static str> {
+    if run["spec_version"] != tsumego_core::solver::tsumego_spec::SPEC_VERSION {
+        return Err("missing or incompatible rules version");
+    }
+    if run["screen_revision"] != super::checkpoint::SCREEN_REVISION {
+        return Err("missing or incompatible screening revision");
+    }
+    if run["min_forced_decisions"] != super::selection::MIN_FORCED_DECISIONS {
+        return Err("missing or incompatible forced decision threshold");
+    }
+    Ok(())
+}
+
 pub fn export(source: &Path, dest: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let run: Json = serde_json::from_str(&fs::read_to_string(source.join("run.json"))?)?;
-    if run["spec_version"] != tsumego_core::solver::tsumego_spec::SPEC_VERSION {
-        return Err("missing or incompatible rules version".into());
-    }
+    check_run(&run)?;
     if run["counts"]
         .get("unresolved")
         .is_some_and(|n| n.as_u64() != Some(0))

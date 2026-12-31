@@ -42,6 +42,11 @@ The file `expected.json` records the unique first move and exact value for
 regression tests, and `run.json` records generation settings and counts.
 Run metadata and reply tables must match the Wasm rules version, including collections with only life and death results. The v3 review covers the v2 input set only. See [the migration notes](V3_MIGRATION.md) for counts and archived links.
 
+Export and practice builds also require `screen_revision = 2` and
+`min_forced_decisions = 3`. Revision 1 used the same threshold but excluded
+short finishes. To recover those positions, rescreen the original input
+collection. Changing the revision number alone cannot restore excluded problems.
+
 To recheck only the current entries, run the following with a fresh output path. Review `run.json` and resolve any incomplete searches before exporting.
 
 ```sh
