@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from .generate_forced import passes
+from .generate_forced import passes, scored_row
 from .generate_tsumego import BOARD, SIZE, adjacent, chains, coords, points
 
 
@@ -206,7 +206,7 @@ def main():
     cmd = [args.katago, 'analysis', '-config', args.config, '-model', args.model,
            '-override-config', 'numSearchThreadsPerAnalysisThread=1,nnRandomize=false,nnCacheSizePowerOfTwo=14']
     with args.puzzles.open() as f:
-        source = map(json.loads, f)
+        source = map(scored_row, f)
         if args.hidden_replies:
             rows = [r for r in source if hidden_candidates(r)]
             if any('refutations' not in r for r in rows):

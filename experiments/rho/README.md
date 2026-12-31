@@ -4,7 +4,7 @@ See [repetition and auxiliary search](../../docs/SPEC_SEARCH.md#repetition) for 
 
 ## Check adjacent ko
 
-Run from the repository root. The three SGFs cover both starting players. The script checks the root and all first moves, including the five ko components.
+Run from the repository root. The three SGFs cover both starting players. The script checks the root and all first moves, including both ko components.
 
 ```sh
 cargo build --release --locked -p tsumego_cli

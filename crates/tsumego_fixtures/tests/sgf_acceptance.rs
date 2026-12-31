@@ -11,7 +11,7 @@ fn public_benchmark_lines_preserve_the_value_at_every_ply() {
         cases: BTreeMap<String, String>,
     }
     let suite: Suite =
-        serde_json::from_str(include_str!("../../../fixtures/benchmarks/spec-v2.json")).unwrap();
+        serde_json::from_str(include_str!("../../../fixtures/benchmarks/spec-v3.json")).unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert!(!suite.cases.is_empty());
     for (name, path) in suite.cases {
@@ -20,7 +20,7 @@ fn public_benchmark_lines_preserve_the_value_at_every_ply() {
         let expected = match name.as_str() {
             "cap-001" => Some("Dead"),
             "chosei-001" => Some("Alive"),
-            "ko-001" => Some("Ko(0,1/2,0,0,1/4)"),
+            "ko-001" => Some("Ko(0,1/2)"),
             _ => None,
         };
         let work = if expected.is_some() {
@@ -173,7 +173,7 @@ fn trial_replay_and_exact_search_share_the_pass_loop_ruling() {
                 attack: 1,
                 defense: 2,
             },
-            "Ko(-1/2,0,3/2,-1/4,0)",
+            "Ko(1/4,0)",
         ),
         ("seki-001", vec![], PassLoop::Infinite, "Alive"),
         (
@@ -186,7 +186,7 @@ fn trial_replay_and_exact_search_share_the_pass_loop_ruling() {
             "bent-001",
             vec![Some(Point::new(0, 1))],
             PassLoop::Zero { escaped: true },
-            "Ko(1/2,0,0,1/4,0)",
+            "Ko(1/2,0)",
         ),
     ] {
         let game = load_setup(&root.join(format!("{id}.sgf")))

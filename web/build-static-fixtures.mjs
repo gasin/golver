@@ -14,7 +14,7 @@ const wasm = await import(pathToFileURL(resolve(output, 'wasm/tsumego_wasm.js'))
 await wasm.default({ module_or_path: await readFile(resolve(output, 'wasm/tsumego_wasm_bg.wasm')) });
 const golverVersion = wasm.golver_version();
 const specVersion = wasm.spec_version();
-const manifest = JSON.parse(await readFile(new URL('../fixtures/benchmarks/spec-v2.json', import.meta.url), 'utf8'));
+const manifest = JSON.parse(await readFile(new URL('../fixtures/benchmarks/spec-v3.json', import.meta.url), 'utf8'));
 assert.equal(specVersion, manifest.spec_version, 'The build and reference suite use different rules');
 if (native) {
   const cli = execFileSync(native, ['--version'], { encoding: 'utf8' }).trim();
@@ -136,16 +136,17 @@ async function verifySplit(setup, moves, expected) {
 
 // Preview, full analysis and practice replay must all stop at this ply.
 const rulings = {
-  'ko-005': [[[], 'Ko', {kind:'finite', attack:1, defense:2}, '3/2']],
-  'ko-006': [[[], 'Ko', {kind:'finite', attack:2, defense:3}, '5/2']],
+  'ko-005': [[[], 'Ko', {kind:'finite', attack:1, defense:2}, '1/4']],
+  'ko-006': [[[], 'Ko', {kind:'finite', attack:2, defense:3}, '3/4']],
   'seki-001': [[[], 'Alive', {kind:'infinite'}]],
   'bent-001': [
     [[], 'Dead', {kind:'zero', escaped:false}],
-    [['ab'], 'Ko', {kind:'zero', escaped:true}, '0'],
+    [['ab'], 'Ko', {kind:'zero', escaped:true}, '1/2'],
   ],
 };
 
 for (const fixture of fixtures) {
+  assert.equal(fixture.spec_version, specVersion, fixture.id);
   const { id, title, value, initial } = fixture;
   const expectedMoves = Object.fromEntries(Object.entries(initial).map(([m, v]) => [m, displayValue(v)]));
   // Fixed continuations are regressions only. Publishing their starting
@@ -182,13 +183,13 @@ for (const fixture of fixtures) {
   assert.deepEqual(readDiagram(initialValues.sgf), editorSetup(canonical), id);
   assert.equal(notifiedMoves.length, Object.keys(expectedMoves).length, `${id} initial value notifications`);
   assert.deepEqual(Object.fromEntries(notifiedMoves), expectedMoves, `${id} initial value notifications`);
-  for (const [prefix, outcome, ruling, rho] of rulings[id] ?? []) {
+  for (const [prefix, outcome, ruling, effectivePass] of rulings[id] ?? []) {
     const moves = [...prefix, null, null];
     for (const mode of [undefined, 'initial-values']) {
       const replay = path => JSON.parse(wasm.preview_continuation(setup, JSON.stringify(path), mode));
       const end = replay(moves);
       assert.equal(end.result, outcome, id);
-      assert.equal(end.ko?.[2], rho, id);
+      assert.equal(end.ko?.[0], effectivePass, id);
       assert.deepEqual(end.revisits, [{
         first_seen_at: prefix.length, after: moves.length, reason: 'balanced_pass_loop', ruling,
       }], id);
@@ -204,7 +205,7 @@ for (const fixture of fixtures) {
     const restored = JSON.parse(wasm.preview_continuation(
       JSON.stringify(link.setup), JSON.stringify(link.moves)));
     assert.equal(restored.spec_version, canonical.spec_version);
-    assert.deepEqual(restored.ko, ['-1/2', '0', '3/2', '-1/4', '0']);
+    assert.deepEqual(restored.ko, ['1/4', '0']);
     assert.deepEqual(restored.legal_moves, []);
   }
   if (id === 'ko-001') {
@@ -222,6 +223,22 @@ for (const fixture of fixtures) {
     for (const key of ['board', 'turn', 'legal_moves', 'revisits', 'initial', 'result', 'ko']) {
       assert.deepEqual(restored[key], replayed[key], key);
     }
+  }
+  // A first-move value need not identify its ruling. Verify one optimal
+  // continuation at build time so opening details never trigger a second search.
+  for (const [move, score] of initialValues.initial) {
+    if (!score.ko) continue;
+    const prefix = [move === 'pass' ? null : move];
+    const child = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(prefix), 'value-line'));
+    assert.deepEqual(child.ko, score.ko, id);
+    const path = [...prefix, ...child.trace.steps.map(step => step.point)];
+    const end = JSON.parse(wasm.preview_continuation(setup, JSON.stringify(path)));
+    assert.deepEqual(end.legal_moves, [], id);
+    assert.deepEqual(end.ko, score.ko, id);
+    const ruling = end.revisits.at(-1).ruling;
+    assert.deepEqual(child.trace.ruling, ruling, id);
+    if (ruling) assert(!score.ko[1].includes('/'), id);
+    score.lineRuling = ruling ?? null;
   }
   const url = `./examples/${id}.sgf`;
   const path = resolve(output, url);
@@ -279,7 +296,7 @@ for (const fixture of fixtures) {
   const { targets } = canonical;
   const [x, y] = [...targets[0]].map(c => c.charCodeAt(0) - 97);
   const entry = {
-    title, url, turn: canonical.turn, targets, target_color: canonical.board[y * canonical.size + x].color,
+    title, url, spec_version: specVersion, turn: canonical.turn, targets, target_color: canonical.board[y * canonical.size + x].color,
     result, ko, search_work,
     value_line: { url: `./examples/${lineFile}` },
     initial_values: { url: `./examples/${initialFile}` },

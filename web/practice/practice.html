@@ -72,14 +72,10 @@
   <!-- /play-controls -->
   <div class="practice-actions">
     <div id="msg" role="status"></div>
-    <div id="ko-hint" role="status" hidden><strong data-en="Hint">ヒント</strong><span data-en="A better ko is possible.">より良いコウがあります。</span></div>
     <details id="ko-details" hidden>
       <summary data-en="Details">詳細</summary>
-      <table aria-label="コウの評価値" data-en-label="Ko values">
-        <thead><tr><th scope="col">μ</th><th scope="col">ρ</th><th scope="col">β</th></tr></thead>
-        <tbody><tr><td></td><td></td><td></td></tr></tbody>
-      </table>
-      <div class="ruling" hidden></div>
+      <div class="ko-verdict"></div>
+      <div id="revisit-note"></div>
     </details>
     <button id="again" class="primary" hidden data-icon="next"><span data-en="Next problem">次の問題</span></button>
   </div>
@@ -91,14 +87,16 @@
 <p data-en="Choose Analyze to play both sides from the current position. Choose Practice to resume where you left off.">「解析」では現在の局面から黒白の両方を打てます。「練習」に戻ると、解析前の局面から再開します。</p>
 <!-- /HELP -->
 <script type="module">
-import { t } from '../../v2/i18n.js';
-import { boardCoordinate } from '../../v2/setup.js';
-import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKoTable, renderRuling, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../v2/analysis-ui.js';
-import { analysisLine } from '../../v2/practice/analysis.js';
-import '../../v2/icons.js';
-import { bindMobileLayout } from '../../v2/mobile.js';
+import { t } from '../../v3/i18n.js';
+import { boardCoordinate } from '../../v3/setup.js';
+import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKo, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../v3/analysis-ui.js';
+import { analysisLine } from '../../v3/practice/analysis.js';
+import '../../v3/icons.js';
+import { bindMobileLayout } from '../../v3/mobile.js';
 const puzzles = /* SETUPS */;
 const custom = puzzles.length === 0;
+const retired = /* RETIRED */;
+const rulesVersion = /* SPEC */;
 const site = /* SITE */;
 let span = /* WIDTH */ + 1;
 let rows = /* HEIGHT */ + 1;

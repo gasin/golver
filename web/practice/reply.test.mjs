@@ -9,6 +9,17 @@ import { moveEvaluation } from '../browser/move-evaluation.js';
 import { checkBook, loadBooks, serializeBooks } from './books.mjs';
 import { planReplies, practiceOrder, shortestLine } from './plan.mjs';
 import { blackChains } from './targets.mjs';
+import { checkRun } from './collection.mjs';
+
+test('reject old selections even with matching rules and three forced decisions', () => {
+  const run = {spec_version:'current', screen_revision:2, min_forced_decisions:3};
+  checkRun(run, 'current', 'corner4');
+  for (const screen_revision of [undefined, 1, '2', 3]) {
+    assert.throws(() => checkRun({...run, screen_revision}, 'current', 'corner4'), /screening revision/);
+  }
+  assert.throws(() => checkRun(run, 'other', 'corner4'), /rules version/);
+  assert.throws(() => checkRun({...run, min_forced_decisions:2}, 'current', 'corner4'), /threshold/);
+});
 
 test('practice marks each initial black chain once, comparison point first', () => {
   const board = [...'B..B' + 'B.B.' + '..BB' + 'W...'].map(color => ({color}));
@@ -22,9 +33,9 @@ function compile(tree) {
     : ['dd']);
 }
 
-test('accept all exact ties including pass and compare all five ko components', () => {
-  const same = {result: 'Ko', ko: ['0', '-1/2', '0', '0', '1/4']};
-  const worse = {result: 'Ko', ko: ['0', '-1/2', '0', '0', '-1/4']};
+test('accept all exact ties including pass and compare both ko components', () => {
+  const same = {result: 'Ko', ko: ['0', '-1/2']};
+  const worse = {result: 'Ko', ko: ['0', '-1']};
   const state = {
     ...same,
     initial: [['cc', same], ['dd', worse], ['pass', same]],
@@ -34,11 +45,12 @@ test('accept all exact ties including pass and compare all five ko components', 
   assert.throws(() => bestMoves({ ...state, initial: [], legal_moves: [null] }));
 });
 
-test('compare resistance before timing and after both means', () => {
+test('compare effective passes exactly before ko threats', () => {
   const ko = (...values) => ({result:'Ko', ko:values});
-  const delayed = ko('1/2', '1/2', '5/2', '-7/4', '1/4');
-  assert.ok(compareValues(delayed, ko('1/2', '1/2', '2', '1/4', '1/4')) > 0);
-  assert.ok(compareValues(delayed, ko('1/2', '1', '0', '0', '0')) < 0);
+  assert.throws(() => compareValues(ko('0','0','0','0','0'), ko('0','0')), /Invalid ko/);
+  assert.ok(compareValues(ko('5/4','-1'), ko('1','9')) > 0);
+  assert.ok(compareValues(ko('5/4','-1'), ko('5/4','0')) < 0);
+  assert.ok(compareValues(ko('9007199254740993/9007199254740992','0'), ko('1','1')) > 0);
 });
 
 test('maximize consecutive forced player moves, ignoring opponent width', () => {
@@ -109,16 +121,17 @@ test('only break ties by immediate settlement after a mistake, including a pass'
 
 test('reject a changed setup or a modified table and allow renumbering', () => {
   const positions = ['aa','bb'].map(id => ({id,sgf:'AB['+id+']',plan:{book:{'':[id]}}}));
-  const stored = JSON.parse(serializeBooks(positions, '2.0.0'));
-  assert.deepEqual(loadBooks([...positions].reverse(), stored, 'test', '2.0.0').aa, positions[0].plan);
-  assert.throws(() => loadBooks([{...positions[0],sgf:'changed'},positions[1]], stored, 'test', '2.0.0'));
-  for (const spec_version of [undefined, '1.0.0']) {
-    assert.throws(() => loadBooks(positions, {...stored, spec_version}, 'test', '2.0.0'), /Wrong rules/);
+  const stored = JSON.parse(serializeBooks(positions, '3.0.0'));
+  assert.deepEqual(loadBooks([...positions].reverse(), stored, 'test', '3.0.0').aa, positions[0].plan);
+  assert.throws(() => loadBooks([{...positions[0],sgf:'changed'},positions[1]], stored, 'test', '3.0.0'));
+  for (const spec_version of [undefined, '1.0.0', '2.0.0', '3.0.0-draft.1']) {
+    assert.throws(() => loadBooks(positions, {...stored, spec_version}, 'test', '3.0.0'), /Wrong rules/);
   }
   // Relabeling an old table cannot repair the digest.
-  assert.throws(() => loadBooks(positions, {...stored, spec_version:'3.0.0'}, 'test', '3.0.0'), /Stale/);
+  const old = JSON.parse(serializeBooks(positions, '3.0.0-draft.1'));
+  assert.throws(() => loadBooks(positions, {...old, spec_version:'3.0.0'}, 'test', '3.0.0'), /Stale/);
   stored.plans.aa.book[''] = [null];
-  assert.throws(() => loadBooks(positions, stored, 'test', '2.0.0'));
+  assert.throws(() => loadBooks(positions, stored, 'test', '3.0.0'));
 });
 
 test('replay all branches and require three unique player decisions, even after pass', () => {
@@ -194,9 +207,9 @@ test('analysis separates each reply without changing practice history or grading
 });
 
 test('analysis uses the same move colors as the solver for either side', () => {
-  const ko = {result:'Ko', ko:['0','1','0','0','0'], initial:[]};
+  const ko = {result:'Ko', ko:['0','1'], initial:[]};
   assert.equal(moveEvaluation(ko, ko, true), 'best');
-  assert.equal(moveEvaluation(ko, {result:'Ko', ko:['0','0','0','0','0']}, true), 'ko');
+  assert.equal(moveEvaluation(ko, {result:'Ko', ko:['0','0']}, true), 'ko');
   assert.equal(moveEvaluation({result:'Alive',initial:[]}, {result:'Alive'}, false), 'loss');
   assert.equal(moveEvaluation({result:'Dead',initial:[]}, {result:'Dead'}, true), 'loss');
   assert.equal(moveEvaluation({result:'Dead',initial:[]}, {result:'Dead'}, false), 'best');
@@ -232,7 +245,7 @@ test('analysis links restore one position per move without playing automatic rep
 test('only analysis accepts partial scores and orders them for the player to move', () => {
   const state = {
     turn: 'W', result: 'Unknown', initial: null, legal_moves: ['aa', 'ab', 'ac', null],
-    initial_progress: [['aa', {result:'Alive'}], ['pass', {result:'Ko', ko:['0','1','0','0','0']}],
+    initial_progress: [['aa', {result:'Alive'}], ['pass', {result:'Ko', ko:['0','1']}],
       ['ab', {result:'Dead'}]],
   };
   const partial = evaluatedMoves(state, 'B', true);

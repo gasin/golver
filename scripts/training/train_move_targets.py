@@ -9,10 +9,11 @@ from pathlib import Path
 
 import numpy as np
 
+from scripts.exact_values import parse_value
 from scripts.gotools_private import private_path, private_root
 
 from . import train_board_order as CNN
-HEADER = b"golver-private-gotools\nspec-move-targets-v2\n"
+HEADER = b"golver-private-gotools\nspec-move-targets-v3\n"
 CHANNELS, HIDDEN, PHASES = CNN.CHANNELS, CNN.HIDDEN, CNN.PHASES
 
 
@@ -38,6 +39,9 @@ def dataset(directory, split, outcome_only=False):
                 offset, count = case["offset"], case["moves"]
                 # The parent needs an exact value to label whether a move achieves its optimum.
                 given = [row for row in values[offset:offset + count] if row[5] != "-"]
+                for row in given:
+                    parse_value(row[5])
+                    parse_value(row[6])
                 if given:
                     rows.extend(given)
                     weights.extend([1 / np.sqrt(len(given))] * len(given))

@@ -24,8 +24,8 @@
     </details>
     <details>
       <summary data-en="Passes and ko threats">パスとコウ材</summary>
-      <p data-en="A pass represents a move elsewhere. An immediate ko recapture costs one ko threat.">パスは局所の外に一手打つことを表します。コウをすぐに取り返すと、コウ材を 1 つ使います。</p>
-      <p data-en="Compare μ, then ρ, then β. Both pairs list passes before ko threats. The defender prefers the higher value at the first difference.">コウは μ、ρ、β の順に比べます。μ と β はそれぞれパス、コウ材の順です。最初に差がついた値が大きいほど守り側に有利です。</p>
+      <p data-en="A pass represents a move elsewhere.">パスは局所の外に一手打つことを表します。</p>
+      <p data-en="An immediate ko recapture costs one ko threat.">コウはすぐに取り返すと、コウ材を 1 つ使います。</p>
     </details>
     <details>
       <summary data-en="Repeated positions">同じ局面に戻ったとき</summary>
@@ -33,9 +33,9 @@
       <ol>
         <li data-en="The player with more passes wins.">パスの回数が多い側の勝ちです。</li>
         <li data-en="If tied, whoever used fewer ko threats wins.">同じなら、使ったコウ材が少ない側の勝ちです。</li>
-        <li data-en="If both spent the same nonzero number of ko threats, the result is ko with ρ = 0.">双方がコウ材を使い、その数が同じならコウ（ρ = 0）です。</li>
+        <li data-en="If both spent the same nonzero number of ko threats, the result is ko.">双方がコウ材を使い、その数が同じならコウです。</li>
         <li data-en="With no ko threats and no passes, the group lives.">コウ材もパスもなければ生きです。</li>
-        <li data-en="Otherwise the solver evaluates the pass loop automatically. Open the ruling details to see why.">万年コウのように、双方が同じ回数パスし、コウ材を使わなかった場合は「万年判定」を行います。</li>
+        <li data-en="Otherwise the solver evaluates the pass loop automatically. Expand a ko result to see the adjustment.">万年コウのように、双方が同じ回数パスし、コウ材を使わなかった場合は「万年判定」を行います。</li>
       </ol>
       <p>Golver {{GOLVER_VERSION}} · tsumego-spec {{SPEC_VERSION}}</p>
     </details>

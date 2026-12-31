@@ -6,7 +6,7 @@ use super::{dfpn::Question, Bits, Grid, Move, Position, Side, Value};
 pub(super) const BINS: usize = 3;
 pub(super) const CELLS: usize = BINS * BINS;
 pub(super) const CHANNELS: usize = 6;
-const HEADER: &[u8] = b"golver-private-gotools\nspec-board-order-pairs-v2\n";
+const HEADER: &[u8] = b"golver-private-gotools\nspec-board-order-pairs-v3\n";
 const EQUAL_VALUE_COST: u8 = 3;
 const EQUAL_CUTOFF_COST: u8 = 4;
 

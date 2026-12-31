@@ -9,11 +9,12 @@ from pathlib import Path
 
 import numpy as np
 
+from scripts.exact_values import parse_value
 from scripts.gotools_private import private_path, private_root
 
 from . import train_move_targets as POINTWISE
 CNN = POINTWISE.CNN
-HEADER = b"golver-private-gotools\nspec-move-values-scalar-v2\n"
+HEADER = b"golver-private-gotools\nspec-move-values-scalar-v3\n"
 CHANNELS, HIDDEN, PHASES = CNN.CHANNELS, CNN.HIDDEN, CNN.PHASES
 
 
@@ -49,6 +50,7 @@ def value_rows(directory, split, limit=None):
             for row in given:
                 if len(row) != 21:
                     raise ValueError(f"invalid value row in {shard.name}")
+                parse_value(row[7])
                 key = (row[2], row[4], *row[8:14])
                 if key not in local_groups:
                     local_groups[key] = group_count

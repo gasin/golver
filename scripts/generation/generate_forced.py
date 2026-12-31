@@ -7,13 +7,33 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from ..exact_values import SPEC_VERSION, parse_value
 from .generate_tsumego import build, points, positions, sgf
+
+
+def check_solver(cli):
+    version = subprocess.check_output([cli.resolve(), '--version'], text=True).strip()
+    if not version.endswith(f'(tsumego-spec {SPEC_VERSION})'):
+        raise ValueError(f'incompatible solver: {version}')
+
+
+def scored_row(text):
+    row = json.loads(text)
+    if row.get('spec_version') != SPEC_VERSION:
+        raise ValueError('missing or incompatible spec_version, rescore the input diagrams')
+    parse_value(row['value'])
+    for branch in row.get('refutations', {}).values():
+        parse_value(branch['value'])
+        for value in branch['replies'].values():
+            parse_value(value)
+    return row
 
 
 def parse_line(text):
     header, *rows, end = text.splitlines()
     info = dict(x.split('=') for x in header.split())
     steps = []
+    parse_value(info['value'])
     score = int(info['score'])
     for i, row in enumerate(rows):
         label, move, legal, *items = row.split()
@@ -48,6 +68,8 @@ def parse(text, refutations=False):
         header, body = branch.split('\n', 1)
         move, value, score, *items = header.split()
         replies = dict(w.split('=') for w in items)
+        for reply in replies.values():
+            parse_value(reply)
         line = parse_line(f'{value} {score}\n{body}')
         if (move in lines or move == 'pass' or line['value'] == result['value']
                 or line['score'] and (len(replies) != line['steps'][0]['legal']
@@ -135,7 +157,7 @@ def score_one(task):
     result = parse(proc.stdout, refutations)
     if result is None:
         return 'unknown', item
-    return 'scored', dict(item, **result, sgf=sgf(item))
+    return 'scored', dict(item, **result, sgf=sgf(item), spec_version=SPEC_VERSION)
 
 
 def neighbors(item, edit_black=False):
@@ -214,6 +236,7 @@ def main():
         p.error('invalid empty-point range or negative counter count')
     if min(args.budget, args.count, args.workers) < 1:
         p.error('expected positive count, workers and budget')
+    check_solver(args.cli)
     args.output.mkdir(parents=True)
     seen, kept, counts = set(), [], Counter()
     def tasks():
@@ -250,7 +273,7 @@ def main():
     with (args.output/'puzzles.jsonl').open('x') as f:
         for item in kept:
             print(json.dumps(item, separators=(',', ':')), file=f)
-    meta = dict(inputs=len(seen), kept=len(kept), counts=counts, budget=args.budget,
+    meta = dict(spec_version=SPEC_VERSION, inputs=len(seen), kept=len(kept), counts=counts, budget=args.budget,
                 seed=args.seed if not args.pool else None, simple=args.simple, neighbors=args.neighbors)
     if args.min_empty or args.max_empty is not None or args.min_counters:
         meta.update(min_empty=args.min_empty, max_empty=args.max_empty, min_counters=args.min_counters)

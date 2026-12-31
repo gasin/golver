@@ -19,6 +19,8 @@ summary {cursor:pointer}
 #msg.bad { background:#f8e2d9; color:#812c1b }
 #msg:empty {display:none}
 #msg.variation {background:#e9ecec; color:#354447}
+#msg .ko-threats {color:inherit}
+#revisit-note {white-space:pre-line}
 main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px}
 .pager {margin-bottom:12px}
 .pager button, .pager select, #controls button {min-height:44px}
@@ -28,15 +30,8 @@ main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px}
 #play-bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 #practice-count { font-size: .85rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 #pass-note:not(:empty) { margin-left: .5em; font-weight: 600; }
-#ko-hint {font-size:14px; color:#394e46}
-#ko-hint strong {margin-right:10px}
 #ko-details {margin:6px 0 0; color:#294b41}
 #ko-details summary {line-height:44px; font-weight:600}
-#ko-details table {width:100%; border-spacing:0; text-align:center; font-variant-numeric:tabular-nums;
-  background:#fff; border:1px solid #d3ded6; border-radius:10px; overflow:hidden}
-#ko-details th, #ko-details td {padding:7px 3px}
-#ko-details tbody td {border-top:1px solid #e2e8e3}
-#ko-details thead {background:#e6ede4}
 #controls button:not([hidden]) {display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap}
 @media (min-width:48rem) {
   #controls button {font-size:.875rem; padding:.4rem .55rem}

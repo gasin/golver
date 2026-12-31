@@ -1,6 +1,6 @@
 // Build the static site, refresh offline replies, or package a generator run.
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { practiceOrder } from './plan.mjs';
@@ -10,7 +10,7 @@ const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const json = data => JSON.stringify(data).replaceAll('<', '\\u003c');
 const escape = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 
-const [arg, target] = process.argv.slice(2);
+const [arg, target, output] = process.argv.slice(2);
 const site = arg === '--site';
 
 // Share the board, controls and dialogs across the solver and practice builds.
@@ -34,7 +34,7 @@ function boardPage(template, about = '') {
     .replace(/ *<!-- ABOUT -->\n/, () => about ? '      ' + about + '\n' : ''));
 }
 
-function page(collection, positions) {
+function page(collection, positions, retired = []) {
   // Keep the ordering data offline.
   const ordered = practiceOrder(positions).map(({plan, ...puzzle}) =>
     ({...puzzle, plan: {spec_version: wasm.spec_version(), value: plan.value, book: plan.book}}));
@@ -44,6 +44,8 @@ function page(collection, positions) {
   }
   return html
     .replace('/* SITE */',String(site))
+    .replace('/* SPEC */',json(wasm.spec_version()))
+    .replace('/* RETIRED */',()=>json(retired))
     .replaceAll('TITLE_JA',()=>escape(collection.title.ja))
     .replaceAll('TITLE_EN',()=>escape(collection.title.en))
     .replace('/* PLAY */', () => read('play.js'))
@@ -77,7 +79,15 @@ function buildSite(wasm, root) {
     assert.notEqual(id, 'play');
     const puzzles = replayCollection(wasm, collection);
     mkdirSync(join(out,id),{recursive:true});
-    writeFileSync(join(out,id,'index.html'),page(collection,puzzles));
+    const archive = new URL('../../collections/'+id+'/retired.json', import.meta.url);
+    const retired = existsSync(archive) ? JSON.parse(readFileSync(archive, 'utf8')) : [];
+    const ids = new Set(puzzles.map(p => p.id));
+    for (const {id, sgf} of retired) {
+      assert(!ids.has(id), id);
+      ids.add(id);
+      wasm.preview_sgf(sgf, undefined, false);
+    }
+    writeFileSync(join(out,id,'index.html'),page(collection,puzzles,retired));
     cards.push(`<a class="collection" href="./${id}/"><strong data-en="${escape(title.en)}">${escape(title.ja)}</strong><span data-en="${puzzles.length} problems">${puzzles.length}問</span></a>`);
     console.log(`Replayed ${puzzles.length} ${id} reply tables in Wasm`);
   }
@@ -85,10 +95,9 @@ function buildSite(wasm, root) {
 }
 
 // Single-file review embeds the worker, Wasm, styles and notices for file://.
-function buildReview(wasm, binary, dir, target) {
-  const {collection, positions} = reviewRun(wasm, dir);
+function buildReview(binary, {collection, positions}, target) {
   const worker = [
-    read('../dist-static/v2/wasm/tsumego_wasm.js').split('async function __wbg_init(')[0],
+    read('../dist-static/v3/wasm/tsumego_wasm.js').split('async function __wbg_init(')[0],
     read('../browser/initial-values.js'),read('../browser/practice-reply.js'),
     read('../browser/move-evaluation.js'),read('analysis.js'),read('../browser/practice-evaluation.js'),read('worker.js'),
   ].join('\n').replace(/^import .* from .*;$/gm,'').replace(/^export /gm,'')
@@ -98,25 +107,28 @@ function buildReview(wasm, binary, dir, target) {
     .replace(/<link rel="stylesheet".*$/gm,'')
     .replace('</head>',()=>`<style>${read('../browser/style.css')}\n${read('practice.css')}</style></head>`)
     .replace('<a href="./../../">golver</a>', 'golver')
+    .replace('id="mobile-home" href="./../../"', 'id="mobile-home" hidden')
     .replace('<script type="module">',()=>`<template id="license-notices"><pre>${escape(read('../../LICENSE'))}</pre>${notices.slice(notices.indexOf('>')+1)}</template><script>`)
-    .replace("import { t } from '../../v2/i18n.js';",()=>read('../browser/i18n.js').replace(/^export /gm,'')
+    .replace("import { t } from '../../v3/i18n.js';",()=>read('../browser/i18n.js').replace(/^export /gm,'')
       .replace("navigator.language.startsWith('ja') ? 'ja' : 'en'", "'ja'")
       .replace("history.replaceState(null, '', url);", "if (location.protocol.startsWith('http')) window.history.replaceState(null, '', url);"))
-    .replace("import '../../v2/icons.js';", () => read('../browser/icons.js'))
-    .replace("import { boardCoordinate } from '../../v2/setup.js';", () => read('../browser/setup.js').replace(/^export /gm,''))
-    .replace(/^import .* from '..\/..\/v2\/analysis-ui.js';$/m, () => read('../browser/analysis-ui.js')
+    .replace("import '../../v3/icons.js';", () => read('../browser/icons.js'))
+    .replace("import { boardCoordinate } from '../../v3/setup.js';", () => read('../browser/setup.js').replace(/^export /gm,''))
+    .replace(/^import .* from '..\/..\/v3\/analysis-ui.js';$/m, () => [read('../browser/ko-display.js'), read('../browser/analysis-ui.js')].join('\n')
       .replace(/^import .*;$/gm,'').replace(/^export /gm,''))
-    .replace("import { analysisLine } from '../../v2/practice/analysis.js';", () => read('analysis.js').replace(/^export /gm,''))
-    .replace("import { bindMobileLayout } from '../../v2/mobile.js';", () => read('../browser/mobile.js').replace(/^export /gm,''))
-    .replace("new Worker('../../v2/practice/worker.js', {type:'module'})", "new Worker(workerUrl)")
+    .replace("import { analysisLine } from '../../v3/practice/analysis.js';", () => read('analysis.js').replace(/^export /gm,''))
+    .replace("import { bindMobileLayout } from '../../v3/mobile.js';", () => read('../browser/mobile.js').replace(/^export /gm,''))
+    .replace("new Worker('../../v3/practice/worker.js', {type:'module'})", "new Worker(workerUrl)")
     .replace('const puzzles =',()=>`const workerUrl = URL.createObjectURL(new Blob([${json(worker)}],{type:'text/javascript'}));\nconst puzzles =`);
   writeFileSync(target,html);
 }
 
 const check = arg === '--check-openings' || arg === '--check-replies';
-if (!target && !check) throw new Error('Usage: build.mjs --check-openings [COLLECTION] | --check-replies [COLLECTION] | --site STATIC_DIR | --plans COLLECTION | CORNER_RUN OUTPUT.html');
+if ((!target && !check) || (arg === '--offline' && !output)) {
+  throw new Error('Usage: build.mjs --check-openings [COLLECTION] | --check-replies [COLLECTION] | --site STATIC_DIR | --plans COLLECTION | --offline COLLECTION OUTPUT.html | CORNER_RUN OUTPUT.html');
+}
 const root = resolve(site ? target : 'web/dist-static');
-const runtime = join(root, 'v2');
+const runtime = join(root, 'v3');
 const wasm = await import(pathToFileURL(join(runtime, 'wasm/tsumego_wasm.js')));
 const binary = readFileSync(join(runtime, 'wasm/tsumego_wasm_bg.wasm'));
 const memory = check ? new WebAssembly.Memory({initial: 544, maximum: 4096}) : undefined;
@@ -145,10 +157,16 @@ if (site) {
       console.log('Checked', checkOpenings(wasm, collection), collection.id, 'openings');
     }
   }
-} else if (arg === '--plans') {
+} else if (arg === '--plans' || arg === '--offline') {
   const collection = catalog().find(c => c.id === target);
   assert(collection, 'Unknown collection '+target);
-  console.log('Planned', compileReplies(wasm, collection), target, 'problems');
+  if (arg === '--plans') {
+    console.log('Planned', compileReplies(wasm, collection), target, 'problems');
+  } else {
+    const positions = replayCollection(wasm, collection);
+    buildReview(binary, {collection, positions}, output);
+    console.log('Packaged', positions.length, target, 'problems');
+  }
 } else {
-  buildReview(wasm, binary, arg, target);
+  buildReview(binary, reviewRun(wasm, arg), target);
 }

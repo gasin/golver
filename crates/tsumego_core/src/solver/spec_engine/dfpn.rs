@@ -117,7 +117,7 @@ struct Frame {
     choice: usize,
     second: u64,
     // A refuted choice can only be the losing endpoint or a ko bound.
-    // Leave the endpoint implicit rather than carrying four fractions in
+    // Leave the endpoint implicit rather than carrying two fractions in
     // every suspended frame. The witness still records the first loss.
     best: Option<Box<Value>>,
     witness: Option<Move>,

@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from .generate_forced import score_one
+from .generate_forced import check_solver, score_one, scored_row
 from .generate_tsumego import adjacent, chains, coord, coords, points
 
 
@@ -162,7 +162,7 @@ def main():
     args = parser.parse_args()
     if args.merge_after_first:
         with args.input.open() as src, args.output.open('x') as out:
-            for item in merge_after_first(map(json.loads, src)):
+            for item in merge_after_first(map(scored_row, src)):
                 print(json.dumps(item), file=out)
         return
     if args.cli is None or args.budget is None:
@@ -170,6 +170,7 @@ def main():
     if min(args.budget, args.workers) <= 0:
         parser.error('budget and workers must be positive')
 
+    check_solver(args.cli)
     with ProcessPoolExecutor(args.workers) as pool:
         def score(rows):
             tasks = [(args.cli.resolve(), r, args.budget, False) for _, r in rows]
@@ -177,7 +178,7 @@ def main():
                 yield q, status, result
 
         with args.input.open() as src, args.output.open('x') as out:
-            for r in map(json.loads, src):
+            for r in map(scored_row, src):
                 if args.exclude_replaceable:
                     if has_replaceable_stone(r, score):
                         continue

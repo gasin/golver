@@ -25,43 +25,6 @@ pub(super) fn solve(game: &Game, moves: &[Play], mode: OutputMode, budget: u64) 
     Ok(solution)
 }
 
-// Follow every value-preserving branch, including ties, with the original history.
-pub(super) fn short_finish(
-    game: &Game,
-    path: &mut Vec<Play>,
-    value: Value,
-    budget: u64,
-) -> Check<bool> {
-    if path.len() == 3 {
-        return Ok(game
-            .continue_after(path, budget, None)?
-            .legal_moves
-            .is_empty());
-    }
-    let s = solve(game, path, OutputMode::InitialValues, budget)?;
-    if s.value != value {
-        return Err("continuation value changed");
-    }
-    if s.initial.is_empty() {
-        return Ok(true);
-    }
-    if !s.initial.iter().any(|&(_, v)| v == value) {
-        return Err("missing optimal move");
-    }
-    for (m, v) in s.initial {
-        if v != value {
-            continue;
-        }
-        path.push(m);
-        let found = short_finish(game, path, value, budget)?;
-        path.pop();
-        if found {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 pub(super) fn same_opening(s: &Solution, answer: Point, value: Value) -> bool {
     s.value == value
         && s.initial
@@ -111,9 +74,6 @@ pub(super) fn assess(shape: Shape, args: &Args) -> Check<Decision> {
     let (answer, value, mistakes) = (opening.answer, opening.value, opening.mistakes);
     if mistakes.is_empty() {
         return Ok(Decision::Reject("obvious"));
-    }
-    if short_finish(&game, &mut vec![Some(answer)], value, budget)? {
-        return Ok(Decision::Reject("short"));
     }
     if answer.x < 4 {
         if let Some(crop) = shape.cropped() {

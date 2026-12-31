@@ -46,7 +46,7 @@ struct Preview {
     move_points: Option<Vec<String>>,
     sgf: String,
     result: Option<&'static str>,
-    ko: Option<[String; 5]>,
+    ko: Option<[String; 2]>,
     initial: Option<Vec<(String, ValueSummary)>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     initial_progress: Vec<(String, ValueSummary)>,
@@ -61,7 +61,7 @@ struct Preview {
 #[derive(Serialize)]
 struct ValueSummary {
     result: &'static str,
-    ko: Option<[String; 5]>,
+    ko: Option<[String; 2]>,
 }
 
 #[derive(Serialize)]

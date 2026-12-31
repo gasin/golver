@@ -212,13 +212,7 @@ pub(super) fn tiny_loop(grid: &Grid, p: Position, base: Value) -> Value {
     match d {
         -1 => Value::Dead,
         LIVE => Value::Alive,
-        _ => {
-            let Value::Ko(mut coef) = base else {
-                unreachable!()
-            };
-            coef[2] = Rat::new(i128::from(a.max(0)) + i128::from(d), 2);
-            Value::Ko(coef)
-        }
+        _ => base.with_quarters(i128::from(a.max(0)) + i128::from(d)),
     }
 }
 

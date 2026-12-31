@@ -1,31 +1,20 @@
 {
   "all_initial_chains": true,
-  "budget": 10000000,
+  "budget": 50000000,
   "counts": {
-    "converging": 10,
-    "early_choice": 501,
-    "included": 93,
-    "joint_opening_changed": 276,
-    "kept": 1287,
-    "no_unique_placement": 137352,
-    "obvious": 13547,
-    "replaceable": 1598,
-    "same_as_4x4": 289,
-    "short": 87
+    "early_choice": 10,
+    "included": 55,
+    "kept": 1215,
+    "no_unique_placement": 3,
+    "obvious": 4
   },
-  "max_stones": 7,
   "min_forced_decisions": 3,
-  "min_stones": 7,
-  "offset": 0,
-  "positions": 155040,
+  "positions": 1287,
   "require_same_joint_opening": true,
-  "retry": {
-    "budget": 50000000,
-    "positions": 12,
-    "verify_budget": 100000000
-  },
-  "shapes": 77520,
-  "total_shapes": 77520,
-  "verify_budget": 50000000,
-  "width": 5
+  "scope": "existing_puzzles",
+  "screen_revision": 2,
+  "spec_version": "3.0.0",
+  "verify_budget": 100000000,
+  "width": 5,
+  "source_revision": "db61fbadf6b598b75d58fa8c888db9e4b884cfe6"
 }

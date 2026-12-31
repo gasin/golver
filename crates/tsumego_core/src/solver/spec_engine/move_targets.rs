@@ -6,8 +6,8 @@ use super::{
     Side, Value,
 };
 
-const HEADER: &[u8] = b"golver-private-gotools\nspec-move-targets-v2\n";
-const VALUES_HEADER: &[u8] = b"golver-private-gotools\nspec-move-values-v2\n";
+const HEADER: &[u8] = b"golver-private-gotools\nspec-move-targets-v3\n";
+const VALUES_HEADER: &[u8] = b"golver-private-gotools\nspec-move-values-v3\n";
 
 #[derive(Clone, Copy)]
 struct Target {

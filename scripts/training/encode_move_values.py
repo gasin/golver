@@ -9,31 +9,20 @@ import gzip
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import tempfile
 
+from scripts.exact_values import SPEC_VERSION, parse_value
 from scripts.gotools_private import private_path, private_root
 
-RAW_HEADER = b"golver-private-gotools\nspec-move-values-v2\n"
-ENCODED_HEADER = b"golver-private-gotools\nspec-move-values-scalar-v2\n"
+RAW_HEADER = b"golver-private-gotools\nspec-move-values-v3\n"
+ENCODED_HEADER = b"golver-private-gotools\nspec-move-values-scalar-v3\n"
 SPLITS = ("train", "dev", "test")
-ZERO_KO = (Fraction(0),) * 5
-RATIONAL = re.compile(r"-?\d+(?:/[1-9]\d*)?")
+ZERO_KO = (Fraction(0),) * 2
 PLANES = ("attack", "defense", "move_domain", "objectives", "ko_ban", "on_board")
 COLUMNS = ("width", "height", "before_phase", "after_phase", "ply", "move", "paid_ko",
            "exact_value", *(f"{side}_{plane}" for side in ("before", "after") for plane in PLANES),
            "defense_score")
-
-
-def parse_value(value):
-    if value in ("Alive", "Dead"):
-        return value
-    if value.startswith("Ko(") and value.endswith(")"):
-        coordinates = value[3:-1].split(",")
-        if len(coordinates) == len(ZERO_KO) and all(RATIONAL.fullmatch(x) for x in coordinates):
-            return tuple(Fraction(x) for x in coordinates)
-    raise ValueError(f"invalid exact move value: {value!r}")
 
 
 def ko_anchors(values):
@@ -169,7 +158,7 @@ def encode(directory):
                               "source_count": len(shapes[split])}
         if any(shapes[a] & shapes[b] for i, a in enumerate(SPLITS) for b in SPLITS[i + 1:]):
             raise ValueError("source shapes appear in more than one split")
-        metadata = {"columns": COLUMNS, "perspective": "defense", "dead": 0, "alive": 1, "neutral_ko": 0.5,
+        metadata = {"spec_version": SPEC_VERSION, "columns": COLUMNS, "perspective": "defense", "dead": 0, "alive": 1, "neutral_ko": 0.5,
                     "training_distinct_ko_values": len(training_ko),
                     "lexicographic_ko_anchors": [list(map(str, k)) for k in anchors],
                     "splits": summary}

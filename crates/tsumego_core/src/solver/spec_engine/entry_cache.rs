@@ -58,7 +58,7 @@ impl EntryCache {
             Bound::Upper(relative)
         };
         let prior = if let Some(node) = p.node {
-            // Store an outcome byte per node instead of five fractions.
+            // Store an outcome byte per node instead of two fractions.
             if matches!(value, Value::Dead | Value::Alive) {
                 let winner = if value == Value::Dead {
                     Side::Attack

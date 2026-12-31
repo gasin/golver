@@ -1,14 +1,18 @@
 # Solver benchmarks
 
-The [public suite](../../fixtures/benchmarks/spec-v2.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [baseline](spec-v2-three-modes.json) records results from commit `1fb6bdf` with the bundled model and a release build. It is a historical reference, so the current version may visit fewer or more positions.
+The [public suite](../../fixtures/benchmarks/spec-v3.json) contains 21 positions. CI runs each position in three modes with a budget of ten million evaluations per run. The [v3 baseline](spec-v3-three-modes.json) records three timed runs after warm-up at `7c88136`. The [migration guide](../V3_MIGRATION.md) identifies the published reference data and board revision.
 
-| Output requested | Complete positions | Total evaluations |
-| --- | ---: | ---: |
-| Value | 21/21 | 121,742 |
-| Value and one optimal line | 21/21 | 168,086 |
-| All legal first moves | 21/21 | 371,198 |
+## Migration comparison
 
-The [v1 snapshot](spec-v1-three-modes.json) remains available for historical comparisons. The input diagrams are unchanged. Compare v2 runs against the v2 baseline. The baseline predates the final specification revision.
+Both release builds used Rust 1.94.0, the same input SGFs and the bundled CNN. The v2 column is a fresh run of the base solver at `db61fba`. Both builds completed every case. The table measures search work under each scoring rule. Machine load varied during the runs, so the timings should be measured again for a speed comparison.
+
+| Output requested | Complete per build | v2 evaluations | v3 evaluations | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Value | 21/21 | 110,923 | 114,650 | +3.4% |
+| Value and one optimal line | 21/21 | 131,813 | 135,566 | +2.8% |
+| All legal first moves | 21/21 | 327,743 | 315,092 | −3.9% |
+
+The [v1](spec-v1-three-modes.json) and [v2](spec-v2-three-modes.json) snapshots retain their original historical results. Use the corresponding checkout to interpret earlier formats. CI compares exact values only within a single rules version.
 
 See [wall-reply pruning](wall-dame.md) for a comparison of D4 and D5 against the same solver with both rules disabled.
 
@@ -21,14 +25,14 @@ out=$(mktemp -d) &&
   revision=$(git rev-parse HEAD) &&
   cargo build --release --locked -p tsumego_cli &&
   python3 -m scripts.benchmarks.spec_benchmark run --solver-revision "$revision" --runs 1 --output "$out/candidate.json" &&
-  python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v2-three-modes.json "$out/candidate.json"
+  python3 -m scripts.benchmarks.spec_benchmark compare docs/benchmarks/spec-v3-three-modes.json "$out/candidate.json"
 ```
 
 The runner hashes the executable before and after measurement. With `--solver /path/to/tsumego_cli`, pass the full commit ID from **that build** as `--solver-revision`. This ID is caller-supplied. Omit it for an unknown or uncommitted build to record `solver_revision: null`. The binary hash remains available. CI supplies the commit it builds.
 
 `checkout_revision`, `checkout_dirty` and `runner_rustc` describe the measurement environment. Older snapshots used the checkout HEAD as `solver_revision` even for external executables. Check their binary hashes before attributing results to a commit.
 
-Compare exact values, including all five ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.
+Compare exact values, including both ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.
 
 For browser measurements, keep the Chromium version and Wasm memory limit fixed. Compare completion counts and timings for positions completed by both builds.
 
@@ -49,10 +53,10 @@ Choose `--mode value`, `value-line` or `initial-values`. Default `all` matches C
 | `median_ms` | Median solve time per position and mode excluding input, model loading, setup and formatting |
 | `peak_rss_kib` | Linux process `VmHWM` per case and maximum across the suite |
 
-For search changes match input SHA-256, specification commit, budget and CNN settings. Compare ko using all five exact fractions.
+For search changes match input SHA-256, specification commit, budget and CNN settings. Compare ko using both exact fractions.
 
 - Exit 1 signals changed established values or first moves, lost values or incomplete previously complete output. Line, invalidation and terminal reason changes appear separately.
-- Exit 2 signals incompatible budgets, inputs, modes or CNN settings. Compare time and memory under identical conditions and run counts.
+- Exit 2 signals incompatible rules versions, budgets, inputs, modes or CNN settings. Compare time and memory under identical conditions and run counts.
 - For specification changes record `run --spec-revision <commit>`, compare semantics on identical inputs and save the new baseline with the revision. Version the suite when changing inputs.
 
 Compare timing and RSS separately for cases complete on both versions, unresolved on both, or established but missing detail on both. Check changed cases individually. Use suite RSS if older snapshots lack per-case data.

@@ -1,6 +1,6 @@
 # Search algorithm
 
-The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. This branch implements tsumego-spec 2.0.0. See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
+The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. See the [v3 migration guide](V3_MIGRATION.md) for changes in ko scoring. See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
 
 ## Entry points
 
@@ -51,7 +51,7 @@ Run the [life and death checks](TERMINAL.md) first. During move generation, comp
 
 ### Resource balances
 
-Each resource has its own event sequence. An ordinary placement contributes to neither. See [storage](SEARCH_DATA.md#history-and-resources) and the [derivation of μ and β](https://gasin.github.io/tsumego-spec/v2/valuation.html).
+Each resource has its own event sequence. An ordinary placement contributes to neither. See [storage](SEARCH_DATA.md#history-and-resources) for the long-run mean of each running balance.
 
 | Event | Defender | Attacker |
 | --- | ---: | ---: |
@@ -81,7 +81,11 @@ First allow only the attacker to spend ko threats. δ is zero for a forced captu
 
 The zero-delay row tests the specification's **Kill(d)**. The attacker must force capture without paying for every finite window in which the defender may pay. The window counts both players' moves, including passes. Equivalently, the defender must have no way to force escape from the zero-delay region while only the defender may pay. This lets the solver test Kill without enumerating window lengths.
 
-Order ko results by (μp, μk, ρ, βp, βk). The μ and β components come from the main line alone. [DFPN](../crates/tsumego_core/src/solver/spec_engine/rho/reach.rs) shares board IDs and certified proofs with the main search. Lazy bounds can settle a comparison. Replay requires an exact ruling. A back edge or an interrupted proof cannot certify infinite delay.
+Order ko results lexicographically by **(U, μk)** with **U = μp + ρ/2**. The two means use the main line alone. A finite positive ruling adds (δ(a) + δ(d)) / 4 once. A balanced paid cycle and an escape at delay zero leave U = μp. Equal pairs share the same value regardless of the ruling or the selected line.
+
+With known positive finite δ(d), passing gives 0 ≤ δ(a) ≤ δ(d). Shift μp by δ(d)/4 for a lower bound and δ(d)/2 for an upper bound. Both bounds retain μk. If capture without payment fails, a positive finite delay contributes at least 1/4 and infinite delay gives life. A lower bound can prove a threshold and an upper bound can refute one. For a strict threshold, equality refutes it. The solver requests an exact ruling when the known bounds do not decide the comparison. It does not infer a delay from cache size.
+
+[DFPN](../crates/tsumego_core/src/solver/spec_engine/rho/reach.rs) shares board IDs and certified proofs with the main search. Lazy bounds can settle a comparison. Replay requires an exact ruling. A back edge or an interrupted proof cannot certify infinite delay.
 
 ### Auxiliary search
 

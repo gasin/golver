@@ -27,15 +27,6 @@ details.ontoggle = () => {
   } catch { /* Keep the in-page preference when storage is unavailable. */ }
 };
 
-function showVerdictDetails(current) {
-  const value = current?.value;
-  const ruling = current?.revisits?.at(-1)?.ruling;
-  const ko = value?.[0] === 'Ko' ? value.slice(1) : null;
-  details.hidden = !ko && !ruling;
-  renderKoTable(details.querySelector('table'), ko);
-  renderRuling(details.querySelector('.ruling'), ruling, ko?.[2]);
-}
-
 function select(n, shared) {
   announce('');
   stopWorker();
@@ -63,14 +54,13 @@ function stopWorker() {
 function requestPosition(request) {
   if (!worker) {
     worker = createWorker();
-    request = {...request, sgf:puzzle.sgf, setup:puzzle.setup, plan:puzzle.plan,
-      initialValue:history[0].current?.value};
+    request = {...request, specVersion:rulesVersion, sgf:puzzle.sgf, setup:puzzle.setup, plan:puzzle.plan};
   }
   worker.postMessage(request);
 }
 
 function createWorker() {
-  const w = new Worker('../../v2/practice/worker.js', {type:'module'});
+  const w = new Worker('../../v3/practice/worker.js', {type:'module'});
   w.onmessageerror = w.onerror = () => { if (worker === w) error(); };
   let replyReady;
   w.onmessage = async ({data}) => {
@@ -150,15 +140,11 @@ function play(move) {
   requestPosition({moves:next,afterMistake:line().at(-1).wrong,analysis:analysis?.id});
 }
 
-function verdict(current, solved, variation) {
-  const judge = variation ? '' : solved ? t('正解 ','Correct · ') : t('不正解 ','Incorrect · ');
-  const text = judge+outcome(current.value[0]);
-  const event = current.revisits?.at(-1);
-  if (!event) return text;
-  if (event.ruling) return text + t('（万年判定）', ' (pass loop ruling)');
-  const earlier = event.first_seen_at ? event.first_seen_at+'手目' : '初期局面';
-  const back = event.first_seen_at ? 'after move '+event.first_seen_at : 'at the start';
-  const line = text+t('（'+earlier+'再訪）',' (repeat of position '+back+')');
+function revisitNote(event) {
+  const move = event.first_seen_at;
+  const line = move
+    ? t(move+'手目の局面に戻りました。', 'The position after move '+move+' repeated.')
+    : t('初期局面に戻りました。', 'The starting position repeated.');
   const n = event.balance;
   const black = defender === 'B' ? n : -n;
   if (event.reason==='pass_balance') {
@@ -170,6 +156,17 @@ function verdict(current, solved, variation) {
       (black>0?'White':'Black')+' used '+Math.abs(n)+' more ko threat'+(Math.abs(n)===1?'':'s')+'.');
   }
   return line;
+}
+
+function renderVerdict(current, graded, solved) {
+  const msg = el('msg');
+  const event = current?.revisits?.at(-1);
+  const ko = current?.value[0] === 'Ko' ? current.value.slice(1) : null;
+  msg.textContent = !graded ? '' : solved ? t('正解 ', 'Correct · ') : t('不正解 ', 'Incorrect · ');
+  if (current && !ko) msg.append(outcome(current.value[0]));
+  renderKo(details.querySelector('.ko-verdict'), ko, defender, event?.ruling ?? null, msg);
+  el('revisit-note').textContent = event ? revisitNote(event) : '';
+  details.hidden = !ko && !event;
 }
 
 function renderStatus(current, moves, white) {
@@ -190,7 +187,7 @@ function renderStatus(current, moves, white) {
   renderResult(analysis && busy ? 'Analyzing' : status);
   const settledKo = settled && status === 'Ko' ? current.value.slice(1) : null;
   const ruling = settled ? current.revisits?.at(-1)?.ruling : null;
-  renderValues(size, status ? current.initial : [], marks, settledKo, ruling);
+  renderValues(size, status ? current.initial : [], marks, settledKo, ruling, defender);
   const incomplete = status && current.incomplete;
   note.hidden = !incomplete && (!settled || !!settledKo || !!ruling);
   note.classList.toggle('settled', settled);
@@ -260,11 +257,8 @@ function render(showAnswer=false) {
   }
   const passNote = moves.at(-1) === null ? t('パス','Pass') : '';
   if (el('pass-note').textContent !== passNote) el('pass-note').textContent = passNote;
-  const msg=el('msg');
-  msg.className=variation ? 'variation' : graded && wrong ? 'bad' : '';
-  msg.textContent=!analysis && ended && !failed ? verdict(current, solved, !graded) : '';
-  el('ko-hint').hidden = !(graded && wrong && current.betterKo);
-  showVerdictDetails(!analysis && ended && !failed ? current : null);
+  el('msg').className=variation ? 'variation' : graded && wrong ? 'bad' : '';
+  renderVerdict(!analysis && ended && !failed ? current : null, graded, solved);
   el('pass').hidden=ended || failed || (active && !current.legal.includes(null));
   el('pass').disabled=!active || el('pass').hidden;
   markPass(el('pass'), marks?.get('pass'), showAnswer && current.best.includes(null));
@@ -334,9 +328,18 @@ document.addEventListener('golver-language',()=>{
   if (!puzzle) return;
   render(answerVisible);
 });
+async function openRetired({sgf, id}, moves = []) {
+  const {problemUrl} = await import('../../v3/problem.js');
+  const url = new URL(await problemUrl(new URL('../../solver/', location.href), {sgf, title:id, moves}));
+  url.search = location.search;
+  location.replace(url);
+}
+
 function openHash() {
   if (site && location.hash.startsWith('#v1=')) return location.reload();
   const hash=location.hash.slice(1);
+  const previous = retired.find(p => p.id === hash);
+  if (previous) return openRetired(previous);
   const id=puzzles.findIndex(p=>p.id===hash);
   const n=Number(hash);
   select(id>=0 ? id : Number.isInteger(n) && n>=1 && n<=puzzles.length ? n-1 : 0);
@@ -345,9 +348,11 @@ async function startPractice() {
   let shared;
   // The offline, single-file collection does not support sharing.
   if (site) {
-    const {readLink} = await import('../../v2/problem.js');
-    const {bindShare} = await import('../../v2/transfer.js');
-    if (custom || location.hash.startsWith('#v1=')) shared = await readLink(location.hash, puzzles);
+    const {readLink} = await import('../../v3/problem.js');
+    const {bindShare} = await import('../../v3/transfer.js');
+    if (custom || location.hash.startsWith('#v1=')) shared = await readLink(location.hash, [...puzzles, ...retired]);
+    const previous = shared && retired.find(p => p.sgf === shared.sgf);
+    if (previous) return openRetired(previous, shared.moves);
     if (custom) {
       document.querySelector('.pager').hidden = true;
       document.querySelector('section').hidden = true;

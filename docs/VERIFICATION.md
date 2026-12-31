@@ -16,6 +16,12 @@ python3 scripts/gotools_private.py --check-index
 
 [Compare the 21-position benchmark](benchmarks/README.md#reproduce-the-comparison) before measuring speed. A different optimal line can be valid when several moves tie. A changed value for any legal first move needs investigation.
 
+The [v3 reference check](V3_MIGRATION.md#verification) covers the 14 upstream diagrams, including every best move and replay of each reference line. For the larger pre-selection corpus, set `GOLVER_V3_PLAN` to the directory containing the three migration input files and run
+
+```sh
+cargo test --release --locked -p tsumego_fixtures --test v3_regression -- --ignored --nocapture
+```
+
 ### Deferred registration
 
 Run `unresolved_moves_count_until_attached_and_attach_only_once` to check that every deferred reply counts towards the proof and attaches once. Run `free_win_is_a_one_move_proof` to check that a shortcut retains the move for later reconstruction and respects a ko ban.
@@ -29,7 +35,7 @@ dame, a connected area and a distant wall connection. Each starts from the
 diagram and replays `prefix` (`null` means pass). The pair `wall_reply` gives the
 defensive move and the wall extension. Check that the intended rule removes the
 move from search while its exact value remains available in the legal move list.
-The expected root and all move values were recorded with D4 and D5 disabled.
+The migration corpus supplies the expected root and move values.
 These comparisons test agreement on the selected histories and do not prove
 dominance for arbitrary histories.
 
@@ -39,9 +45,9 @@ Compare dynamic expansion with direct df-pn using `registered_and_graph_free_dfp
 
 ### Checking all first moves
 
-Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match all five ko components. On exhaustion, check that reported moves are unique and match completed results.
+Compare [df-pn](SPEC_SEARCH.md#proof-number-search) in value, line, all-move and split browser searches against value-only solves with each move fixed and history retained. Match both ko components. On exhaustion, check that reported moves are unique and match completed results.
 
-CI runs `public_benchmark_lines_preserve_the_value_at_every_ply` on every entry in the [public suite](../fixtures/benchmarks/spec-v2.json). It compares all three modes, verifies that each step preserves the root value under its original history and requires the line to end with no legal moves. Tied alternatives are valid.
+CI runs `public_benchmark_lines_preserve_the_value_at_every_ply` on every entry in the [public suite](../fixtures/benchmarks/spec-v3.json). It compares all three modes, verifies that each step preserves the root value under its original history and requires the line to end with no legal moves. Tied alternatives are valid.
 
 To check a changed line, replay it with [`Game::continue_after`](../crates/tsumego_core/src/solver/tsumego_spec.rs) in `InitialValues` mode. At each prefix, verify that the next move preserves the original value. Strip the CLI’s `*` suffix and let the replay determine threat use. Starting from a fresh SGF at each step would lose the history.
 

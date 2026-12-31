@@ -14,9 +14,11 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from scripts.exact_values import parse_value
+
 
 ROOT = Path(__file__).resolve().parents[2]
-MANIFEST = ROOT / "fixtures/benchmarks/spec-v2.json"
+MANIFEST = ROOT / "fixtures/benchmarks/spec-v3.json"
 BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
 COUNTS = ("generated_moves", "board_layouts")
@@ -24,7 +26,6 @@ DETAIL_FLAGS = {
     "value-line": "--show-value-line",
     "initial-values": "--show-initial-values",
 }
-VALUE = re.compile(r"(?:Alive|Dead|Unknown|Ko\(-?\d+(?:/\d+)?(?:,-?\d+(?:/\d+)?){4}\))")
 BOARD_LIMIT = "ValidationError: spec solver supports up to 128 intersections after trimming empty margins"
 
 
@@ -43,7 +44,7 @@ def manifest_cases(args, manifest):
         from .gotools.suite import load_suite
         return load_suite(args)
     paths = manifest["cases"]
-    return "public/spec-v2", {case: (ROOT / path).read_bytes() for case, path in paths.items()}, None
+    return "public/spec-v3", {case: (ROOT / path).read_bytes() for case, path in paths.items()}, None
 
 
 def measure(command, path, mode, private_suite, *, collect_rss=False):
@@ -59,8 +60,8 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
     work, result = [dict(field.split("=", 1) for field in line.split())
                     for line in proc.stderr.splitlines()]
     value = result["value"]
-    if not VALUE.fullmatch(value):
-        raise ValueError(f"unexpected solver value: {value}")
+    if value != "Unknown":
+        parse_value(value)
     row = {"value": value, **{key: int(work[key]) for key in WORK}}
     row.update({key: int(work[key]) for key in COUNTS if key in work})
     if collect_rss and "peak_rss_kib" in result:
@@ -71,6 +72,7 @@ def measure(command, path, mode, private_suite, *, collect_rss=False):
         for line in proc.stdout.splitlines():
             if line.startswith("move "):
                 _, move, move_value = line.split()
+                parse_value(move_value)
                 if move in initial:
                     raise ValueError(f"duplicate first move {move}")
                 initial[move] = move_value
@@ -152,6 +154,9 @@ def record(args):
     suite, cases, tiers = manifest_cases(args, manifest)
     if args.output is not None and args.output.exists():
         raise ValueError("output already exists; choose a new snapshot path")
+    version = subprocess.check_output([str(args.solver.resolve()), "--version"], text=True).strip()
+    if not version.endswith(f"(tsumego-spec {manifest['spec_version']})"):
+        raise ValueError(f"incompatible solver version: {version}")
     binary_hash = digest(args.solver.read_bytes())
     # The executable can come from another worktree or an earlier build.
     checkout_revision = git("rev-parse", "HEAD")
@@ -168,6 +173,7 @@ def record(args):
         "format": 1,
         "suite": suite,
         "input_set_sha256": digest(json.dumps(identities, separators=(",", ":")).encode()),
+        "spec_version": manifest["spec_version"],
         "spec_revision": args.spec_revision or manifest["spec_revision"],
         "solver_revision": args.solver_revision,
         "solver_binary_sha256": binary_hash,
@@ -298,6 +304,8 @@ def print_mode_comparison(base, candidate, left, right):
 
 
 def compare(base, candidate, details):
+    if not base.get("spec_version") or base["spec_version"] != candidate.get("spec_version"):
+        raise ValueError("missing or different spec_version")
     # Older snapshots can describe retired search modes. Missing flags mean off.
     for strategy in ("finite_proof", "shared_proof"):
         if base.get(strategy, False) != candidate.get(strategy, False):
@@ -305,6 +313,12 @@ def compare(base, candidate, details):
     for field in ("format", "suite", "input_set_sha256", "budget", "model_sha256", "cnn_min_candidates"):
         if base.get(field) != candidate.get(field):
             raise ValueError(f"different {field}; benchmark conditions must match")
+    for snapshot in (base, candidate):
+        for row in snapshot["results"]:
+            if row["value"] not in ("Unknown", "Unsupported"):
+                parse_value(row["value"])
+            for value in row.get("initial", {}).values():
+                parse_value(value)
     left, right = ({(r["case"], r["mode"]): r for r in snapshot["results"]}
                    for snapshot in (base, candidate))
     if len(left) != len(base["results"]) or len(right) != len(candidate["results"]):

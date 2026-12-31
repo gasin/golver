@@ -1,3 +1,4 @@
+import { describeKo, koDetails } from './ko-display.js';
 import { t } from './i18n.js';
 import { boardCoordinate, columnNames } from './setup.js';
 
@@ -53,46 +54,38 @@ export function stoneColor(value) {
   return value === 'B' ? t('黒', 'Black') : t('白', 'White');
 }
 
-function koFields([passMean, koMean, rho, passOrder, koOrder]) {
-  return [`(${passMean}, ${koMean})`, rho, `(${passOrder}, ${koOrder})`];
-}
-
-export function renderKoTable(table, ko) {
-  table.hidden = !ko;
-  const fields = ko ? koFields(ko) : [];
-  for (const cell of table.tBodies[0].rows[0].cells) {
-    cell.textContent = fields[cell.cellIndex]?.replaceAll('-', '−') ?? '';
-  }
-}
-
-// Display only certified results from the played prefix. A positive ρ in an
-// initial move evaluation does not imply that the user reached a pass loop.
-export function renderRuling(container, ruling, rho) {
-  container.hidden = !ruling;
+// Practice puts the same summary in the verdict and has its own details panel.
+export function renderKo(container, ko, defender, ruling, verdict = null) {
   container.replaceChildren();
-  if (!ruling) return;
-  const rows = document.createElement('dl');
-  function row(label, value) {
-    const key = document.createElement('dt');
+  container.hidden = !ko && !ruling;
+  if (!ko) {
+    if (ruling) container.textContent = ruling.kind === 'infinite'
+      ? t('攻め側は取り切れません', 'The attacker cannot capture the targets.')
+      : t('守り側は脱出できません', 'The defender cannot escape.');
+    return;
+  }
+  const body = document.createElement(verdict ? 'div' : 'details');
+  body.className = 'ko-score';
+  const label = document.createElement(verdict ? 'span' : 'summary');
+  const [headline, threats] = describeKo(ko, defender, ruling, t);
+  label.textContent = headline;
+  if (threats) {
+    const second = document.createElement('span');
+    second.className = 'ko-threats';
+    second.textContent = threats;
+    label.append(second);
+  }
+  (verdict || body).append(label);
+  const breakdown = document.createElement('dl');
+  for (const [name, value] of koDetails(ko, ruling, t)) {
+    const term = document.createElement('dt');
     const entry = document.createElement('dd');
-    key.textContent = label;
-    entry.textContent = value;
-    rows.append(key, entry);
+    term.textContent = name;
+    entry.textContent = '= ' + value;
+    breakdown.append(term, entry);
   }
-  const attack = t('攻め番δ', 'Attacker to move · δ');
-  const defense = t('守り番δ', 'Defender to move · δ');
-  if (ruling.kind === 'infinite') {
-    row(defense, '∞');
-  } else if (ruling.kind === 'zero') {
-    row(attack, 0);
-    row(defense, 0);
-    row(t('守り側の脱出', 'Defender can escape'), ruling.escaped ? t('可能', 'Yes') : t('不可', 'No'));
-  } else {
-    row(attack, ruling.attack);
-    row(defense, ruling.defense);
-    row(t('抵抗力 ρ', 'Resistance ρ'), `(${ruling.attack} + ${ruling.defense}) / 2 = ${rho}`);
-  }
-  container.append(rows);
+  body.append(breakdown);
+  container.append(body);
 }
 
 export function renderResult(status) {
@@ -103,12 +96,8 @@ export function renderResult(status) {
   result.dataset.outcome = ['Alive','Dead','Ko','Unknown'].includes(status) ? status : '';
 }
 
-export function renderValues(size, moves, evaluations, settledKo, ruling) {
-  const loop = document.getElementById('pass-loop');
-  loop.hidden = !ruling;
-  if (!ruling) loop.querySelector('details').open = false;
-  renderRuling(loop.querySelector('.ruling'), ruling, settledKo?.[2]);
-  renderKoTable(document.getElementById('settled-ko'), settledKo);
+export function renderValues(size, moves, evaluations, settledKo, ruling, defender) {
+  renderKo(document.getElementById('settled-ko'), settledKo, defender, ruling ?? null);
   const initialValues = document.getElementById('initial-values');
   initialValues.hidden = !moves.length;
   initialValues.tBodies[0].replaceChildren(...moves.map(([point, value]) => {
@@ -119,17 +108,8 @@ export function renderValues(size, moves, evaluations, settledKo, ruling) {
     move.scope = 'row';
     move.textContent = point === 'pass' ? t('パス', 'Pass') : boardCoordinate(point, size);
     const score = row.insertCell();
-    const ko = value.ko;
-    if (ko) {
-      score.append(t('コウ ', 'Ko '));
-      for (const [i, field] of koFields(ko).entries()) {
-        const part = document.createElement('span');
-        part.textContent = ['μ ', ' · ρ ', ' · β '][i] + field;
-        score.append(part);
-      }
-    } else {
-      score.textContent = outcome(value.result);
-    }
+    if (value.ko) renderKo(score, value.ko, defender, value.lineRuling);
+    else score.textContent = outcome(value.result);
     row.prepend(move);
     return row;
   }));

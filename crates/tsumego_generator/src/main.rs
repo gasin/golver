@@ -57,6 +57,12 @@ enum Command {
         #[arg(long)]
         limit: Option<std::num::NonZeroUsize>,
     },
+    /// Reapply current selection rules only to the existing puzzles in a collection.
+    Rescreen {
+        source: PathBuf,
+        #[command(flatten)]
+        args: Args,
+    },
     /// Export a completed corner run to a fresh collection directory.
     Export {
         source: PathBuf,
@@ -65,6 +71,7 @@ enum Command {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut subset = None;
     let (args, width, offset, limit, checkpoint) = match Command::parse() {
         Command::Corner4(args) => (args, 4, 0, None, None),
         Command::Corner5x4 {
@@ -73,6 +80,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             limit,
             checkpoint,
         } => (args, 5, offset, limit, checkpoint),
+        Command::Rescreen { source, args } => {
+            if (args.min_stones, args.max_stones) != (1, 8) {
+                return Err("stone filters only apply to enumeration".into());
+            }
+            let run: Json = serde_json::from_slice(&fs::read(source.join("run.json"))?)?;
+            let width = run
+                .get("width")
+                .map_or(Some(4), Json::as_u64)
+                .ok_or("invalid width")?;
+            let rows: Vec<Json> = serde_json::from_slice(&fs::read(source.join("puzzles.json"))?)?;
+            if rows.is_empty() {
+                return Err("empty collection".into());
+            }
+            let width: u8 = width.try_into()?;
+            let mut cases = Vec::with_capacity(rows.len());
+            for row in rows {
+                let sgf = row["sgf"].as_str().ok_or("missing SGF")?;
+                cases.push(collection::parse_shape(sgf, width)?);
+            }
+            subset = Some(cases);
+            (args, width, 0, None, None)
+        }
         Command::Export {
             source,
             destination,
@@ -82,18 +111,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("min-stones exceeds max-stones".into());
     }
 
-    let mut all = shape::enumerate(width, args.min_stones, args.max_stones);
-    if width == 5 {
-        // Multiplication by an odd number permutes u32 masks, keeping
-        // Black and White together without favoring the low columns.
-        all.sort_by_key(|s| s.black.wrapping_mul(0x9e3779b9));
-    }
+    let rescreen = subset.is_some();
+    let mut all =
+        subset.unwrap_or_else(|| shape::enumerate(width, args.min_stones, args.max_stones));
     let total = all.len() / 2;
-    if offset >= total {
-        return Err("offset outside shape range".into());
-    }
-    let end = limit.map_or(total, |n| offset.saturating_add(n.get()).min(total));
-    let cases = &all[offset * 2..end * 2];
+    let cases = if rescreen {
+        &all[..]
+    } else {
+        if width == 5 {
+            // Multiplication by an odd number permutes u32 masks, keeping
+            // Black and White together without favoring the low columns.
+            all.sort_by_key(|s| s.black.wrapping_mul(0x9e3779b9));
+        }
+        if offset >= total {
+            return Err("offset outside shape range".into());
+        }
+        let end = limit.map_or(total, |n| offset.saturating_add(n.get()).min(total));
+        &all[offset * 2..end * 2]
+    };
     if let Some(parent) = args.output.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -187,7 +222,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "min_forced_decisions": MIN_FORCED_DECISIONS,
         "require_same_joint_opening": true, "all_initial_chains": true
     });
-    if width == 5 {
+    if rescreen {
+        run["scope"] = json!("existing_puzzles");
+        run["width"] = json!(width);
+        for field in ["shapes", "min_stones", "max_stones"] {
+            run.as_object_mut().unwrap().remove(field);
+        }
+    } else if width == 5 {
         run["width"] = json!(width);
         run["offset"] = json!(offset);
         run["total_shapes"] = json!(total);

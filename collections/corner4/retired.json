@@ -1,0 +1,6 @@
+[
+  {"id":"corner4-e884-bd-W","sgf":"(;SZ[9]PL[W]AB[db][ac][dc][bd][cd][dd]AW[ea][eb][ec][ed][ae][be][ce][de][ee]TR[bd][ac]XQ[aa][ab][ac][ad][ba][bb][bc][bd][ca][cb][cc][cd][da][db][dc][dd])"},
+  {"id":"corner4-4a0d-ac-B","sgf":"(;SZ[9]PL[B]AB[aa][cb][ac][dc][ad][cd]AW[ea][eb][ec][ed][ae][be][ce][de][ee]TR[ac][aa][cb][cd][dc]XQ[aa][ab][ac][ad][ba][bb][bc][bd][ca][cb][cc][cd][da][db][dc][dd])"},
+  {"id":"corner4-c824-cd-B","sgf":"(;SZ[9]PL[B]AB[bb][ac][dc][cd][dd]AW[ea][eb][ec][ed][ae][be][ce][de][ee]TR[cd][ac][bb]XQ[aa][ab][ac][ad][ba][bb][bc][bd][ca][cb][cc][cd][da][db][dc][dd])"},
+  {"id":"corner4-1649-bc-B","sgf":"(;SZ[9]PL[B]AB[aa][da][cb][bc][cc][ad]AW[ea][eb][ec][ed][ae][be][ce][de][ee]TR[bc][aa][ad][da]XQ[aa][ab][ac][ad][ba][bb][bc][bd][ca][cb][cc][cd][da][db][dc][dd])"}
+]

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { calculateInitialValues } from './split-search.js';
 
 const setup = JSON.stringify({size: 2, board: [{color:'B'}, null, null, null], targets:['aa']});
-const ko = ['0','0','1','0','0'];
+const ko = ['1/2','0'];
 const limited = () => ({result:'Unknown', initial:null, search_work:{memory_limited:true}});
 
 for (const turn of ['B', 'W']) {

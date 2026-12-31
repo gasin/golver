@@ -283,7 +283,7 @@ async function requestPreview(input, signal, timeLimit = Infinity, onProgress) {
     };
   }
   if (data.error) throw new DisplayError(solverError(data.error, language));
-  if (data.preview.initial != null && !hasCurrentValues(data.preview)) {
+  if (data.preview.initial != null && !hasCurrentValues(data.preview, specVersion)) {
     throw new DisplayError(solverError('ページを再読み込みしてください。', language));
   }
   return data.preview;
@@ -335,12 +335,17 @@ function displayedInitialValues(preview) {
 function renderInitialValues() {
   const moves = displayedInitialValues(current);
   const settledKo = isSettled() && current.result === 'Ko' ? current.ko : null;
-  renderValues(current.size, moves, moveEvaluations(current, moves), settledKo, current.revisits?.at(-1)?.ruling);
+  renderValues(current.size, moves, moveEvaluations(current, moves), settledKo,
+    current.revisits?.at(-1)?.ruling, targetColor(branchBase ?? current));
+}
+
+function targetColor(preview) {
+  const target = preview.targets[0];
+  return target && preview.board[boardIndex(target, preview.size)]?.color;
 }
 
 function defending(preview) {
-  const target = preview.targets[0];
-  return target && preview.board[boardIndex(target, preview.size)]?.color === preview.turn;
+  return targetColor(preview) === preview.turn;
 }
 
 function moveEvaluations(preview, moves = displayedInitialValues(preview)) {
@@ -600,8 +605,8 @@ async function loadFixture(fixture) {
     if (!response.ok) throw new Error();
     if (solution) {
       const saved = await response.json();
-      if (specVersion && saved.spec_version === specVersion && hasCurrentValues(saved)) return saved;
-      // A cached result may contain string values, four ko fields
+      if (hasCurrentValues(saved, specVersion)) return saved;
+      // A cached result may contain string values, obsolete ko fields
       // and obsolete legal moves. Reuse only the setup and solve it again.
       sgf = saved.sgf;
     } else {
@@ -819,21 +824,17 @@ try {
 updateExamples();
 if (location.hash.startsWith('#v1=')) {
   await run(async () => {
-    try {
-      const { setup, title, moves } = await readLink(location.hash);
-      const incomplete = setup.move_points === null;
-      const continuation = !incomplete && moves.length ? await requestBranch(setup,moves) : null;
-      loadDraft(setup,title,incomplete,continuation,moves);
-      if (!incomplete && new URLSearchParams(location.search).has('edit')) {
-        const url = new URL(location.href);
-        url.searchParams.delete('edit');
-        history.replaceState(null, '', url);
-        startEditing();
-      }
-    } catch {
-      throw new DisplayError(t('共有リンクが無効です。','Invalid problem link.'));
+    const { setup, title, moves } = await readLink(location.hash);
+    const incomplete = setup.move_points === null;
+    const continuation = !incomplete && moves.length ? await requestBranch(setup,moves) : null;
+    loadDraft(setup,title,incomplete,continuation,moves);
+    if (!incomplete && new URLSearchParams(location.search).has('edit')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('edit');
+      history.replaceState(null, '', url);
+      startEditing();
     }
-  });
+  }, () => t('共有リンクが無効です。', 'Invalid problem link.'));
 } else if (!selectedProblem) {
   const requested = new URLSearchParams(location.search).get('example');
   const match = requested ? defaults.findIndex(fixture =>

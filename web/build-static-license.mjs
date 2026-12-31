@@ -21,7 +21,7 @@ writeFileSync(join(output, "license.html"), `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-en="${escapeHtml(title)} — golver">MITライセンス — golver</title>
   <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./v2/i18n.js"></script>
+  <script type="module" src="./v3/i18n.js"></script>
 </head>
 <body>
   <header class="site-header">

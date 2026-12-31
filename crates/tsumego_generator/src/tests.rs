@@ -1,7 +1,6 @@
 use super::book::{self, coord};
 use super::selection::{
-    assess, contains, matches_original_opening, same_opening, select, short_finish, solve,
-    Decision, Puzzle,
+    assess, contains, matches_original_opening, same_opening, select, solve, Decision, Puzzle,
 };
 use super::{checkpoint, shape, Args, Check, Json};
 use clap::Parser;
@@ -56,12 +55,25 @@ fn wall_edits_follow_the_target() {
 }
 
 #[test]
-fn reject_short_alternative_even_when_recorded_line_is_long() {
-    let shape = fixture("aa ab ac bc cd da db", Black);
-    let game = shape.single_setup().game().unwrap();
-    let path = game.forced_line(20_000).unwrap().unwrap();
-    assert_eq!(path.steps.len(), 6);
-    assert!(short_finish(&game, &mut vec![path.steps[0].play], path.value, 500_000).unwrap());
+fn keep_three_forced_decisions_even_with_a_shorter_optimal_pass_loop() {
+    let shape = fixture("cb ac dc bd cd", White);
+    let puzzle = candidate(shape);
+    assert_eq!(puzzle.line.score, 3);
+    assert_eq!(puzzle.line.value, Value::Dead);
+    // Both lines preserve the value. Only the selected reply forces
+    // the player to find a unique move on each of plies 1, 3 and 5.
+    let game = shape.joint_setup().game().unwrap();
+    let first = puzzle.solution[0];
+    let after_pass = solve(&game, &[first, None], OutputMode::InitialValues, 500_000).unwrap();
+    assert_eq!(after_pass.value, puzzle.line.value);
+    assert!(after_pass.initial.contains(&(None, puzzle.line.value)));
+    let end = game
+        .continue_after(&[first, None, None], 500_000, None)
+        .unwrap();
+    assert!(end.legal_moves.is_empty());
+    for i in [0, 2, 4] {
+        assert_eq!(puzzle.line.steps[i].alternatives.len(), 1);
+    }
 }
 
 #[test]
@@ -97,6 +109,21 @@ fn unresolved_is_not_a_rejection() {
         assess(fixture("aa ab ad bb bc bd dd", Black), &args),
         Err("screen budget")
     ));
+}
+
+#[test]
+fn export_requires_current_screen_even_with_the_same_rules_and_threshold() {
+    for source in [
+        include_str!("../../../collections/corner4/run.json"),
+        include_str!("../../../collections/corner5x4/run.json"),
+    ] {
+        let mut run: Json = serde_json::from_str(source).unwrap();
+        super::collection::check_run(&run).unwrap();
+        run["screen_revision"] = Json::from(1);
+        assert!(super::collection::check_run(&run).is_err());
+        run.as_object_mut().unwrap().remove("screen_revision");
+        assert!(super::collection::check_run(&run).is_err());
+    }
 }
 
 #[test]
@@ -224,8 +251,8 @@ fn require_unique_player_moves_through_ply_five() {
     ]);
     for (stones, expected) in [
         ("ab ac bc bd ca db eb ed", 1),
-        ("ab ac ad ca cd dc dd ea", 2),
-        ("ba cd da dc dd ea eb ec", 3),
+        ("ab ac ad bd ca cd ea", 2),
+        ("bb ca cd da dd ea ec", 3),
     ] {
         let shape = wide(stones, White);
         let line = shape
@@ -416,4 +443,21 @@ fn joint_opening_counts_a_tied_pass() {
         line: None,
     };
     assert!(!same_opening(&tied, answer, Value::Alive));
+}
+
+#[test]
+fn formerly_tied_lines_now_reach_a_terminal() {
+    for (stones, decisions) in [
+        ("ab ac ad ca cd dc dd ea", 4),
+        ("ba cd da dc dd ea eb ec", 8),
+    ] {
+        let game = wide(stones, White).joint_setup().game().unwrap();
+        let line = game.forced_line(2_000_000).unwrap().unwrap();
+        assert_eq!(line.score, decisions);
+        assert!(line.stop_moves.is_empty());
+        let path = line.steps.iter().map(|s| s.play).collect::<Vec<_>>();
+        let end = solve(&game, &path, OutputMode::InitialValues, 2_000_000).unwrap();
+        assert!(end.initial.is_empty());
+        assert_eq!(end.value, line.value);
+    }
 }

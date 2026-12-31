@@ -1,6 +1,6 @@
 //! Adjudication of balanced pass laps. No main-game history
 //! is shared with these reachability games. See experiments/rho/README.md.
-use super::{BoardContext, Config, Move, Rat, Result, Side, Value};
+use super::{BoardContext, Config, Move, Result, Side, Value};
 use crate::solver::tsumego_spec::PassLoop;
 use std::collections::HashMap;
 #[cfg(feature = "rho-dfpn")]
@@ -65,9 +65,6 @@ impl Aux<'_> {
         q: &super::dfpn::Question,
     ) -> Result<Value> {
         let (a, d) = Self::turns(s);
-        let Value::Ko(mut coef) = base else {
-            unreachable!()
-        };
         // Passing from the repeated state gives VA <= VD. Consequently
         // VD/2 <= rho <= VD whenever VD is finite and nonnegative.
         if let Some(&vd) = self.ranks.get(&d) {
@@ -83,13 +80,13 @@ impl Aux<'_> {
             if self.ranks.contains_key(&a) {
                 return self.adjudicate(ctx, s, base).map(|(value, _)| value);
             }
-            coef[2] = Rat::new(i128::from(vd), 2);
-            if q.yes(Value::Ko(coef)) {
-                return Ok(Value::Ko(coef));
+            let lower = base.with_quarters(i128::from(vd));
+            if q.yes(lower) {
+                return Ok(lower);
             }
-            coef[2] = Rat::new(i128::from(vd), 1);
-            if !q.yes(Value::Ko(coef)) {
-                return Ok(Value::Ko(coef));
+            let upper = base.with_quarters(2 * i128::from(vd));
+            if !q.yes(upper) {
+                return Ok(upper);
             }
             return self.adjudicate(ctx, s, base).map(|(value, _)| value);
         }
@@ -98,10 +95,10 @@ impl Aux<'_> {
         }
         // If the weakest positive rank already suffices, test only
         // whether D can avoid an unconditional kill. Infinity also wins.
-        coef[2] = Rat::new(1, 2);
-        if q.yes(Value::Ko(coef)) {
+        let lower = base.with_quarters(1);
+        if q.yes(lower) {
             if !self.solve(ctx, d, Test::Limit(0), 0)? {
-                return Ok(Value::Ko(coef));
+                return Ok(lower);
             }
             return Ok(if self.solve(ctx, d, Test::Escape, 0)? {
                 base
@@ -112,19 +109,7 @@ impl Aux<'_> {
         if !self.solve(ctx, d, Test::Capture, 0)? {
             return Ok(Value::Alive);
         }
-        // Capture is witnessed by a finite attractor. Before A pays,
-        // a rank-decreasing strategy visits each proved state at most
-        // once. A short forced win (or Limit(0)) needs no payment at all.
-        // Thus 1 + the number of cached answers bounds VD from above.
-        let count = self.answers.len();
-        // A shared graph proof can include positions that were never
-        // visited independently by the auxiliary game.
-        #[cfg(feature = "rho-dfpn")]
-        let count = count + self.graph.as_ref().map_or(0, |g| g.nodes.len());
-        coef[2] = Rat::new(count as i128 + 1, 1);
-        if !q.yes(Value::Ko(coef)) {
-            return Ok(Value::Ko(coef));
-        }
+        // Cache size need not bound the delay of a shared graph proof.
         self.adjudicate(ctx, s, base).map(|(value, _)| value)
     }
 
@@ -152,13 +137,10 @@ impl Aux<'_> {
         if va == LIVE {
             return Err(super::Stop::Error("inconsistent pass-loop rank"));
         }
-        let Value::Ko(mut coeff) = base else {
-            unreachable!()
-        };
         let attack = va.max(0) as u32;
         let defense = vd as u32;
-        coeff[2] = Rat::new(i128::from(attack) + i128::from(defense), 2);
-        Ok((Value::Ko(coeff), PassLoop::Finite { attack, defense }))
+        let value = base.with_quarters(i128::from(attack) + i128::from(defense));
+        Ok((value, PassLoop::Finite { attack, defense }))
     }
 
     fn rank(&mut self, ctx: &mut BoardContext, c: Config) -> Result<i64> {
@@ -390,12 +372,10 @@ impl Aux<'_> {
 #[cfg(all(test, feature = "rho-lazy"))]
 mod tests {
     use super::*;
-    use crate::solver::spec_engine::{dfpn::Question, Board, Grid};
+    use crate::solver::spec_engine::{dfpn::Question, Board, Grid, Rat};
 
     fn ko(n: i128) -> Value {
-        let mut coeff = [Rat::ZERO; 5];
-        coeff[2] = Rat::new(n, 2);
-        Value::Ko(coeff)
+        Value::Ko([Rat::new(n, 4), Rat::ZERO])
     }
 
     #[test]
@@ -418,15 +398,7 @@ mod tests {
         aux.answers.insert((d, Test::Limit(0)), Some(false));
         assert_eq!(aux.bound(&mut ctx, s, ko(0), &ge(1)), Ok(ko(1)));
         aux.answers.insert((d, Test::Capture), Some(true));
-        let upper = aux
-            .bound(
-                &mut ctx,
-                s,
-                ko(0),
-                &Question::attain(Side::Defense, Value::Alive),
-            )
-            .unwrap();
-        assert!(upper >= ko(1) && upper < Value::Alive);
+        assert!(aux.bound(&mut ctx, s, ko(0), &ge(7)).is_err());
         assert!(aux.ranks.is_empty());
 
         aux.ranks.insert(d, 3);
@@ -434,6 +406,9 @@ mod tests {
         assert_eq!(aux.bound(&mut ctx, s, ko(0), &gt(6)), Ok(ko(6)));
         // Inside the interval a budget failure must never become an answer.
         assert!(aux.bound(&mut ctx, s, ko(0), &gt(3)).is_err());
+        let tied = |k| Question::attain(Side::Defense, Value::Ko([Rat::new(1, 4), Rat::new(k, 2)]));
+        assert_eq!(aux.bound(&mut ctx, s, ko(-2), &tied(-1)), Ok(ko(1)));
+        assert!(aux.bound(&mut ctx, s, ko(-2), &tied(1)).is_err());
         aux.ranks.insert(a, 2);
         for query in [gt(3), ge(6), ge(5), gt(5)] {
             assert_eq!(aux.bound(&mut ctx, s, ko(0), &query), Ok(ko(5)));

@@ -12,7 +12,7 @@ import numpy as np
 
 from scripts.gotools_private import private_path, private_root
 
-PAIR_HEADER = b"golver-private-gotools\nspec-board-order-pairs-v2\n"
+PAIR_HEADER = b"golver-private-gotools\nspec-board-order-pairs-v3\n"
 LOCAL_HEADER = b"golver-private-gotools\nspec-order-cnn-v1\n"
 BOARD_HEADER = b"golver-private-gotools\nspec-board-order-cnn-v2\n"
 SPATIAL_HEADER = b"golver-private-gotools\nspec-spatial-order-cnn-v3\n"

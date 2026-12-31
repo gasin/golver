@@ -2,7 +2,7 @@
 mod forced_line;
 
 /// Rules and serialized value order used by this build.
-pub const SPEC_VERSION: &str = "2.0.0";
+pub const SPEC_VERSION: &str = "3.0.0";
 
 /// Default evaluation limit for a solve without an explicit budget.
 pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;
@@ -810,7 +810,7 @@ mod tests {
         assert!(game.continue_after(&[None; 4], 100_000, None).is_err());
         analyse(&[ba]);
         let active = analyse(&[ba, ca]);
-        assert_eq!(active.value.to_string(), "Ko(0,1/2,0,0,1/4)");
+        assert_eq!(active.value.to_string(), "Ko(0,1/2)");
         assert_eq!(
             active.initial,
             vec![(ba, active.value), (None, Value::Alive)]
