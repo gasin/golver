@@ -25,11 +25,11 @@ test('do not infer the ending or a delay from U and a whole threat balance', () 
   assert.deepEqual(describeKo(['-3/2', '1'], 'B', ruling, ja),
     ['万年コウ・白有利な1.5手ヨセコウ換算', '黒がコウ材1個有利']);
   assert.deepEqual(koDetails(score, ruling, ja), [
-    ['評価値', '(0.25, 0)'], ['パス収支', '−0.5'], ['万年耐久度', '1.5'], ['コウ材収支', '0'],
+    ['評価値 (U, μk)', '(0.25, 0)'], ['パス収支 μp', '−0.5'], ['万年耐久度 ρ', '1.5'], ['コウ材収支 μk', '0'],
   ]);
   assert.deepEqual(koDetails(score, undefined, en), [
-    ['Value', '(0.25, 0)'], ['Pass balance', 'Unknown'],
-    ['Pass-loop resistance', 'Unknown'], ['Ko threat balance', '0'],
+    ['Value (U, μk)', '(0.25, 0)'], ['Pass balance μp', 'Unknown'],
+    ['Pass-loop resistance ρ', 'Unknown'], ['Ko threat balance μk', '0'],
   ]);
 });
 
