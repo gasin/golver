@@ -19,6 +19,8 @@ summary {cursor:pointer}
 #msg.bad { background:#f8e2d9; color:#812c1b }
 #msg:empty {display:none}
 #msg.variation {background:#e9ecec; color:#354447}
+#msg .ko-threats {color:inherit}
+#revisit-note {white-space:pre-line}
 main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px}
 .pager {margin-bottom:12px}
 .pager button, .pager select, #controls button {min-height:44px}

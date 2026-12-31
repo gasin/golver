@@ -54,9 +54,8 @@ export function stoneColor(value) {
   return value === 'B' ? t('黒', 'Black') : t('白', 'White');
 }
 
-// Practice already has a disclosure for the verdict. Use the same compact
-// content in that panel and in expandable analysis rows.
-export function renderKo(container, ko, defender, ruling, expandable = true) {
+// Practice puts the same summary in the verdict and has its own details panel.
+export function renderKo(container, ko, defender, ruling, verdict = null) {
   container.replaceChildren();
   container.hidden = !ko && !ruling;
   if (!ko) {
@@ -65,9 +64,9 @@ export function renderKo(container, ko, defender, ruling, expandable = true) {
       : t('守り側は脱出できません', 'The defender cannot escape.');
     return;
   }
-  const body = document.createElement(expandable ? 'details' : 'div');
+  const body = document.createElement(verdict ? 'div' : 'details');
   body.className = 'ko-score';
-  const label = document.createElement(expandable ? 'summary' : 'div');
+  const label = document.createElement(verdict ? 'span' : 'summary');
   const [headline, threats] = describeKo(ko, defender, ruling, t);
   label.textContent = headline;
   if (threats) {
@@ -76,7 +75,7 @@ export function renderKo(container, ko, defender, ruling, expandable = true) {
     second.textContent = threats;
     label.append(second);
   }
-  body.append(label);
+  (verdict || body).append(label);
   const breakdown = document.createElement('dl');
   for (const [name, value] of koDetails(ko, ruling, t)) {
     const term = document.createElement('dt');

@@ -27,14 +27,6 @@ details.ontoggle = () => {
   } catch { /* Keep the in-page preference when storage is unavailable. */ }
 };
 
-function showVerdictDetails(current) {
-  const value = current?.value;
-  const ruling = current?.revisits?.at(-1)?.ruling;
-  const ko = value?.[0] === 'Ko' ? value.slice(1) : null;
-  details.hidden = !ko && !ruling;
-  renderKo(details.querySelector('.ko-verdict'), ko, defender, ruling ?? null, false);
-}
-
 function select(n, shared) {
   announce('');
   stopWorker();
@@ -148,15 +140,11 @@ function play(move) {
   requestPosition({moves:next,afterMistake:line().at(-1).wrong,analysis:analysis?.id});
 }
 
-function verdict(current, solved, variation) {
-  const judge = variation ? '' : solved ? t('正解 ','Correct · ') : t('不正解 ','Incorrect · ');
-  const text = judge+outcome(current.value[0]);
-  const event = current.revisits?.at(-1);
-  if (!event) return text;
-  if (event.ruling) return text + t('（万年判定）', ' (pass loop ruling)');
-  const earlier = event.first_seen_at ? event.first_seen_at+'手目' : '初期局面';
-  const back = event.first_seen_at ? 'after move '+event.first_seen_at : 'at the start';
-  const line = text+t('（'+earlier+'再訪）',' (repeat of position '+back+')');
+function revisitNote(event) {
+  const move = event.first_seen_at;
+  const line = move
+    ? t(move+'手目の局面に戻りました。', 'The position after move '+move+' repeated.')
+    : t('初期局面に戻りました。', 'The starting position repeated.');
   const n = event.balance;
   const black = defender === 'B' ? n : -n;
   if (event.reason==='pass_balance') {
@@ -168,6 +156,17 @@ function verdict(current, solved, variation) {
       (black>0?'White':'Black')+' used '+Math.abs(n)+' more ko threat'+(Math.abs(n)===1?'':'s')+'.');
   }
   return line;
+}
+
+function renderVerdict(current, graded, solved) {
+  const msg = el('msg');
+  const event = current?.revisits?.at(-1);
+  const ko = current?.value[0] === 'Ko' ? current.value.slice(1) : null;
+  msg.textContent = !graded ? '' : solved ? t('正解 ', 'Correct · ') : t('不正解 ', 'Incorrect · ');
+  if (current && !ko) msg.append(outcome(current.value[0]));
+  renderKo(details.querySelector('.ko-verdict'), ko, defender, event?.ruling ?? null, msg);
+  el('revisit-note').textContent = event ? revisitNote(event) : '';
+  details.hidden = !ko && !event;
 }
 
 function renderStatus(current, moves, white) {
@@ -258,10 +257,8 @@ function render(showAnswer=false) {
   }
   const passNote = moves.at(-1) === null ? t('パス','Pass') : '';
   if (el('pass-note').textContent !== passNote) el('pass-note').textContent = passNote;
-  const msg=el('msg');
-  msg.className=variation ? 'variation' : graded && wrong ? 'bad' : '';
-  msg.textContent=!analysis && ended && !failed ? verdict(current, solved, !graded) : '';
-  showVerdictDetails(!analysis && ended && !failed ? current : null);
+  el('msg').className=variation ? 'variation' : graded && wrong ? 'bad' : '';
+  renderVerdict(!analysis && ended && !failed ? current : null, graded, solved);
   el('pass').hidden=ended || failed || (active && !current.legal.includes(null));
   el('pass').disabled=!active || el('pass').hidden;
   markPass(el('pass'), marks?.get('pass'), showAnswer && current.best.includes(null));

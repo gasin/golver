@@ -122,7 +122,7 @@ h3 { font-size: 1rem; }
 #workspace[data-mode="edit"] label[for="example"] { display: none; }
 .board-turn { font-variant-numeric: tabular-nums; color: var(--accent); font-size: .875rem; font-weight: 700; }
 .ko-score { color: var(--ink-muted); font-size: .86rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
-.ko-score > :first-child { color: var(--brand); font-size: .94rem; font-weight: 600; text-wrap: pretty; }
+.ko-score > summary { color: var(--brand); font-size: .94rem; font-weight: 600; text-wrap: pretty; }
 .ko-score summary { cursor: pointer; }
 .ko-score dl {
   display: grid;
