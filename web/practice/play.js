@@ -62,8 +62,7 @@ function stopWorker() {
 function requestPosition(request) {
   if (!worker) {
     worker = createWorker();
-    request = {...request, specVersion:rulesVersion, sgf:puzzle.sgf, setup:puzzle.setup, plan:puzzle.plan,
-      initialValue:history[0].current?.value};
+    request = {...request, specVersion:rulesVersion, sgf:puzzle.sgf, setup:puzzle.setup, plan:puzzle.plan};
   }
   worker.postMessage(request);
 }
@@ -262,7 +261,6 @@ function render(showAnswer=false) {
   const msg=el('msg');
   msg.className=variation ? 'variation' : graded && wrong ? 'bad' : '';
   msg.textContent=!analysis && ended && !failed ? verdict(current, solved, !graded) : '';
-  el('ko-hint').hidden = !(graded && wrong && current.betterKo);
   showVerdictDetails(!analysis && ended && !failed ? current : null);
   el('pass').hidden=ended || failed || (active && !current.legal.includes(null));
   el('pass').disabled=!active || el('pass').hidden;

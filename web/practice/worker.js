@@ -2,10 +2,10 @@ import init, { spec_version, preview_sgf, preview_continuation, set_memory_stop 
 import { chooseReply, historyKey } from '../practice-reply.js';
 import { replayLine } from './analysis.js';
 import { evaluatedMoves } from '../practice-evaluation.js';
-import { compareValues, initialValueText } from '../initial-values.js';
+import { initialValueText } from '../initial-values.js';
 
 const memory = new WebAssembly.Memory({ initial: 544, maximum: 4096 });
-let setup, plan, initialKo, defender, ready;
+let setup, plan, defender, ready;
 
 function replay(moves, mode) {
   return JSON.parse(preview_continuation(setup, JSON.stringify(moves), mode));
@@ -28,10 +28,7 @@ function position(moves, played, analyze = false) {
     throw new Error('Inconsistent practice plan');
   }
   const value = result.result === 'Ko' ? ['Ko', ...result.ko] : [result.result];
-  if (!analyze && !moves.length) initialKo = result.result === 'Ko' ? {...result, turn: state.turn} : null;
-  const betterKo = !state.legal_moves.length && result.result === 'Ko' && !!initialKo &&
-    compareValues(initialKo, result) * (initialKo.turn === defender ? 1 : -1) > 0;
-  return { ...movesInfo, turn: state.turn, board: state.board, targets: state.targets, value, legal: state.legal_moves, revisits: state.revisits, betterKo };
+  return { ...movesInfo, turn: state.turn, board: state.board, targets: state.targets, value, legal: state.legal_moves, revisits: state.revisits };
 }
 
 function respond(moves, current, afterMistake) {
@@ -50,7 +47,7 @@ self.onmessage = async ({data}) => {
     if (data.sgf) {
       if (data.specVersion !== spec_version() ||
           (data.plan && data.plan.spec_version !== spec_version())) {
-        setup = plan = initialKo = undefined;
+        setup = plan = undefined;
         self.postMessage({error: 'version', analysis: data.analysis});
         return;
       }
@@ -60,9 +57,6 @@ self.onmessage = async ({data}) => {
       defender = board[y*size+x].color;
       setup = JSON.stringify({board, size, targets, turn, move_points});
       plan = data.plan;
-      // A fresh worker may resume practice after an interrupted analysis.
-      initialKo = data.initialValue?.[0] === 'Ko'
-        ? {result: 'Ko', ko: data.initialValue.slice(1), turn} : null;
     }
     const {moves, analysis} = data;
     if (data.restore) {

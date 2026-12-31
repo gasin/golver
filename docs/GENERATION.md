@@ -232,13 +232,12 @@ evaluation stops play without grading the missing result.
 The player can replace the last automatic reply with any legal move, including
 pass. The worker evaluates the revised history and returns the turn to the player.
 While any reply differs from its automatic choice, show only the terminal
-outcome and any revisit information. Skip grading, ko hints and completion
+outcome and any revisit information. Skip grading and completion
 marks for that line. Restoring or undoing all changed replies resumes grading.
 Undo removes the player's last move and its reply together.
 
 Show U and μk when the played line ends in ko. Show the pass ruling only at the actual terminal.
-If a better ko was possible, a graded mistake gets a hint without revealing
-the optimal value. The browser remembers whether the panel is open
+The browser remembers whether the details panel is open
 when local storage is available.
 
 The generator ranks optimal replies by consecutive forced player decisions,

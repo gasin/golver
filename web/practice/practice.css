@@ -28,8 +28,6 @@ main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px}
 #play-bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 #practice-count { font-size: .85rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 #pass-note:not(:empty) { margin-left: .5em; font-weight: 600; }
-#ko-hint {font-size:14px; color:#394e46}
-#ko-hint strong {margin-right:10px}
 #ko-details {margin:6px 0 0; color:#294b41}
 #ko-details summary {line-height:44px; font-weight:600}
 #controls button:not([hidden]) {display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap}
