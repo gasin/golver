@@ -25,21 +25,23 @@ test('do not infer the ending or a delay from U and a whole threat balance', () 
   assert.deepEqual(describeKo(['-3/2', '1'], 'B', ruling, ja),
     ['万年コウ・白有利な1.5手ヨセコウ換算', '黒がコウ材1個有利']);
   assert.deepEqual(koDetails(score, ruling, ja), [
-    ['評価値 (U, μk)', '(0.25, 0)'], ['パス収支 μp', '−0.5'], ['万年耐久度 ρ', '1.5'], ['コウ材収支 μk', '0'],
+    ['評価値 (U, μk)', '(0.25, 0)'], ['パス収支 μp', '−0.5'], ['万年耐久度 ρ', '1.5'],
+    ['補正後のパス収支 U', 'μp + ρ/2'], ['コウ材収支 μk', '0'],
   ]);
   assert.deepEqual(koDetails(score, undefined, en), [
     ['Value (U, μk)', '(0.25, 0)'], ['Pass balance μp', 'Unknown'],
-    ['Pass-loop resistance ρ', 'Unknown'], ['Ko threat balance μk', '0'],
+    ['Pass-loop resistance ρ', 'Unknown'],
+    ['Effective pass balance U', 'μp + ρ/2'], ['Ko threat balance μk', '0'],
   ]);
 });
 
-test('show all four details with exact signs, fractions and zeros', () => {
+test('keep exact signs, fractions and zeros around the adjustment formula', () => {
   const values = (ko, ruling) => koDetails(ko, ruling, ja).map(([, value]) => value);
-  assert.deepEqual(values(['0', '-1/2']), ['(0, −0.5)', '0', '0', '−0.5']);
-  assert.deepEqual(values(['-1', '0'], null), ['(−1, 0)', '−1', '0', '0']);
-  assert.deepEqual(values(['1/2', '0'], {kind:'zero', escaped:true}), ['(0.5, 0)', '0.5', '0', '0']);
+  assert.deepEqual(values(['0', '-1/2']), ['(0, −0.5)', '0', '0', 'μp + ρ/2', '−0.5']);
+  assert.deepEqual(values(['-1', '0'], null), ['(−1, 0)', '−1', '0', 'μp + ρ/2', '0']);
+  assert.deepEqual(values(['1/2', '0'], {kind:'zero', escaped:true}), ['(0.5, 0)', '0.5', '0', 'μp + ρ/2', '0']);
   assert.deepEqual(values(['1/3', '-1'], {kind:'finite', attack:1, defense:1}),
-    ['(1/3, −1)', '−1/6', '1', '−1']);
+    ['(1/3, −1)', '−1/6', '1', 'μp + ρ/2', '−1']);
 });
 
 test('omit zero advantages when only one balance matters', () => {

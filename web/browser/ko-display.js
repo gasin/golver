@@ -67,6 +67,7 @@ export function koDetails([u, k], ruling, t) {
     [t('評価値 (U, μk)', 'Value (U, μk)'), `(${effective}, ${threats})`],
     [t('パス収支 μp', 'Pass balance μp'), pass],
     [t('万年耐久度 ρ', 'Pass-loop resistance ρ'), resistance],
+    [t('補正後のパス収支 U', 'Effective pass balance U'), 'μp + ρ/2'],
     [t('コウ材収支 μk', 'Ko threat balance μk'), threats],
   ];
 }

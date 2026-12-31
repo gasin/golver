@@ -85,12 +85,7 @@ export function renderKo(container, ko, defender, ruling, expandable = true) {
     entry.textContent = '= ' + value;
     breakdown.append(term, entry);
   }
-  const formula = document.createElement('p');
-  formula.className = 'ko-formula';
-  const equation = document.createElement('span');
-  equation.textContent = 'U = μp + ρ/2';
-  formula.append(t('補正後のパス収支 ', 'Effective pass balance '), equation);
-  body.append(breakdown, formula);
+  body.append(breakdown);
   container.append(body);
 }
 
