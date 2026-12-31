@@ -48,8 +48,10 @@ fn native_reference_lines_and_rulings() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let suite: Json =
         serde_json::from_str(include_str!("../../../fixtures/benchmarks/spec-v3.json")).unwrap();
-    let fixtures: Json =
-        serde_json::from_str(include_str!("../../../fixtures/benchmarks/draft14.json")).unwrap();
+    let fixtures: Json = serde_json::from_str(include_str!(
+        "../../../fixtures/benchmarks/reference-v3.json"
+    ))
+    .unwrap();
     assert_eq!(suite["spec_version"], SPEC_VERSION);
     let cases = fixtures.as_object().unwrap();
     let mut moves = 0;

@@ -1,6 +1,6 @@
 # Search algorithm
 
-The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. This branch implements the [v3 draft](V3_MIGRATION.md). See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
+The SGF supplies an explicit playing area (`XQ`). The defender owns the targets and maximizes the value. The attacker minimizes it. Death ranks below ko, and ko below life. See the [v3 migration guide](V3_MIGRATION.md) for changes in ko scoring. See [rules and assumptions](SEARCH_RULES.md) for the status of shortcuts and [data structures](SEARCH_DATA.md) for storage.
 
 ## Entry points
 

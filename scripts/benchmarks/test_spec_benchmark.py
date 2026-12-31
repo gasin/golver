@@ -14,7 +14,7 @@ from . import spec_benchmark as bench
 def fixture():
     row = dict(case="test-B", mode="value", value="Dead", rule_states=1,
                board_states=2, attack_states=3, median_ms=10, peak_rss_kib=600)
-    return dict(format=1, suite="public/spec-v3", spec_version="3.0.0-draft.1", spec_revision="s",
+    return dict(format=1, suite="public/spec-v3", spec_version="3.0.0", spec_revision="s",
                 input_set_sha256="inputs", budget=100_000_000, results=[row], peak_rss_kib=600)
 
 
@@ -35,7 +35,7 @@ class BenchmarkTest(unittest.TestCase):
                     patch("sys.argv", argv),
                     patch.object(bench, "git", side_effect=["b" * 40, " M file"]),
                     patch.object(bench.platform, "platform", return_value="test"),
-                    patch.object(bench.subprocess, "check_output", side_effect=["cli (tsumego-spec 3.0.0-draft.1)", "rustc test"]),
+                    patch.object(bench.subprocess, "check_output", side_effect=["cli (tsumego-spec 3.0.0)", "rustc test"]),
                 ):
                     self.assertEqual(bench.main(), 0)
                 record = json.loads(output.read_text())

@@ -16,7 +16,7 @@ python3 scripts/gotools_private.py --check-index
 
 [Compare the 21-position benchmark](benchmarks/README.md#reproduce-the-comparison) before measuring speed. A different optimal line can be valid when several moves tie. A changed value for any legal first move needs investigation.
 
-The [draft reference check](V3_MIGRATION.md#verification) covers the 14 upstream diagrams, including every best move and replay of each reference line. For the larger pre-selection corpus, set `GOLVER_V3_PLAN` to the directory containing the three migration input files and run
+The [v3 reference check](V3_MIGRATION.md#verification) covers the 14 upstream diagrams, including every best move and replay of each reference line. For the larger pre-selection corpus, set `GOLVER_V3_PLAN` to the directory containing the three migration input files and run
 
 ```sh
 cargo test --release --locked -p tsumego_fixtures --test v3_regression -- --ignored --nocapture

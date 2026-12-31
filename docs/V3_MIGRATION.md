@@ -1,11 +1,11 @@
-# Golver 3.0.0 draft migration
+# Golver 3.0.0
 
-The product and rules both report `3.0.0-draft.1`. This build starts from golver
-`db61fbadf6b598b75d58fa8c888db9e4b884cfe6`. The [manifest](../fixtures/benchmarks/spec-v3.json)
-pins [tsumego-spec 3e9873c](https://github.com/gasin/tsumego-spec/tree/3e9873c192d1bd34614c218c70a73138ee41ac60)
-for the board diagrams and shared v2 rules. The v3 scoring expectations come
-from the migration plan's independent Python calculation in
-[draft14.json](../fixtures/benchmarks/draft14.json). Upstream v3 sign-off is pending.
+Golver 3.0.0 implements [Tsumego Specification 3.0.0](https://gasin.github.io/tsumego-spec/v3/formal-model.html).
+The [manifest](../fixtures/benchmarks/spec-v3.json) and CI pin
+[cbcccc1](https://github.com/gasin/tsumego-spec/tree/cbcccc1752cc3803b286f89fbbb8a58cbc8e1ec0).
+The native tests use [the published fixtures](../fixtures/benchmarks/reference-v3.json).
+CI verifies this copy and compares the solver directly with the upstream records.
+The migration baseline is golver `db61fbadf6b598b75d58fa8c888db9e4b884cfe6`.
 
 ## What changes
 
@@ -94,7 +94,7 @@ bash web/build-browser.sh target/release/tsumego_cli
 node web/check-spec.mjs ../tsumego-spec
 ```
 
-The independent reference calculation reproduced the checked-in 14 cases.
+The independent migration calculation matched the 14 published cases.
 Native and Wasm agreed with all 14 roots and 46 first moves. Both replayed
 each reference line and checked the value at every ply, the terminal reason,
 the first occurrence of the repeated position and the pass-loop ruling. The site has
@@ -105,8 +105,7 @@ To rerun the pre-selection corpus, unpack the migration plan, then run
 
 ```sh
 export GOLVER_V3_PLAN=/path/to/gr-v3-plan
-python3 -B "$GOLVER_V3_PLAN/reference-check.py" ../tsumego-spec target/draft14.json
-cmp target/draft14.json fixtures/benchmarks/draft14.json
+(cd ../tsumego-spec && python3 -B -m reference --all)
 cargo test --release --locked -p tsumego_fixtures --test v3_regression -- --ignored --nocapture
 ```
 
@@ -162,19 +161,6 @@ alternating build order. Both builds used integer shifts. All values matched.
 
 Timing varied across runs and the advantage changed with the inputs.
 The default retains `rho-lazy`.
-
-## Before release
-
-1. Pin the published v3 revision in the manifest and CI. Verify the upstream
-   field names, boards, reference values, lines and rulings. Investigate
-   differences before updating expectations. Replace the draft reference in
-   the [native test](../crates/tsumego_fixtures/tests/v3_regression.rs) and remove
-   the draft fallback in the [Wasm check](../web/check-spec.mjs).
-2. Set the product and rules versions independently, regenerate versioned
-   inputs and reply tables, regenerate the benchmark from a clean build and
-   repeat the checks above. Review the collection changes before tagging.
-3. Follow the [Pages procedure](../web/README.md#release) separately.
-   Record the previous deployment before publishing.
 
 ## Deployment checks
 

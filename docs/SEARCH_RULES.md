@@ -13,7 +13,7 @@ Classify a rule by what it changes. Its [proof status](#proof-status) is a separ
 
 ## What must be preserved
 
-The [v2 board model retained in the draft](https://gasin.github.io/tsumego-spec/v2/formal-model.html) ends a board when all targets have been captured or at least one survivor is unconditionally alive. An earlier decision relying on alternating play needs a separate argument.
+The [v3 board model](https://gasin.github.io/tsumego-spec/v3/formal-model.html) ends a board when all targets have been captured or at least one survivor is unconditionally alive. An earlier decision relying on alternating play needs a separate argument.
 
 Let $h$ denote a legal history and its state, including ko ban, resources, revisits and the sequence used to value resources. Write $L(h)$ for the legal moves, $h \cdot a$ for the state after move $a$, $V(h)$ for the optimal value under the specification and $V_S(h)$ for the value under rule set $S$. Equality of established values includes both U and μk. It excludes budget exhaustion, line length and tie breaking.
 
@@ -77,7 +77,7 @@ Black attacks the marked white stone. Only the top left two points are playable.
 (;SZ[3]PL[B]AB[ca][ab][bb][cb]AW[aa]TR[aa]XQ[aa][ba])
 ```
 
-Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. If the shortcut is disabled, the second consecutive pass at the root ends play by auxiliary adjudication under the draft rules. For an example of history changing the legal continuations, compare the start of `KO-005` with the same board after two passes. The latter has no legal moves.
+Black can capture at `ba` immediately. K1 returns death before enumerating either `ba` or pass. The CLI prints `value=Dead` with no `move` lines. If the shortcut is disabled, the second consecutive pass at the root ends play by auxiliary adjudication under the v3 rules. For an example of history changing the legal continuations, compare the start of `KO-005` with the same board after two passes. The latter has no legal moves.
 
 ### Move pruning
 

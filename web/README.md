@@ -62,7 +62,7 @@ Wasm memory limit. Run `node --test web/browser/*.test.mjs web/practice/*.test.m
 
 ## Local fixture editor
 
-The Axum server uses the [draft v3 rules](../docs/SPEC_SEARCH.md#repetition) for problems with `XQ`, with a limit of ten million evaluations. You can import a draft without `XQ`. Mark the playing area before requesting analysis or saving a fixture.
+The Axum server uses the [v3 rules](../docs/SPEC_SEARCH.md#repetition) for problems with `XQ`, with a limit of ten million evaluations. You can import a draft without `XQ`. Mark the playing area before requesting analysis or saving a fixture.
 
 The navigation bar displays the running native solver’s `golver_version` and `spec_version` from `GET /api/version`.
 
@@ -112,7 +112,7 @@ Connect `gasin/golver` under **Workers & Pages → Pages → Connect GitHub**. G
 
 The script installs Rust and wasm-bindgen and uses Node.js and Python from the build image. For production-only deployments, enable automatic production deployments and set preview branches to **None** under **Settings → Build → Branch control**. Verify the Pages URL before connecting a custom domain.
 
-The draft build puts the JS modules and Wasm together under `/v3/`. Reload tabs left open
+Golver 3.0.0 puts the JS modules and Wasm together under `/v3/`. Reload tabs left open
 across the upgrade before starting another problem.
 
 ### Release

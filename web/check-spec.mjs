@@ -11,24 +11,21 @@ import { initialValueText } from './browser/initial-values.js';
 const [spec, cli = 'target/release/tsumego_cli'] = process.argv.slice(2);
 if (!spec) throw new Error('Usage: node web/check-spec.mjs PATH_TO_TSUMEGO_SPEC [CLI]');
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
-const { current: published } = json(resolve(spec, 'versions.json'));
+const { current } = json(resolve(spec, 'versions.json'));
 const suite = json('fixtures/benchmarks/spec-v3.json');
 const revision = execFileSync('git', ['-C', spec, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 assert.equal(revision, suite.spec_revision, 'Check out the pinned tsumego-spec revision');
-// The pinned upstream release still defines v2. Use its board inputs with
-// the independently computed draft expectations until v3 is published.
-const draft = suite.spec_version === '3.0.0-draft.1';
-if (draft) assert.equal(published.version, '2.0.0', 'Unexpected draft board source');
-const current = draft ? {version: suite.spec_version, ko_fields: suite.ko_fields} : published;
 assert.equal(current.version, suite.spec_version);
 await wasm.default({ module_or_path: readFileSync('web/dist-static/v3/wasm/tsumego_wasm_bg.wasm') });
 assert.equal(wasm.spec_version(), current.version);
 assert.equal(execFileSync(cli, ['--version'], { encoding: 'utf8' }).trim(),
   `tsumego_cli ${wasm.golver_version()} (tsumego-spec ${current.version})`);
 assert.deepEqual(current.ko_fields, ['effective_pass', 'mu_k']);
+assert.deepEqual(suite.ko_fields, current.ko_fields);
 
 const render = v => Array.isArray(v) ? `Ko(${v.join(',')})` : v;
-const fixtures = draft ? json('fixtures/benchmarks/draft14.json') : json(resolve(spec, current.fixtures));
+const fixtures = json(resolve(spec, current.fixtures));
+assert.deepEqual(fixtures, json('fixtures/benchmarks/reference-v3.json'), 'Native test data must match upstream');
 const referenceIds = Object.keys(suite.cases).filter(id => !id.startsWith('6x6_'));
 assert.deepEqual(Object.keys(fixtures).sort(), referenceIds.map(id => id.toUpperCase()).sort());
 let moves = 0;

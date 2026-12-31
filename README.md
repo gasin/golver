@@ -1,6 +1,6 @@
 # golver
 
-golver is a proof-based solver for Go life-and-death problems (tsumego). This branch evaluates life, death and ko under [the draft v3 rules](docs/SPEC_SEARCH.md#repetition). The public site may run a different version. Compare first moves and play out replies in your browser. Analysis runs on your device.
+golver is a proof-based solver for Go life-and-death problems (tsumego). It evaluates life, death and ko under [Tsumego Specification 3.0.0](https://gasin.github.io/tsumego-spec/v3/formal-model.html). Compare first moves and play out replies in your browser. Analysis runs on your device.
 
 [Open golver](https://golver.pages.dev/?lang=en) · [Developer guide](docs/README.md) · [Release notes and migration](docs/V3_MIGRATION.md) · [Report a problem](https://github.com/gasin/golver/issues/new/choose)
 

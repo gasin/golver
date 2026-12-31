@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: gasin/tsumego-spec
-          ref: 3e9873c192d1bd34614c218c70a73138ee41ac60
+          ref: cbcccc1752cc3803b286f89fbbb8a58cbc8e1ec0
           path: target/tsumego-spec
           persist-credentials: false
       - run: node web/check-spec.mjs target/tsumego-spec

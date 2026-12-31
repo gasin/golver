@@ -2,7 +2,7 @@
 mod forced_line;
 
 /// Rules and serialized value order used by this build.
-pub const SPEC_VERSION: &str = "3.0.0-draft.1";
+pub const SPEC_VERSION: &str = "3.0.0";
 
 /// Default evaluation limit for a solve without an explicit budget.
 pub const DEFAULT_MOVE_BUDGET: u64 = 10_000_000;

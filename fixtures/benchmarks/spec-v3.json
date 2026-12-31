@@ -1,6 +1,6 @@
 {
-  "spec_version": "3.0.0-draft.1",
-  "spec_revision": "3e9873c192d1bd34614c218c70a73138ee41ac60",
+  "spec_version": "3.0.0",
+  "spec_revision": "cbcccc1752cc3803b286f89fbbb8a58cbc8e1ec0",
   "ko_fields": ["effective_pass", "mu_k"],
   "cases": {
     "seki-001": "fixtures/benchmarks/spec-v1/seki-001.sgf",
