@@ -3,17 +3,16 @@
   "budget": 50000000,
   "counts": {
     "early_choice": 10,
-    "included": 1,
-    "kept": 308,
+    "included": 55,
+    "kept": 1215,
     "no_unique_placement": 3,
-    "obvious": 4,
-    "short": 961
+    "obvious": 4
   },
   "min_forced_decisions": 3,
   "positions": 1287,
   "require_same_joint_opening": true,
   "scope": "existing_puzzles",
-  "screen_revision": 1,
+  "screen_revision": 2,
   "spec_version": "3.0.0-draft.1",
   "verify_budget": 100000000,
   "width": 5,

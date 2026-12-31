@@ -17,7 +17,7 @@ type Entry = (u32, Option<String>, Option<String>);
 
 // Bump when a screening rule or solver change can alter a rejection within
 // the same spec release. Budgets are checked separately to allow retries.
-pub(super) const SCREEN_REVISION: u32 = 1;
+pub(super) const SCREEN_REVISION: u32 = 2;
 const SPEC: &str = tsumego_core::solver::tsumego_spec::SPEC_VERSION;
 type Snapshot = (String, u32, u64, u64, Vec<Entry>);
 

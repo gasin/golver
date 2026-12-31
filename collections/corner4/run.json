@@ -2,16 +2,16 @@
   "all_initial_chains": true,
   "budget": 50000000,
   "counts": {
-    "kept": 45,
+    "included": 2,
+    "kept": 183,
     "no_unique_placement": 1,
-    "replaceable": 1,
-    "short": 140
+    "replaceable": 1
   },
   "min_forced_decisions": 3,
   "positions": 187,
   "require_same_joint_opening": true,
   "scope": "existing_puzzles",
-  "screen_revision": 1,
+  "screen_revision": 2,
   "spec_version": "3.0.0-draft.1",
   "verify_budget": 100000000,
   "width": 4,

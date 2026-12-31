@@ -93,25 +93,27 @@ marker identifies the largest chain, breaking ties by the first SGF point
 1. Require a unique optimal placement, counting pass as an alternative.
    Require a wrong placement that needs a reply away from the solution point,
    as defined under “Forced moves and refutations”.
-2. Reject if **any** value-preserving line ends within three plies, including passes.
-3. Replace one black stone touching the wall with a white stone. Test the
+2. Replace one black stone touching the wall with a white stone. Test the
    remaining black chains together. If any eligible replacement preserves
    the unique opening and exact value, reject the original.
-4. Solve the opening again for the largest chain alone. Require the same
+3. Solve the opening again for the largest chain alone. Require the same
    unique move and exact value, including both ko components. Include
    pass. Skip this check for a single chain. Count a difference at this step
    as `joint_opening_changed` and an unfinished check as `unresolved`.
-5. Require **one correct player move on plies 1, 3 and 5** along the selected
-   optimal replies. The opponent may have several equally good replies.
+4. Require **one correct player move on plies 1, 3 and 5** along the selected
+   optimal replies. Among value-preserving replies, choose the longest run
+   of consecutive unique decisions for the starting player. A shorter
+   alternative, including two passes after the opening, does not disqualify
+   the problem.
    A pass counts as a move. The fifth ply may end the game. Reject shorter
    forced runs as `early_choice` before merging or comparing solutions.
-6. Complete the forced line with one optimal continuation. Merge matching
+5. Complete the forced line with one optimal continuation. Merge matching
    positions after the first move, including surviving target chains and
    the ko ban. Then remove lines contained in a retained line. Containment
    requires the same exact value and a contiguous sequence
    with matching colors, allowing a diagonal reflection. Starting stones and
    refutations may differ. This is a collection heuristic only.
-7. Prefer longer solutions, then higher forced scores, fewer black stones,
+6. Prefer longer solutions, then higher forced scores, fewer black stones,
    lower placement masks (bit 0 is aa, bit 1 is ab), then Black to play.
    Selection runs across the entire requested range.
 
@@ -214,7 +216,16 @@ node web/practice/build.mjs --plans corner5x4
 node web/practice/build.mjs --site web/dist-static
 ```
 
-To review a new run in one HTML file, build the site first, then package the run separately.
+After building the site, use `--offline` to package a catalog collection
+with the same IDs, numbering and verified replies as the site. Each HTML
+file embeds the solver and can be opened without a server.
+
+```sh
+node web/practice/build.mjs --offline corner4 target/corner4.html
+node web/practice/build.mjs --offline corner5x4 target/corner5x4.html
+```
+
+To review a new generator run before adding it to the catalog, package the run directory directly.
 
 ```sh
 bash web/build-browser.sh

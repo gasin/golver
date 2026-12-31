@@ -1,7 +1,6 @@
 use super::book::{self, coord};
 use super::selection::{
-    assess, contains, matches_original_opening, same_opening, select, short_finish, solve,
-    Decision, Puzzle,
+    assess, contains, matches_original_opening, same_opening, select, solve, Decision, Puzzle,
 };
 use super::{checkpoint, shape, Args, Check, Json};
 use clap::Parser;
@@ -56,12 +55,25 @@ fn wall_edits_follow_the_target() {
 }
 
 #[test]
-fn reject_short_alternative_even_when_recorded_line_is_long() {
-    let shape = fixture("aa ab ac bc cd da db", Black);
-    let game = shape.single_setup().game().unwrap();
-    let path = game.forced_line(20_000).unwrap().unwrap();
-    assert_eq!(path.steps.len(), 6);
-    assert!(short_finish(&game, &mut vec![path.steps[0].play], path.value, 500_000).unwrap());
+fn keep_three_forced_decisions_even_with_a_shorter_optimal_pass_loop() {
+    let shape = fixture("cb ac dc bd cd", White);
+    let puzzle = candidate(shape);
+    assert_eq!(puzzle.line.score, 3);
+    assert_eq!(puzzle.line.value, Value::Dead);
+    // Both lines preserve the value. Only the selected reply forces
+    // the player to find a unique move on each of plies 1, 3 and 5.
+    let game = shape.joint_setup().game().unwrap();
+    let first = puzzle.solution[0];
+    let after_pass = solve(&game, &[first, None], OutputMode::InitialValues, 500_000).unwrap();
+    assert_eq!(after_pass.value, puzzle.line.value);
+    assert!(after_pass.initial.contains(&(None, puzzle.line.value)));
+    let end = game
+        .continue_after(&[first, None, None], 500_000, None)
+        .unwrap();
+    assert!(end.legal_moves.is_empty());
+    for i in [0, 2, 4] {
+        assert_eq!(puzzle.line.steps[i].alternatives.len(), 1);
+    }
 }
 
 #[test]

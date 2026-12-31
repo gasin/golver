@@ -49,25 +49,27 @@ An empty v3 number means the old ID opens the solver. The original SGFs
 remain in each collection's `retired.json`. Existing shared lines are replayed
 from their original setup. Use stable IDs for links because numbering changed.
 
-| Collection | Original | v2 rescreen | v3 practice | Analysis only | Shorter / longer retained lines |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 4×4 | 187 | 46 | 45 | 142 | 2 / 0 |
-| 5×4 | 1,287 | 325 | 308 | 979 | 9 / 8 |
+| Collection | Original | v3 practice | Alive | Dead | Ko | Analysis only | Shorter / longer retained lines |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4×4 | 187 | 183 | 100 | 38 | 45 | 4 | 2 / 0 |
+| 5×4 | 1,287 | 1,215 | 261 | 646 | 308 | 72 | 9 / 8 |
 
-The [selection rules](GENERATION.md) reject a problem if **any** optimal path
-ends within three plies. The teaching line may be longer. Applying the same
-filters with the base solver and the draft solver excluded 140 and 961 short
-positions respectively in the two collections under both versions. The v2
-rescreen also excluded one replaceable position and one included position.
-The draft retained a subset of those 371 remaining positions. Four more
-lost uniqueness, four had no qualifying alternative to the answer and ten
-allowed a choice too early. All eight practice positions whose best opening
-set changed moved to analysis. No searches remained unresolved.
+[Screening revision 2](GENERATION.md) requires at least three consecutive
+unique decisions by the starting player along the longest forced run of
+optimal replies. Other optimal replies can end sooner. This restores 1,045
+life and death problems excluded by the previous three-ply filter. Of the
+1,398 retained problems, 212 require exactly three unique decisions.
+The CSV records the length of this run in `v3_forced_decisions`. The
+historical `kept_on_v2_rescreen` column uses the earlier screening rule.
 
-For both runs the new `rescreen` command read the base revision's
+Four openings lost uniqueness, four problems had no qualifying mistake and
+ten allowed a choice too early. One position was replaceable and 57 had
+solutions contained in other retained lines. All eight positions whose best
+opening set changed moved to analysis. No searches remained unresolved.
+
+The `rescreen` command read the base revision's
 `collections/<id>/puzzles.json` and `run.json`, with 50 million evaluations
-for screening and 100 million for verification. The control used the base
-solver with the same generator command added. Each `run-v2.json` preserves
+for screening and 100 million for verification. Each `run-v2.json` preserves
 the original generation record. The new `run.json` covers only those
 existing entries. No new shapes were enumerated.
 

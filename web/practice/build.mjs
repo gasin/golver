@@ -10,7 +10,7 @@ const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 const json = data => JSON.stringify(data).replaceAll('<', '\\u003c');
 const escape = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 
-const [arg, target] = process.argv.slice(2);
+const [arg, target, output] = process.argv.slice(2);
 const site = arg === '--site';
 
 // Share the board, controls and dialogs across the solver and practice builds.
@@ -95,8 +95,7 @@ function buildSite(wasm, root) {
 }
 
 // Single-file review embeds the worker, Wasm, styles and notices for file://.
-function buildReview(wasm, binary, dir, target) {
-  const {collection, positions} = reviewRun(wasm, dir);
+function buildReview(binary, {collection, positions}, target) {
   const worker = [
     read('../dist-static/v3/wasm/tsumego_wasm.js').split('async function __wbg_init(')[0],
     read('../browser/initial-values.js'),read('../browser/practice-reply.js'),
@@ -108,6 +107,7 @@ function buildReview(wasm, binary, dir, target) {
     .replace(/<link rel="stylesheet".*$/gm,'')
     .replace('</head>',()=>`<style>${read('../browser/style.css')}\n${read('practice.css')}</style></head>`)
     .replace('<a href="./../../">golver</a>', 'golver')
+    .replace('id="mobile-home" href="./../../"', 'id="mobile-home" hidden')
     .replace('<script type="module">',()=>`<template id="license-notices"><pre>${escape(read('../../LICENSE'))}</pre>${notices.slice(notices.indexOf('>')+1)}</template><script>`)
     .replace("import { t } from '../../v3/i18n.js';",()=>read('../browser/i18n.js').replace(/^export /gm,'')
       .replace("navigator.language.startsWith('ja') ? 'ja' : 'en'", "'ja'")
@@ -124,7 +124,9 @@ function buildReview(wasm, binary, dir, target) {
 }
 
 const check = arg === '--check-openings' || arg === '--check-replies';
-if (!target && !check) throw new Error('Usage: build.mjs --check-openings [COLLECTION] | --check-replies [COLLECTION] | --site STATIC_DIR | --plans COLLECTION | CORNER_RUN OUTPUT.html');
+if ((!target && !check) || (arg === '--offline' && !output)) {
+  throw new Error('Usage: build.mjs --check-openings [COLLECTION] | --check-replies [COLLECTION] | --site STATIC_DIR | --plans COLLECTION | --offline COLLECTION OUTPUT.html | CORNER_RUN OUTPUT.html');
+}
 const root = resolve(site ? target : 'web/dist-static');
 const runtime = join(root, 'v3');
 const wasm = await import(pathToFileURL(join(runtime, 'wasm/tsumego_wasm.js')));
@@ -155,10 +157,16 @@ if (site) {
       console.log('Checked', checkOpenings(wasm, collection), collection.id, 'openings');
     }
   }
-} else if (arg === '--plans') {
+} else if (arg === '--plans' || arg === '--offline') {
   const collection = catalog().find(c => c.id === target);
   assert(collection, 'Unknown collection '+target);
-  console.log('Planned', compileReplies(wasm, collection), target, 'problems');
+  if (arg === '--plans') {
+    console.log('Planned', compileReplies(wasm, collection), target, 'problems');
+  } else {
+    const positions = replayCollection(wasm, collection);
+    buildReview(binary, {collection, positions}, output);
+    console.log('Packaged', positions.length, target, 'problems');
+  }
 } else {
-  buildReview(wasm, binary, arg, target);
+  buildReview(binary, reviewRun(wasm, arg), target);
 }
