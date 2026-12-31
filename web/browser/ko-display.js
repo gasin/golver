@@ -32,20 +32,20 @@ export function describeKo([u, k], defender, ruling, t) {
     ? t('黒', 'Black') : t('白', 'White');
   const count = magnitude(k);
   const threats = k === '0' ? '' :
-    t(`${color(k)}がコウ材${count}個有利`,
+    t(`${color(k)} コウ材＋${count}個`,
       `${color(k)} +${count} ko threat${count === '1' ? '' : 's'}`);
   const kind = ruling ? t('万年コウ', 'Pass-loop ko') : t('コウ', 'Ko');
   if (u === '0') {
     if (!threats) return [t(`互角の${kind}`, `Even ${kind.toLowerCase()}`)];
-    return [ruling ? `${kind} · ${threats}` : threats];
+    return [ruling ? t(`${kind}・${threats}`, `${kind} · ${threats}`) : threats];
   }
 
   const steps = magnitude(u);
   const side = color(u);
-  const approach = `${side}有利な${steps}手ヨセコウ`;
+  const advantage = `${side}＋${steps}手`;
   const headline = ordinaryKo(k, ruling)
-    ? t(approach, `${steps}-step approach ko for ${side}`)
-    : t(`${kind}・${approach}換算`, `${kind} · ${side} +${steps} step${steps === '1' ? '' : 's'} (equiv.)`);
+    ? t(`${advantage}ヨセコウ`, `${steps}-step approach ko for ${side}`)
+    : t(`${kind}・${advantage}換算`, `${kind} · ${side} +${steps} step${steps === '1' ? '' : 's'} (equiv.)`);
   return threats ? [headline, threats] : [headline];
 }
 
