@@ -11,8 +11,21 @@ test('report approach and threat advantages separately from the defender’s per
   assert.deepEqual(describeKo(['7/2', '-7/2'], 'W', undefined, ja),
     ['白有利な3.5手ヨセコウ', '黒がコウ材3.5個有利']);
   assert.deepEqual(describeKo(['-1', '1'], 'W', null, en),
-    ['1-step approach ko favoring Black', 'White ahead by 1 ko threat']);
+    ['1-step approach ko for Black', 'White +1 ko threat']);
   assert.deepEqual(describeKo(['0', '0'], 'B', null, ja), ['互角のコウ']);
+});
+
+test('compact English scores distinguish approach ko from equivalent steps', () => {
+  const ruling = {kind:'finite', attack:3, defense:3};
+  assert.deepEqual(describeKo(['-3/2', '0'], 'B', ruling, en),
+    ['Pass-loop ko · White +1.5 steps (equiv.)']);
+  assert.deepEqual(describeKo(['1', '-1'], 'B', ruling, en),
+    ['Pass-loop ko · Black +1 step (equiv.)', 'White +1 ko threat']);
+  assert.deepEqual(describeKo(['3/2', '-7/2'], 'W', null, en),
+    ['1.5-step approach ko for White', 'Black +3.5 ko threats']);
+  assert.deepEqual(describeKo(['0', '7/2'], 'B', null, en), ['Black +3.5 ko threats']);
+  assert.deepEqual(describeKo(['1/4', '0'], 'W', undefined, en),
+    ['Ko · White +0.25 steps (equiv.)']);
 });
 
 test('do not infer the ending or a delay from U and a whole threat balance', () => {
