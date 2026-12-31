@@ -121,22 +121,12 @@ h3 { font-size: 1rem; }
 .board-header { align-items: center; margin-bottom: 1rem; }
 #workspace[data-mode="edit"] label[for="example"] { display: none; }
 .board-turn { font-variant-numeric: tabular-nums; color: var(--accent); font-size: .875rem; font-weight: 700; }
-#initial-values details { color: var(--ink-muted); font-size: .86rem; line-height: 1.5; }
-#initial-values summary, #settled-ko caption, #ko-details caption {
-  color: var(--brand); font-size: .94rem; font-weight: 600; text-align: start; text-wrap: pretty;
-}
-#initial-values summary { cursor: pointer; }
-#initial-values details[open] summary, #settled-ko caption, #ko-details caption { padding-bottom: .4rem; }
+.ko-score { color: var(--ink-muted); font-size: .86rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.ko-score > :first-child { color: var(--brand); font-size: .94rem; font-weight: 600; text-wrap: pretty; }
+.ko-score summary { cursor: pointer; }
 .ko-threats { display: block; color: var(--ink-muted); font-size: .86rem; font-weight: 400; }
-#initial-values .ko-threats { padding-inline-start: 1em; }
-#initial-values .ruling dl { font-size: .85rem; padding: .55rem; gap: .2rem .45rem; }
+.ko-score summary .ko-threats { padding-inline-start: 1em; }
 #initial-values tr:has(details[open]) th { vertical-align: top; }
-#pass-loop, .ruling { font-size: .91rem; line-height: 1.55; }
-#pass-loop > p { margin: .7rem 0 .25rem; color: var(--ink-muted); }
-#pass-loop summary { color: var(--accent); padding: .45rem 0; font-weight: 650; cursor: pointer; }
-.ruling dl { margin: .25rem 0; display: grid; grid-template-columns: 1fr auto; gap: .4rem .8rem;
-  padding: .75rem; border-radius: .55rem; background: #f0f5f1; }
-.ruling dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; font-weight: 650; }
 .board-options { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
 .board-options label { display: inline-flex; align-items: center; gap: .35rem; font-size: .875rem; }
 .notice {
@@ -350,6 +340,7 @@ button.point:focus-visible { outline-offset: -2px; z-index: 2; }
 }
 
 @media (max-width: 25rem) {
+  #mobile-panel .ko-score summary { font-size: .86rem; text-wrap: balance; }
   .brand { gap: .2rem; flex-direction: column; }
   .brand small { font-size: .8rem; }
 }

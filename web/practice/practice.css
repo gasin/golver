@@ -32,11 +32,6 @@ main {max-width:440px; width:min(100% - 24px,440px); margin:12px auto 24px}
 #ko-hint strong {margin-right:10px}
 #ko-details {margin:6px 0 0; color:#294b41}
 #ko-details summary {line-height:44px; font-weight:600}
-#ko-details table {width:100%; border-spacing:0; text-align:center; font-variant-numeric:tabular-nums;
-  background:#fff; border:1px solid #d3ded6; border-radius:10px; overflow:hidden}
-#ko-details th, #ko-details td {padding:7px 3px}
-#ko-details tbody td {border-top:1px solid #e2e8e3}
-#ko-details thead {background:#e6ede4}
 #controls button:not([hidden]) {display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap}
 @media (min-width:48rem) {
   #controls button {font-size:.875rem; padding:.4rem .55rem}

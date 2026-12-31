@@ -32,8 +32,7 @@ function showVerdictDetails(current) {
   const ruling = current?.revisits?.at(-1)?.ruling;
   const ko = value?.[0] === 'Ko' ? value.slice(1) : null;
   details.hidden = !ko && !ruling;
-  renderKoTable(details.querySelector('table'), ko, defender, ruling ?? null);
-  renderRuling(details.querySelector('.ruling'), ruling, ko);
+  renderKo(details.querySelector('.ko-verdict'), ko, defender, ruling ?? null, false);
 }
 
 function select(n, shared) {

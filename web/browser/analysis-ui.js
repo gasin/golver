@@ -1,4 +1,4 @@
-import { describeKo, passBreakdown } from './ko-display.js';
+import { describeKo, describeRuling } from './ko-display.js';
 import { t } from './i18n.js';
 import { boardCoordinate, columnNames } from './setup.js';
 
@@ -54,55 +54,36 @@ export function stoneColor(value) {
   return value === 'B' ? t('黒', 'Black') : t('白', 'White');
 }
 
-function koSummary(container, ko, defender, ruling) {
-  const [headline, threats] = describeKo(ko, defender, ruling, t);
-  const detail = document.createElement('span');
-  detail.className = 'ko-threats';
-  detail.textContent = threats;
-  container.replaceChildren(headline, detail);
-}
-
-export function renderKoTable(table, ko, defender, ruling) {
-  table.hidden = !ko;
-  if (ko) koSummary(table.createCaption(), ko, defender, ruling);
-  else table.deleteCaption();
-  const fields = ko ?? [];
-  for (const cell of table.tBodies[0].rows[0].cells) {
-    cell.textContent = fields[cell.cellIndex]?.replaceAll('-', '−') ?? '';
-  }
-}
-
-// Only the actual ruling certifies the delays. U alone cannot recover ρ.
-export function renderRuling(container, ruling, ko) {
-  container.hidden = !ruling;
+// Practice already has a disclosure for the verdict. Use the same compact
+// content in that panel and in expandable analysis rows.
+export function renderKo(container, ko, defender, ruling, expandable = true) {
   container.replaceChildren();
-  if (!ruling) return;
-  const rows = document.createElement('dl');
-  function row(label, value) {
-    const key = document.createElement('dt');
-    const entry = document.createElement('dd');
-    key.textContent = label;
-    entry.textContent = value;
-    rows.append(key, entry);
+  container.hidden = !ko && !ruling;
+  if (!ko) {
+    if (ruling) container.textContent = describeRuling(ruling, defender, t);
+    return;
   }
-  const attack = t('攻め番δ', 'Attacker to move · δ');
-  const defense = t('守り番δ', 'Defender to move · δ');
-  if (ruling.kind === 'infinite') {
-    row(defense, '∞');
-  } else if (ruling.kind === 'zero') {
-    row(attack, 0);
-    row(defense, 0);
-    row(t('守り側の脱出', 'Defender can escape'), ruling.escaped ? t('可能', 'Yes') : t('不可', 'No'));
-  } else {
-    const { mean, resistance, adjustment, effective } = passBreakdown(ko[0], ruling);
-    row(attack, ruling.attack);
-    row(defense, ruling.defense);
-    row(t('耐久度 ρ', 'Resistance ρ'), `(${ruling.attack} + ${ruling.defense}) / 2 = ${resistance}`);
-    row(t('パス収支 μp', 'Pass balance μp'), mean);
-    row(t('補正 ρ/2', 'Adjustment ρ/2'), '+' + adjustment);
-    row(t('補正後 U', 'Adjusted U'), `${mean} + ${adjustment} = ${effective}`);
+  const body = document.createElement(expandable ? 'details' : 'div');
+  body.className = 'ko-score';
+  const label = document.createElement(expandable ? 'summary' : 'div');
+  const [headline, threats] = describeKo(ko, defender, ruling, t);
+  label.textContent = headline;
+  if (threats) {
+    const second = document.createElement('span');
+    second.className = 'ko-threats';
+    second.textContent = threats;
+    label.append(second);
   }
-  container.append(rows);
+  body.append(label);
+  const exact = ko.map((value, i) => value === '0' ? '' :
+    `${i ? 'μk' : 'U'} = ${value.replace('-', '−')}`).filter(Boolean);
+  body.append(exact.join(' · ') || 'U = μk = 0');
+  if (ruling) {
+    const note = document.createElement('div');
+    note.textContent = describeRuling(ruling, defender, t);
+    body.append(note);
+  }
+  container.append(body);
 }
 
 export function renderResult(status) {
@@ -114,11 +95,7 @@ export function renderResult(status) {
 }
 
 export function renderValues(size, moves, evaluations, settledKo, ruling, defender) {
-  const loop = document.getElementById('pass-loop');
-  loop.hidden = !ruling;
-  if (!ruling) loop.querySelector('details').open = false;
-  renderRuling(loop.querySelector('.ruling'), ruling, settledKo);
-  renderKoTable(document.getElementById('settled-ko'), settledKo, defender, ruling ?? null);
+  renderKo(document.getElementById('settled-ko'), settledKo, defender, ruling ?? null);
   const initialValues = document.getElementById('initial-values');
   initialValues.hidden = !moves.length;
   initialValues.tBodies[0].replaceChildren(...moves.map(([point, value]) => {
@@ -129,22 +106,8 @@ export function renderValues(size, moves, evaluations, settledKo, ruling, defend
     move.scope = 'row';
     move.textContent = point === 'pass' ? t('パス', 'Pass') : boardCoordinate(point, size);
     const score = row.insertCell();
-    const ko = value.ko;
-    if (ko) {
-      const details = document.createElement('details');
-      const summary = document.createElement('summary');
-      koSummary(summary, ko, defender, value.lineRuling);
-      details.append(summary, `U = ${ko[0]} · μk = ${ko[1]}`.replaceAll('-', '−'));
-      if (value.lineRuling) {
-        const explanation = document.createElement('div');
-        explanation.className = 'ruling';
-        renderRuling(explanation, value.lineRuling, ko);
-        details.append(document.createElement('br'), t('最善手順の一例での万年判定', 'Ruling on one optimal line'), explanation);
-      }
-      score.append(details);
-    } else {
-      score.textContent = outcome(value.result);
-    }
+    if (value.ko) renderKo(score, value.ko, defender, value.lineRuling);
+    else score.textContent = outcome(value.result);
     row.prepend(move);
     return row;
   }));

@@ -75,11 +75,7 @@
     <div id="ko-hint" role="status" hidden><strong data-en="Hint">ヒント</strong><span data-en="A better ko is possible.">より良いコウがあります。</span></div>
     <details id="ko-details" hidden>
       <summary data-en="Details">詳細</summary>
-      <table aria-label="コウの評価値" data-en-label="Ko values">
-        <thead><tr><th scope="col">U</th><th scope="col">μk</th></tr></thead>
-        <tbody><tr><td></td><td></td></tr></tbody>
-      </table>
-      <div class="ruling" hidden></div>
+      <div class="ko-verdict"></div>
     </details>
     <button id="again" class="primary" hidden data-icon="next"><span data-en="Next problem">次の問題</span></button>
   </div>
@@ -93,7 +89,7 @@
 <script type="module">
 import { t } from '../../v3/i18n.js';
 import { boardCoordinate } from '../../v3/setup.js';
-import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKoTable, renderRuling, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../v3/analysis-ui.js';
+import { addMark, bindAnalysisDetails, bindNotice, evaluationName, markMove, markPass, outcome, renderBoardCoordinates, renderKo, renderResult, renderTurn, renderValues, settledMessage, stoneColor } from '../../v3/analysis-ui.js';
 import { analysisLine } from '../../v3/practice/analysis.js';
 import '../../v3/icons.js';
 import { bindMobileLayout } from '../../v3/mobile.js';
