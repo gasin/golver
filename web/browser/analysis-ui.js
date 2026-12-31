@@ -1,4 +1,4 @@
-import { describeKo, describeRuling } from './ko-display.js';
+import { describeKo, koDetails } from './ko-display.js';
 import { t } from './i18n.js';
 import { boardCoordinate, columnNames } from './setup.js';
 
@@ -60,7 +60,9 @@ export function renderKo(container, ko, defender, ruling, expandable = true) {
   container.replaceChildren();
   container.hidden = !ko && !ruling;
   if (!ko) {
-    if (ruling) container.textContent = describeRuling(ruling, defender, t);
+    if (ruling) container.textContent = ruling.kind === 'infinite'
+      ? t('攻め側は取り切れません', 'The attacker cannot capture the targets.')
+      : t('守り側は脱出できません', 'The defender cannot escape.');
     return;
   }
   const body = document.createElement(expandable ? 'details' : 'div');
@@ -75,14 +77,15 @@ export function renderKo(container, ko, defender, ruling, expandable = true) {
     label.append(second);
   }
   body.append(label);
-  const exact = ko.map((value, i) => value === '0' ? '' :
-    `${i ? 'μk' : 'U'} = ${value.replace('-', '−')}`).filter(Boolean);
-  body.append(exact.join(' · ') || 'U = μk = 0');
-  if (ruling) {
-    const note = document.createElement('div');
-    note.textContent = describeRuling(ruling, defender, t);
-    body.append(note);
+  const breakdown = document.createElement('dl');
+  for (const [name, value] of koDetails(ko, ruling, t)) {
+    const term = document.createElement('dt');
+    const entry = document.createElement('dd');
+    term.textContent = name;
+    entry.textContent = '= ' + value;
+    breakdown.append(term, entry);
   }
+  body.append(breakdown);
   container.append(body);
 }
 

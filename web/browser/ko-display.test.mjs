@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeKo, describeRuling } from './ko-display.js';
+import { describeKo, koDetails } from './ko-display.js';
 
 const ja = text => text;
 const en = (_, text) => text;
@@ -24,8 +24,22 @@ test('do not infer the ending or a delay from U and a whole threat balance', () 
     ['万年コウ・白有利な1.5手ヨセコウ換算']);
   assert.deepEqual(describeKo(['-3/2', '1'], 'B', ruling, ja),
     ['万年コウ・白有利な1.5手ヨセコウ換算', '黒がコウ材1個有利']);
-  assert.equal(describeRuling(ruling, 'B', ja), '耐久度1.5で黒に＋0.75手');
-  assert.equal(describeRuling(ruling, 'W', en), 'Resistance 1.5 gives White +0.75 on U');
+  assert.deepEqual(koDetails(score, ruling, ja), [
+    ['評価値', '(0.25, 0)'], ['パス収支', '−0.5'], ['万年耐久度', '1.5'], ['コウ材収支', '0'],
+  ]);
+  assert.deepEqual(koDetails(score, undefined, en), [
+    ['Value', '(0.25, 0)'], ['Pass balance', 'Unknown'],
+    ['Pass-loop resistance', 'Unknown'], ['Ko threat balance', '0'],
+  ]);
+});
+
+test('show all four details with exact signs, fractions and zeros', () => {
+  const values = (ko, ruling) => koDetails(ko, ruling, ja).map(([, value]) => value);
+  assert.deepEqual(values(['0', '-1/2']), ['(0, −0.5)', '0', '0', '−0.5']);
+  assert.deepEqual(values(['-1', '0'], null), ['(−1, 0)', '−1', '0', '0']);
+  assert.deepEqual(values(['1/2', '0'], {kind:'zero', escaped:true}), ['(0.5, 0)', '0.5', '0', '0']);
+  assert.deepEqual(values(['1/3', '-1'], {kind:'finite', attack:1, defense:1}),
+    ['(1/3, −1)', '−1/6', '1', '−1']);
 });
 
 test('omit zero advantages when only one balance matters', () => {

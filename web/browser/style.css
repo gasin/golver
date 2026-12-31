@@ -124,6 +124,15 @@ h3 { font-size: 1rem; }
 .ko-score { color: var(--ink-muted); font-size: .86rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .ko-score > :first-child { color: var(--brand); font-size: .94rem; font-weight: 600; text-wrap: pretty; }
 .ko-score summary { cursor: pointer; }
+.ko-score dl {
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+  gap: .1rem .65rem;
+  margin: .25rem 0 .15rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.ko-score dd { margin: 0; color: var(--brand); }
 .ko-threats { display: block; color: var(--ink-muted); font-size: .86rem; font-weight: 400; }
 .ko-score summary .ko-threats { padding-inline-start: 1em; }
 #initial-values tr:has(details[open]) th { vertical-align: top; }
