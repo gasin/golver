@@ -81,9 +81,11 @@ a' &= a + s'
 \end{aligned}
 ```
 
-On a balanced lap, divide the change in a by the change in n. For a resource with no events on the lap, use s. Apply the pass correction once and reduce each fraction with integer arithmetic. Track plies and passes separately.
+On a balanced lap, divide the change in a by the change in n. For a resource with no events on the lap, use s. `KoMeans` holds the unadjusted pair (μp, μk). Applying the resistance correction, or explicitly choosing zero resistance, produces a `Value::Ko` with (U, μk). Only `KoMeans` accepts a correction. Comparisons and the entry cache use `Value`.
 
-Push position ID, entry totals and ply. Scan backward in the interval or use full position keys off graph. Differences give cycle balances and pass presence. Restore the parent stack and union of occupied points on return. Conditional irreversibility requires the point to have stayed vacant throughout. Irreversible moves start fresh intervals retaining [resource totals](../crates/tsumego_core/src/solver/spec_engine/history.rs).
+Each `Visit` snapshots the current `History`, including both sets of totals and the ply. Scan backward by position ID in the interval or use full position keys off graph. Differences give cycle balances and pass presence. Restore the parent stack and union of occupied points on return. Conditional irreversibility requires the point to have stayed vacant throughout. Irreversible moves start fresh intervals retaining [resource totals](../crates/tsumego_core/src/solver/spec_engine/history.rs).
+
+The [auxiliary search](../crates/tsumego_core/src/solver/spec_engine/rho.rs) caches an exact `Rank` per starting configuration. Delays can be zero, positive or infinite. At zero delay the defense start also requires an escape test. A failed escape is stored as `Killed`, while a successful escape retains `Zero`. The attack start needs only the delay.
 
 ## Proofs and entries
 

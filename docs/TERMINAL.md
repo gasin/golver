@@ -38,6 +38,32 @@ For **L1**, two adjacent empty points in the playing area can form a shared eye.
 
 White is the target. After Black fills one vacancy, White captures four at the other. The remaining path can split into two eyes. Use the [pocket key](#pocket-table) regardless of outside liberties. A miss leaves other checks available. See [L1 and L2 obligations](SEARCH_RULES.md#proof-status).
 
+### Miai for life
+
+**L3** combines the previous L3, L4 and L5 checks. Find two distinct playable liberties of the **same marked chain** where defense can secure life. Only that chain needs a surviving marker. A point that connects several chains counts once. The two moves can secure life in different ways.
+
+For each candidate, add one defending stone to the chain. Include every adjacent defending chain with at least two current liberties. A partner in atari could disappear before the reply. The move qualifies if a partner has an external liberty or if the enlarged chain encloses two [independent eyes](#independent-and-shared-eyes).
+
+- In an eye already sealed before the move, every empty point must touch the enlarged chain. An attacker deeper inside can remain there.
+- In an eye whose boundary includes the new stone, require every point to touch the enlarged chain, including attacking stones. Closing the eye can capture its occupants and expose new vacancies. If the attackers fill an entire eye, they lose their last liberty and the capture restores air.
+
+The enlarged chain and the board edges must enclose each eye. Every vacancy must lie in the playing area. The flood includes attacking stones that lack a permanent outside liberty. This check has no six-point limit.
+
+**Filtering replies.** Check existing eyes first. Keep every liberty touching another defending chain. Any other winning move `q` must close at least one new eye. Consider a point `r` inside that eye next to `q`. Each other neighbor of `r` must belong to the original chain or already touch it. Two neighbors of `r` cannot touch each other on a square grid, so `q` cannot supply that contact. The solver finds all possible `r` together, including attackers that could be captured. Only moves touching such a point or a partner need a full eye check. Stop once two moves qualify or too few candidates remain.
+
+```text
+. A . O       . A . .
+B O O O       A A 1 .
+. O O O       . 2 B B
+O O O O       . . B .
+```
+
+On the left, either A or B splits the corner pocket of White O. On the right, White chains A and B each have a corner eye. Either 1 or 2 connects them and keeps both eyes.
+
+One attack can occupy at most one candidate and cannot capture a required chain. A new ko ban falls on a previously occupied point. With defense first, at most one candidate is already banned. This argument relies on alternating play. Keep L3 out of the unconditional survival test and virtual L1 joins.
+
+Apply the [first terminal position](SEARCH_RULES.md#first-terminal-position) convention even when playing on could cause a revisit before the reply. See the [two fixed histories](VERIFICATION.md#miai-before-a-revisit) and [verification scope](VERIFICATION.md#l1-through-l3).
+
 ### Trapped atari
 
 **A1** settles one component on [first arrival](SEARCH_RULES.md#first-terminal-position) when all three conditions hold. No enclosure test is needed in that component.

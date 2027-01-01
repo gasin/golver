@@ -15,6 +15,14 @@ The native tests use [a local copy](reference-v3.json) of the [official v3 resul
 
 Assign a new ID or suite version when changing benchmark inputs to preserve [comparability](../../docs/benchmarks/README.md#metrics).
 
+## 詰碁王決定戦 2026
+
+The [12 additional positions](tsumego-ou-2026.json) follow the supplied corrected diagrams in poster order. Black plays first in every problem. Black defends in 01 and attacks in 02–12. Each triangle marks one target chain. The poster's cumulative times include retries and serve only as context. These inputs carry no reference answers.
+
+The green dots specify empty points in `XQ`. The diagrams do not mark the playable intersections under stones. For these transcriptions, include every occupied chain whose initial liberties are all green dots, so captures can reopen its points. Exclude chains with permanent outside liberties. Keep the original board sizes and orientation.
+
+Use the [numbered benchmark command](../../docs/benchmarks/README.md#championship-positions) to run a subset. The 21-case baseline stays unchanged.
+
 ## GoTools
 
 Convert positions from Thomas Wolf’s `ld40000.zip` with a single-color wall. Select the largest opposite-color chain inside, breaking ties by SGF coordinate order. Use points reachable from the target without crossing the wall or exterior. Deduplicate by initial stones, target and area, then produce both turns. Ignore supplied solutions.

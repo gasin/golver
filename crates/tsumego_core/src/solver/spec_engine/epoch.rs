@@ -89,7 +89,7 @@ impl Epoch {
         mut register: impl FnMut(Config) -> Result<u32>,
     ) -> Result<()> {
         let mut visits: Vec<_> = self.seen.drain().collect();
-        visits.sort_unstable_by_key(|(_, visit)| visit.ply);
+        visits.sort_unstable_by_key(|(_, visit)| visit.ply());
         for (config, visit) in visits {
             self.graph_seen.push((register(config)?, visit));
         }
@@ -184,9 +184,9 @@ mod tests {
         assert!(epoch.was_occupied(0));
         assert!(epoch.was_occupied(2));
         assert!(!epoch.was_occupied(3));
-        assert_eq!(epoch.visit(b.config, Some(2)).unwrap().ply, 1);
+        assert_eq!(epoch.visit(b.config, Some(2)).unwrap().ply(), 1);
         let snapshot = epoch.snapshot(|id| configs[id as usize - 1]);
-        assert_eq!(snapshot[&a.config].ply, 0);
-        assert_eq!(snapshot[&b.config].ply, 1);
+        assert_eq!(snapshot[&a.config].ply(), 0);
+        assert_eq!(snapshot[&b.config].ply(), 1);
     }
 }

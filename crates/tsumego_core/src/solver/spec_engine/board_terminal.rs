@@ -64,7 +64,8 @@ impl Grid {
         let single_eyes = liberties & !self.adjacent(self.on_board & !chain);
         (single_eyes.count_ones() >= 2
             || self.sealed_life::<true>(c.board, chain, liberties)
-            || self.shared_eye_life(c.board, chain, liberties, false, |_| {}))
+            || self.shared_eye_life(c.board, chain, liberties, false, |_| {})
+            || self.miai_life(c.board, chain, liberties))
         .then_some(Side::Defense)
     }
 
@@ -104,30 +105,131 @@ impl Grid {
         target: Bits,
         liberties: Bits,
     ) -> bool {
-        // Each pocket is bounded entirely by the target and the board edge.
-        // While the target survives, filling the last liberty in either pocket
-        // leaves the attackers inside it with no liberties.
+        self.sealed_eyes::<LOCAL_REPLIES>(board, target, liberties, 0)
+    }
+
+    // With no extension, only current liberties seed an eye. For a
+    // hypothetical extension, adjacent attackers can also become liberties.
+    fn sealed_eyes<const LOCAL_REPLIES: bool>(
+        &self,
+        board: Board,
+        chain: Bits,
+        seeds: Bits,
+        extension: Bits,
+    ) -> bool {
         let attackers = board.stones(Side::Attack);
-        let wall = self.walls[Side::Attack as usize];
-        // A vacancy bordering anything outside the pocket and target
-        // cannot start a sealed pocket. Keep it traversable: a flood
-        // from elsewhere must still see the opening on its boundary.
-        let inside = liberties | (attackers & !wall.stones);
-        let outside = self.on_board & !(inside | target);
-        let mut remaining = liberties & !self.adjacent(outside);
+        let wall = self.walls[Side::Attack as usize].stones;
+        let inside = seeds | (attackers & !wall);
+        let outside = self.on_board & !(inside | chain);
+        // Keep non-seeds traversable so the flood still sees any opening.
+        let mut remaining = seeds & !self.adjacent(outside);
+        if !LOCAL_REPLIES && remaining & remaining.wrapping_sub(1) == 0 {
+            return false;
+        }
         let mut found = false;
         while let Some(point) = points(remaining).next() {
             let pocket = self.block(point, inside);
             remaining &= !pocket;
-            if self.adjacent(pocket) & !(pocket | target) == 0 {
-                if found || (LOCAL_REPLIES && self.live_pocket(target, pocket, pocket & attackers))
-                {
+            // One component cannot supply both independent eyes.
+            if !LOCAL_REPLIES && !found && remaining == 0 {
+                return false;
+            }
+            let boundary = self.adjacent(pocket) & !pocket;
+            if boundary & !chain != 0 {
+                continue;
+            }
+            // Closing the eye could capture its entire interior. Every
+            // exposed point must then touch the enlarged chain. In an
+            // already sealed eye only the current vacancies need to touch.
+            if boundary & extension != 0 && pocket & !seeds != 0 {
+                continue;
+            }
+            if found || (LOCAL_REPLIES && self.live_pocket(chain, pocket, pocket & attackers)) {
+                return true;
+            }
+            found = true;
+        }
+        false
+    }
+
+    // Miai for life (formerly L3–L5). Only the chain being saved needs a
+    // marker. Count distinct moves, even if one move joins several chains.
+    pub(super) fn miai_life(&self, board: Board, target: Bits, liberties: Bits) -> bool {
+        #[cfg(test)]
+        if self.bypass.miai {
+            return false;
+        }
+        let mut replies = self.miai_candidates(board, target, liberties);
+        let mut found = false;
+        while replies != 0 {
+            let q = replies.trailing_zeros() as usize;
+            replies &= replies - 1;
+            // Even a win at the last point cannot be a pair on its own.
+            if !found && replies == 0 {
+                return false;
+            }
+            if self.life_extension(board, target, q) {
+                if found {
                     return true;
                 }
                 found = true;
             }
         }
         false
+    }
+
+    // Call after ruling out two existing eyes. A move q that joins no
+    // partner must close an eye next to q. Take a point r of that eye
+    // adjacent to q. On the square grid none of r's other neighbors can
+    // touch q. Each must be in the target or touch it already, since even
+    // captured stones in a newly closed eye must touch the enlarged chain.
+    pub(super) fn miai_candidates(&self, board: Board, target: Bits, liberties: Bits) -> Bits {
+        let defenders = board.stones(Side::Defense);
+        let others = defenders & !target;
+        let space = self.region & !(defenders | self.walls[Side::Attack as usize].stones);
+        let allowed = target | (space & self.adjacent(target));
+        let eye_points = space & !self.adjacent(self.on_board & !allowed);
+        liberties & self.region & self.adjacent(others | eye_points)
+    }
+
+    // Enumerate all winning moves without the candidate filter for comparison.
+    #[cfg(test)]
+    pub(super) fn life_extensions(
+        &self,
+        board: Board,
+        target: Bits,
+        liberties: Bits,
+    ) -> impl Iterator<Item = usize> + '_ {
+        points(liberties & self.region).filter(move |&q| self.life_extension(board, target, q))
+    }
+
+    #[inline]
+    fn life_extension(&self, board: Board, target: Bits, q: usize) -> bool {
+        let defenders = board.stones(Side::Defense);
+        let others = defenders & !target;
+        let empty = self.on_board & !board.occupied();
+        let point = 1 << q;
+        let mut joined = target | point;
+        let mut border = self.adjacent(target) | self.edges[q];
+        let mut neighbors = self.edges[q] & others;
+        while let Some(p) = points(neighbors).next() {
+            let partner = self.block(p, others);
+            neighbors &= !partner;
+            let adjacent = self.adjacent(partner);
+            let air = adjacent & empty;
+            if air & !self.region != 0 {
+                return true;
+            }
+            // q is a liberty of every partner. A second liberty is
+            // necessary for the partner to survive the first attack.
+            if air != point {
+                joined |= partner;
+                border |= adjacent;
+            }
+        }
+        let wall = self.walls[Side::Attack as usize].stones;
+        let seeds = border & self.region & !(defenders | point | wall);
+        self.sealed_eyes::<false>(board, joined, seeds, point)
     }
 
     fn touches_multiple_edges(&self, region: Bits) -> bool {
@@ -373,7 +475,8 @@ impl BoardContext {
             if !self.capturable_chain(board, target, liberties)?
                 || (!checked
                     && liberties.count_ones() >= 2
-                    && self.grid.sealed_life::<true>(board, target, liberties))
+                    && (self.grid.sealed_life::<true>(board, target, liberties)
+                        || self.grid.miai_life(board, target, liberties)))
             {
                 return Ok(Some(Side::Defense));
             }

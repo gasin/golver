@@ -967,7 +967,14 @@ fn small_target_eyes_are_pruned_only_in_defensive_search() {
         goals: 1 << 2,
         ban: None,
     };
-    let grid = Grid::new(4, 3, 0xfff).unwrap();
+    // On three rows 7 and 10 are miai. Add an open fourth row so
+    // the lower edge can no longer supply the second eye.
+    let closed = Grid::new(4, 3, 0xfff).unwrap();
+    assert_eq!(
+        BoardContext::new(closed, 100_000).terminal(root, true),
+        Ok(Some(Side::Defense))
+    );
+    let grid = Grid::new(4, 4, 0xfff).unwrap();
     let ctx = BoardContext::new(grid.clone(), 100_000);
     let attack = Config {
         turn: Side::Attack,
@@ -1429,6 +1436,71 @@ fn the_other_chain_can_supply_the_second_eye() {
 }
 
 #[test]
+fn miai_life_can_pair_an_eye_with_a_connection_to_an_unmarked_chain() {
+    // .OO.O.   3 connects to the outside via the stone at 4.
+    // OOXX..   18 closes a second eye at 12.
+    // .OXX..
+    // .OXX..
+    // XXXX..
+    // ......
+    let target = (1 << 1) | (1 << 2) | (1 << 6) | (1 << 7) | (1 << 13) | (1 << 19);
+    let air = 1 | (1 << 3) | (1 << 12) | (1 << 18);
+    let attackers = (3 << 8) | (3 << 14) | (3 << 20) | (15 << 24);
+    let mut grid = Grid::new(6, 6, target | air | (1 << 4)).unwrap();
+    let board = Board([attackers, target | (1 << 4)]);
+    grid.validate(board, 1 << 1).unwrap();
+    grid.anchor_walls(board, 1 << 1);
+    // Filling the existing eye at 0 gains nothing. Playing 12 leaves
+    // 18 open to the wall at 24. Skip both before flooding.
+    assert_eq!(
+        grid.miai_candidates(board, target, air),
+        (1 << 3) | (1 << 18)
+    );
+    assert!(grid.life_extensions(board, target, air).eq([3, 18]));
+    assert!(grid.miai_life(board, target, air));
+}
+
+#[test]
+fn miai_life_preserves_a_sealed_eye_with_a_distant_attacker() {
+    // X.O..   The stone at 0 cannot be captured by either connection.
+    // .OO..   Its two liberties already touch the target.
+    // OO...
+    // ..OOO
+    // ...O.
+    let target = (1 << 2) | (3 << 6) | (3 << 10);
+    let partner = (7 << 17) | (1 << 23);
+    let board = Board([1, target | partner]);
+    let grid = Grid::new(5, 5, (1 << 25) - 1).unwrap();
+    grid.validate(board, 1 << 2).unwrap();
+    let air = grid.adjacent(target) & !board.occupied();
+    assert!(grid.life_extensions(board, target, air).eq([12, 16]));
+}
+
+#[test]
+fn miai_connection_needs_distinct_moves_and_independent_eyes() {
+    // Two safe partners at 2 and 6, but they share the same connection at 7.
+    let target = 1 << 12;
+    let board = Board([1 << 11, target | (1 << 2) | (1 << 6)]);
+    let air = (1 << 7) | (1 << 13) | (1 << 17);
+    let mut grid = Grid::new(5, 5, air | target).unwrap();
+    grid.validate(board, target).unwrap();
+    grid.anchor_walls(board, target);
+    assert!(!grid.miai_life(board, target, air));
+
+    // Diagonal connections at 6 and 9. Only the upper left eye remains
+    // after removing stone 14. Neither connecting point can pay for an eye.
+    let grid = Grid::new(4, 4, 0xffff).unwrap();
+    let target = (1 << 1) | (1 << 4) | (1 << 5);
+    let partner = (1 << 10) | (1 << 11);
+    for (extra, live) in [(0, false), (1 << 14, true)] {
+        let board = Board([0, target | partner | extra]);
+        grid.validate(board, 1 << 5).unwrap();
+        let air = grid.adjacent(target) & !board.occupied();
+        assert_eq!(grid.miai_life(board, target, air), live);
+    }
+}
+
+#[test]
 fn flood_fill_matches_the_neighbor_table_across_word_boundaries() {
     for (width, height) in [(1, 7), (5, 6), (8, 8), (13, 5), (8, 16)] {
         let grid = Grid::new(width, height, 0).unwrap();
@@ -1460,7 +1532,10 @@ fn a_win_missed_during_move_generation_is_found_before_ordering() {
     // XO.O
     // .OO.
     // ....
-    let grid = Grid::new(4, 4, 0xffff).unwrap();
+    let mut grid = Grid::new(4, 4, 0xffff).unwrap();
+    // Miai finds a different win at 1 during generation. Isolate the
+    // deferred win at 8 to exercise the fallback and its proof cache.
+    grid.bypass.miai = true;
     let attackers = 1 << 4;
     let defenders = [0, 2, 3, 5, 7, 9, 10].iter().map(|&point| 1 << point).sum();
     let root = Config {

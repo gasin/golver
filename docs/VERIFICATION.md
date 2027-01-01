@@ -14,6 +14,8 @@ python3 scripts/gotools_private.py --check-index
 
 ## Solver changes
 
+Finish tests and builds before timing. Follow the [single-process benchmark rule](benchmarks/README.md#run-benchmarks-in-isolation) for every speed measurement, including one-off comparisons.
+
 [Compare the 21-position benchmark](benchmarks/README.md#reproduce-the-comparison) before measuring speed. A different optimal line can be valid when several moves tie. A changed value for any legal first move needs investigation.
 
 The [v3 reference check](V3_MIGRATION.md#verification) covers the 14 upstream diagrams, including every best move and replay of each reference line. For the larger pre-selection corpus, set `GOLVER_V3_PLAN` to the directory containing the three migration input files and run
@@ -82,9 +84,9 @@ Use `cargo test --release --locked -p tsumego_core --lib FILTER` to run a subset
 - `separated_rooms_combine_atari_and_enclosure` checks A1 and K1 together in both spatial orders against search with early death disabled. `playing_on_the_wall_can_split_a_joint_check` checks that a real wall extension can create this cutoff.
 - `life_check_does_not_simulate_an_unrelated_capture` checks survival in a single evaluation despite a capturable target across the wall. `a_real_wall_must_separate_the_other_targets` checks that the second target can still live.
 - `losing_a_chain_can_open_external_air_for_another_target` checks three first moves on two 4×3 shapes. Extending the enclosure through all targets outside the move mask preserved the root optimum but turned life into ko twice and death once.
-- The corpus tests disable D1–D5, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1, K2, K4, X), corner bent four and L1–L2 together. They retain df-pn, ordinary board checks, history handling and proof reuse. They compare the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
+- The corpus tests disable D1–D5, R1–R4, the local life-cache projection, trapped atari (A1), enclosure (K1, K2, K4, X), corner bent four and L1–L3 together. They retain df-pn, ordinary board checks, history handling and proof reuse. They compare the root and every legal first move, including pass and the full ko tuple. An incomplete run fails the check. Agreement provides differential evidence only.
 
-For a [joint enclosure](TERMINAL.md#sealed-components) at the root, require the same death value as the reference and no first moves. If the reference has legal moves, reopen the root by disabling enclosure and compare the full move list as well. The `sealed_groups` tests cover separate rooms, one or two direct liberties, immediate recapture and ko, and a blocked wall connection. Test the same room with one marker and with both chains marked. In an invaded pocket, verify that a blocked path from the vacancy cannot hide a connection from the enclosing chain.
+For a [joint enclosure](TERMINAL.md#sealed-components) at the root, require the same death value as the reference and no first moves. If the reference has legal moves, reopen the root by disabling enclosure and compare the full move list as well. For a miai cutoff, require life and an empty move list, then compare the full list with L3 disabled. The `sealed_groups` tests cover separate rooms, one or two direct liberties, immediate recapture and ko, and a blocked wall connection. Test the same room with one marker and with both chains marked. In an invaded pocket, verify that a blocked path from the vacancy cannot hide a connection from the enclosing chain.
 
 CI enumerates 729 fillings of a 4×3 corner in both turns with every black chain targeted. White `aa` can take `ba` alone while the black chain at `ab` retains a liberty. On nonterminal White-to-play roots the test also compares positions after `aa` and, when play continues, after Black's paid recapture at `ba`. The test requires ko outcomes among both root and move values and at least one recapture.
 
@@ -123,6 +125,31 @@ White restores the initial stones and turn. The pass balance of +1 decides the r
 - `trapped_atari_is_a_board_terminal_for_both_turns` checks the terminal value, empty move list and rejection of further play.
 - `trapped_atari_keeps_the_move_that_reaches_the_terminal` checks that the preceding list still includes the move that ends play.
 
+### Miai before a revisit
+
+Black defends `da` on a 7×7 board. Both `ba` and `fa` have liberties outside the playing area.
+
+```sgf
+(;SZ[7]PL[B]AB[ba][da][fa]AW[ea][db][fb][dc][fc][ed]TR[da]XQ[ba][ca][da][ea][fa][eb][ec])
+```
+
+On this 9×9 board Black defends the chains marked at `ba` and `fa`. The pair Black later forms at `eb` and `ec` has no marker.
+
+```sgf
+(;SZ[9]PL[B]AB[ba][ca][da][fa][ga][ia][ab][bb][cb][gb][hb][ib][bc][bd]AW[ea][db][fb][cc][dc][fc][gc][hc][ic][cd][dd][ed][fd][gd][hd][id][be][ce][de][ee][fe][ge][he][ie][af][bf][cf][df][ef][ff][gf][hf][if]TR[ba][fa]XQ[aa][ba][ca][da][fa][ga][ha][ia][ab][bb][cb][eb][gb][hb][ib][ac][bc][ec][ad][bd][ae][ea])
+```
+
+Both examples follow the same moves. Black can secure life immediately at the first visit by playing `ca` on the 7×7 board or `ad` on the 9×9 board. The trial sequence starts with `ec` instead.
+
+| History | Golver with L3 | L3 disabled or reference search |
+| --- | --- | --- |
+| Initial position | Alive | Alive, with identical values for all first moves |
+| Black `ec`, White pass | Alive, including Black `eb` | Alive, but Black `eb` gives death |
+| Black `eb` captures White `ea` | Alive by miai at `ca` and `ea` or at `ad` and `ea`, respectively. Play ends here. | Dead because White can play `ea` |
+| White `ea` captures Black `eb` and `ec` | Rejected as a move after the end | Revisit of move zero with pass balance −1. Black dies. |
+
+Run `miai_connection_ends_play_before_a_reference_revisit`, `miai_extension_ends_play_before_a_reference_revisit` and `trapped_atari_ends_play_before_a_reference_revisit` together. All three exercise the [same precedence rule](SEARCH_RULES.md#classifying-differences-involving-a-revisit). The fourth move exists only in the comparison search.
+
 ### K1 and K4
 
 Use `suicide_bridge` for the [virtual wall](TERMINAL.md#virtual-walls) and small-corner tests. Check priority for two chains over one and immediate connection against every reply. Exclude defensive captures at the bridge and conflicting spare liberties.
@@ -139,13 +166,20 @@ Use `closed_dame::tests` for [two-point connections](TERMINAL.md#two-point-conne
 
 The test `shared_room_extends_the_wall_across_target_chains` covers multiple surviving chains, one shared K4 bridge with distinct spares, and a two-layer K2 connection. Check that a route out of the move region prevents K1. The `room_geometry` test checks removal of each eye candidate. The `defenders_are_paths` test distinguishes a usable path from a vacant eye.
 
-### L1 and L2
+### L1 through L3
 
 `resuming_after_generation_matches_a_fresh_board_check` enumerates 3×3 layouts with legal chains. It checks both turns, one or all target chains, the full board and one restricted move mask per layout. Compare each early decision or resumed result with a fresh board check with caching disabled.
 
 For [L1](TERMINAL.md#independent-and-shared-eyes), use `two_point_eye`, `the_other_chain` and `a_shared_pair`. Check that either chain can supply the second eye and both chains must touch both points.
 
 For [L2](TERMINAL.md#local-life), use `live_pocket`. Check legal single-chain enclosures up to six points at center, edge and corner using real captures. Check table lookup, conflicting death shapes and excluded nonadjacent attackers. In the five-point example, waiting answers both attacks even where playing first loses. Outside sequences and arbitrary histories remain untested.
+
+For [L3](TERMINAL.md#miai-for-life), run `miai` and `exhaustive_small_boards_and_restricted_move_domains`.
+
+- Among the same enclosures with at least one point away from the target, 48 edge and 168 corner placements pass. Check every legal invasion with actual captures. At least one reply must survive repeated attack without further defense, and at least two must do so after pass.
+- The 3×3 enumeration and 4×4 sample cover 64,529 capture queries. After ruling out two existing eyes, enumerate all playable liberties and check that the candidate filter retains every winning reply, even a lone one. Compare the two-move decision with the full enumeration. In 718 cases L3 applies while unconditional life fails. After every legal attack and pass, play each certified reply still available. The target must survive unlimited attacks. The oracle plays out captures without early board rules.
+- Cover a seven-point path, a single split, an open boundary, a shared connection point, eyes supplied by different chains, an attacker deep in a sealed eye and a choice between making an eye and connecting to an unmarked partner.
+- Test both turns, multiple targets, entry into a terminal and rejection of further moves. Replay the five-move prefix of `corner5x4-71118-ba-B` with and without L3. Check the two [revisit examples](#miai-before-a-revisit) separately. Board tests alone cannot establish equivalence for arbitrary histories.
 
 ### X — At most one eye
 

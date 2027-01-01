@@ -108,13 +108,23 @@ impl Moments {
     }
 }
 
-impl Value {
-    // Called on the unadjusted lap only. A finite ruling adds ρ/2 to μp.
-    pub(super) fn with_quarters(self, quarters: i128) -> Self {
-        let Self::Ko([p, k]) = self else {
-            unreachable!()
-        };
-        Self::Ko([Rat::new(4 * p.0 + quarters * p.1, 4 * p.1), k])
+/// Unadjusted means of a balanced lap. Only the resulting Value can be
+/// compared against a search threshold or stored in the entry cache.
+#[derive(Clone, Copy)]
+pub(super) struct KoMeans {
+    pub(super) pass: Rat,
+    pub(super) threats: Rat,
+}
+
+impl KoMeans {
+    pub(super) fn without_resistance(self) -> Value {
+        Value::Ko([self.pass, self.threats])
+    }
+
+    // A finite ruling or a bound adds (δa + δd) / 4 to the pass mean.
+    pub(super) fn with_quarters(self, quarters: i128) -> Value {
+        let Rat(n, d) = self.pass;
+        Value::Ko([Rat::new(4 * n + quarters * d, 4 * d), self.threats])
     }
 }
 
@@ -125,20 +135,19 @@ pub(super) struct History {
     pub(super) ply: usize,
 }
 
+/// Frozen prefix at a previous occurrence of a position.
 #[derive(Clone, Copy)]
-pub(super) struct Visit {
-    pass: Moments,
-    ko: Moments,
-    pub(super) ply: usize,
+pub(super) struct Visit(History);
+
+impl Visit {
+    pub(super) fn ply(&self) -> usize {
+        self.0.ply
+    }
 }
 
 impl History {
     pub(super) fn checkpoint(self) -> Visit {
-        Visit {
-            pass: self.pass,
-            ko: self.ko,
-            ply: self.ply,
-        }
+        Visit(self)
     }
 
     fn step(mut self, state: Config, m: Move, ko_enabled: bool) -> Self {
@@ -166,8 +175,11 @@ impl History {
         Value::Ko([u.shifted(delta(self.pass.s)), k.shifted(delta(self.ko.s))])
     }
 
-    pub(super) fn value(self, before: Visit) -> Value {
-        Value::Ko([self.pass.close(before.pass), self.ko.close(before.ko)])
+    pub(super) fn means_since(self, Visit(before): Visit) -> KoMeans {
+        KoMeans {
+            pass: self.pass.close(before.pass),
+            threats: self.ko.close(before.ko),
+        }
     }
 }
 
@@ -249,7 +261,8 @@ impl Position {
     }
 
     /// A balanced pass loop needs the auxiliary game. All other revisits end here.
-    pub(super) fn revisit(self, before: Visit) -> Option<Ending> {
+    pub(super) fn revisit(self, visit: Visit) -> Option<Ending> {
+        let Visit(before) = visit;
         let h = self.history;
         let diff = [h.pass.s - before.pass.s, h.ko.s - before.ko.s];
         let finish = |v| Some(Ending::Cycle(v, before.ply, diff));
@@ -261,7 +274,7 @@ impl Position {
             });
         }
         if h.ko.n > before.ko.n {
-            return finish(h.value(before));
+            return finish(h.means_since(visit).without_resistance());
         }
         if h.pass.n == before.pass.n {
             return finish(Value::Alive);
@@ -297,13 +310,19 @@ mod tests {
 
     #[test]
     fn different_pass_means_can_tie_after_a_ruling() {
-        let ko = |p| Value::Ko([Rat::new(p, 2), Rat::ZERO]);
-        let low = ko(-1);
-        let high = ko(1);
+        let low = KoMeans {
+            pass: Rat::new(-1, 2),
+            threats: Rat::new(3, 2),
+        };
+        let high = Value::Ko([Rat::new(1, 2), Rat::new(3, 2)]);
+        assert_eq!(
+            low.without_resistance(),
+            Value::Ko([Rat::new(-1, 2), Rat::new(3, 2)])
+        );
         assert!(low.with_quarters(3) < high);
         assert_eq!(low.with_quarters(4), high);
         assert!(low.with_quarters(5) > high);
-        assert_eq!(low.with_quarters(3).to_string(), "Ko(1/4,0)");
+        assert_eq!(low.with_quarters(3).to_string(), "Ko(1/4,3/2)");
     }
 
     #[test]

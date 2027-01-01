@@ -14,6 +14,7 @@ const REFERENCE: Bypass = Bypass {
     pocket_links: true,
     bent_four: true,
     shared_eye: true,
+    miai: true,
     pocket: true,
 };
 
@@ -229,14 +230,13 @@ fn compare_position(game: &mut Game, row: &str, prefix: &[Option<Point>]) -> (So
     let reference = check(game, REFERENCE);
     assert_eq!(actual.value, reference.value, "{row} {prefix:?}");
     if actual.initial.is_empty() && !reference.initial.is_empty() {
-        assert_eq!(actual.value, Value::Dead, "{row} {prefix:?}");
-        let open = check(
-            game,
-            Bypass {
-                enclosure: true,
-                ..Bypass::default()
-            },
-        );
+        let mut bypass = Bypass::default();
+        match actual.value {
+            Value::Dead => bypass.enclosure = true,
+            Value::Alive => bypass.miai = true,
+            Value::Ko(_) => panic!("unexpected ko cutoff {row} {prefix:?}"),
+        }
+        let open = check(game, bypass);
         assert_eq!(open.value, reference.value, "{row} {prefix:?}");
         assert_eq!(open.initial, reference.initial, "{row} {prefix:?}");
     } else {
@@ -337,6 +337,10 @@ fn killing_each_chain_separately_does_not_prove_a_joint_kill() {
                 ..normal
             },
             Bypass {
+                miai: true,
+                ..normal
+            },
+            Bypass {
                 pocket: true,
                 ..normal
             },
@@ -423,6 +427,146 @@ fn proof_cost_training_skips_closed_roots_and_unfinished_proofs() {
     );
     assert_eq!(encode(open.collect_proof_costs(1).unwrap()), empty);
     assert!(encode(open.collect_proof_costs(4096).unwrap()).len() > empty.len());
+}
+
+#[test]
+fn miai_life_ends_play_for_both_turns() {
+    // The corner aa touches neither white nor an external liberty.
+    // White can divide the eye space at either ba or ab.
+    for turn in ["B", "W"] {
+        let mut game = fixture_on(
+            6,
+            &format!("miai {turn} eaebecedaebecede dabbcbdbbcccdcadbdcddd bb aabacadaabbbcbdbacbcccdcadbdcddd"),
+        );
+        let result = values(&mut game, &[], Bypass::default()).unwrap();
+        assert_eq!(result.value, Value::Alive);
+        assert!(result.initial.is_empty());
+        assert!(game.continue_after(&[None], 100_000, None).is_err());
+        let reference = values(&mut game, &[], REFERENCE).unwrap();
+        assert_eq!(reference.value, result.value);
+        assert!(!reference.initial.is_empty());
+    }
+}
+
+#[test]
+fn miai_life_keeps_the_entering_move_with_a_second_target() {
+    // White bb closes the corner pocket. The separate target ff is in atari.
+    let mut game = fixture_on(
+        6,
+        "miai W efeaebecedaebecede ffdacbdbbcccdcadbdcddd ffcb fffeaabacadaabbbcbdbacbcccdcadbdcddd",
+    );
+    let bb = Some(Point::new(1, 1));
+    let before = values(&mut game, &[], Bypass::default()).unwrap();
+    assert!(before.initial.contains(&(bb, Value::Alive)));
+    let after = values(&mut game, &[bb], Bypass::default()).unwrap();
+    assert_eq!(after.value, Value::Alive);
+    assert!(after.initial.is_empty());
+    let reference = values(&mut game, &[bb], REFERENCE).unwrap();
+    assert_eq!(reference.value, after.value);
+    assert!(!reference.initial.is_empty());
+}
+
+#[test]
+fn miai_connection_ends_play_at_either_turn() {
+    for (size, row) in [
+        // bb can reach the permanent cc chain through cb or bc.
+        (5, "wall B abbaacbdcadb bbcc bb bbbccbcc"),
+        // Two different permanent chains on opposite sides of dd.
+        (7, "two B bcccdcecfcbecedeeefe bdddfd dd bdcdddedfd"),
+        // Each chain supplies one corner eye. cb and bc stay outside both.
+        (
+            4,
+            "eyes B da baabbbccdccd bb aabacadaabbbcbdbacbcccdcadbdcddd",
+        ),
+    ] {
+        for turn in ["B", "W"] {
+            let mut game = fixture_on(size, &row.replace(" B ", &format!(" {turn} ")));
+            let result = values(&mut game, &[], Bypass::default()).unwrap();
+            assert_eq!(result.value, Value::Alive);
+            assert!(result.initial.is_empty());
+            assert!(game.continue_after(&[None], 100_000, None).is_err());
+
+            let reference = values(&mut game, &[], REFERENCE).unwrap();
+            assert_eq!(result.value, reference.value);
+            assert!(!reference.initial.is_empty());
+            if turn == "B" {
+                assert!(reference.initial.iter().all(|(_, v)| *v == Value::Alive));
+            }
+        }
+    }
+}
+
+#[test]
+fn miai_connection_ends_play_before_a_reference_revisit() {
+    // Black da can connect to ba or fa after eb captures ea.
+    // The unmarked pair eb/ec could be taken if play continued.
+    let game = fixture_on(7, "cycle B badafa eadbfbdcfced da bacadaeafaebec");
+    check_miai_revisit(game, Point::new(2, 0));
+}
+
+#[test]
+fn miai_extension_ends_play_before_a_reference_revisit() {
+    // Black can join at ea or make a second eye at ad. The detached
+    // pair eb/ec does not need a marker for the miai rule to apply.
+    let game = fixture(
+        "cycle B bacadafagaiaabbbcbgbhbibbcbd eadbfbccdcfcgchciccdddedfdgdhdidbecedeeefegeheieafbfcfdfefffgfhfif bafa aabacadafagahaiaabbbcbebgbhbibacbcecadbdaeea",
+    );
+    check_miai_revisit(game, Point::new(0, 3));
+}
+
+fn check_miai_revisit(mut game: Game, immediate: Point) {
+    let eb = Some(Point::new(4, 1));
+    let ea = Some(Point::new(4, 0));
+    let path = [Some(Point::new(4, 2)), None, eb, ea];
+    let normal = Bypass::default();
+    let root = values(&mut game, &[], normal).unwrap();
+    let before = values(&mut game, &path[..2], normal).unwrap();
+    assert_eq!(root.value, Value::Alive);
+    assert_eq!(before.value, Value::Alive);
+    assert!(before.initial.contains(&(eb, Value::Alive)));
+
+    let cut = values(&mut game, &path[..3], normal).unwrap();
+    assert_eq!(cut.value, Value::Alive);
+    assert!(cut.initial.is_empty());
+    let replay = game.continue_after(&path[..3], 100_000, None).unwrap();
+    assert!(replay.revisits.is_empty() && replay.legal_moves.is_empty());
+    assert_eq!(
+        game.continue_after(&path, 100_000, None).err(),
+        Some("move after the end of the game")
+    );
+
+    for bypass in [
+        Bypass {
+            miai: true,
+            ..normal
+        },
+        REFERENCE,
+    ] {
+        // The return would restore the opening, where Black already
+        // had a one-move win. Check it independently of the miai rule.
+        let win = values(&mut game, &[Some(immediate)], bypass).unwrap();
+        assert_eq!(win.value, Value::Alive);
+        assert!(win.initial.is_empty());
+        let opening = values(&mut game, &[], bypass).unwrap();
+        assert_eq!(opening.value, root.value);
+        assert_eq!(opening.initial, root.initial);
+        let open = values(&mut game, &path[..2], bypass).unwrap();
+        assert_eq!(open.value, before.value);
+        assert!(open.initial.contains(&(eb, Value::Dead)));
+        let continued = values(&mut game, &path[..3], bypass).unwrap();
+        assert_eq!(continued.value, Value::Dead);
+        assert!(continued.initial.contains(&(ea, Value::Dead)));
+        let end = game.continue_after(&path, 100_000, None).unwrap();
+        assert_eq!(end.report.unwrap().solution.unwrap().value, Value::Dead);
+        assert_eq!(
+            end.revisits,
+            [Revisit {
+                first_seen_at: 0,
+                after: 4,
+                reason: RevisitReason::PassBalance(-1),
+            }]
+        );
+    }
 }
 
 const TRAPPED_ATARI: &str =
@@ -608,5 +752,57 @@ fn losing_a_chain_can_open_external_air_for_another_target() {
         let actual = values(&mut game, &[], Bypass::default()).unwrap();
         assert_eq!(actual.value, expected.value, "{row}");
         assert_eq!(actual.initial, expected.initial, "{row}");
+    }
+}
+
+#[test]
+fn miai_extension_ends_play_on_entry_with_multiple_markers() {
+    // corner5x4-71118-ba-B. After ab, cb and cc each secure a second eye.
+    let mut game = fixture(
+        "extend B bacadaeaebecad fafbfcfdaebecedeeefe baad aaabacadbabbbcbdcacbcccddadbdcddeaebeced",
+    );
+    let prefix = points("dcbdbbbcab")
+        .into_iter()
+        .map(Some)
+        .collect::<Vec<_>>();
+    let off = Bypass {
+        miai: true,
+        ..Bypass::default()
+    };
+    let result = values(&mut game, &prefix, Bypass::default()).unwrap();
+    assert_eq!(result.value, Value::Alive);
+    assert!(result.initial.is_empty());
+    let mut past = prefix.clone();
+    past.push(None);
+    assert!(game.continue_after(&past, 100_000, None).is_err());
+    let before = values(&mut game, &prefix[..4], Bypass::default()).unwrap();
+    assert!(before.initial.contains(&(prefix[4], Value::Alive)));
+    let reference = values(&mut game, &prefix, off).unwrap();
+    assert!(!reference.initial.is_empty());
+    assert!(reference.initial.iter().all(|(_, v)| *v == Value::Alive));
+}
+
+#[test]
+fn miai_extension_works_for_both_turns_with_an_unmarked_chain() {
+    // Same layout as the five-move prefix above, now with fresh history.
+    for turn in ["B", "W"] {
+        let row = format!(
+            "two {turn} bacadaeaabbbebdcecad fafbbcfcbdfdaebecedeeefe baad aabacadaeaabbbcbdbebacbcccdcecadbdcddded"
+        );
+        let mut game = fixture(&row);
+        let actual = values(&mut game, &[], Bypass::default()).unwrap();
+        assert_eq!(actual.value, Value::Alive);
+        assert!(actual.initial.is_empty());
+        let reference = values(&mut game, &[], REFERENCE).unwrap();
+        assert_eq!(actual.value, reference.value);
+        assert!(!reference.initial.is_empty());
+
+        let mut detached = fixture(&row.replace(" baad ", " ba "));
+        let cut = values(&mut detached, &[], Bypass::default()).unwrap();
+        assert_eq!(cut.value, Value::Alive);
+        assert!(cut.initial.is_empty());
+        let open = values(&mut detached, &[], REFERENCE).unwrap();
+        assert_eq!(open.value, cut.value);
+        assert!(!open.initial.is_empty());
     }
 }

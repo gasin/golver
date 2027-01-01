@@ -1,8 +1,8 @@
 //! Adjudication of balanced pass laps. No main-game history
 //! is shared with these reachability games. See experiments/rho/README.md.
-use super::{BoardContext, Config, Move, Result, Side, Value};
+use super::{history::KoMeans, BoardContext, Config, Move, Result, Side, Value};
 use crate::solver::tsumego_spec::PassLoop;
-use std::collections::HashMap;
+use std::{collections::HashMap, num::NonZeroU32};
 #[cfg(feature = "rho-dfpn")]
 mod reach;
 #[cfg(feature = "rho-dfpn")]
@@ -24,6 +24,17 @@ struct Edge {
     paid: bool,
     pass: bool,
 }
+
+/// Exact result for one starting turn. Only the defense start needs the
+/// escape test at zero delay. Its failure proves a kill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rank {
+    Killed,
+    Zero,
+    Positive(NonZeroU32),
+    Infinite,
+}
+
 #[derive(Default)]
 pub(super) struct Aux<'a> {
     #[cfg(feature = "rho-dfpn")]
@@ -35,11 +46,11 @@ pub(super) struct Aux<'a> {
     // None is a provisional node of an active least fixed point.
     answers: HashMap<(Config, Test), Option<bool>>,
     forced: HashMap<Config, std::result::Result<Side, u8>>,
-    ranks: HashMap<Config, i64>,
+    ranks: HashMap<Config, Rank>,
     edges: HashMap<Config, (usize, usize)>,
     arena: Vec<Edge>,
 }
-const LIVE: i64 = i64::MAX;
+
 impl Aux<'_> {
     fn turns(s: Config) -> (Config, Config) {
         let other = Config {
@@ -61,34 +72,27 @@ impl Aux<'_> {
         &mut self,
         ctx: &mut BoardContext,
         s: Config,
-        base: Value,
+        base: KoMeans,
         q: &super::dfpn::Question,
     ) -> Result<Value> {
         let (a, d) = Self::turns(s);
-        // Passing from the repeated state gives VA <= VD. Consequently
-        // VD/2 <= rho <= VD whenever VD is finite and nonnegative.
-        if let Some(&vd) = self.ranks.get(&d) {
-            if vd == LIVE {
-                return Ok(Value::Alive);
+        if let Some(&rank) = self.ranks.get(&d) {
+            // Passing gives 0 ≤ δa ≤ δd. Bound the adjustment before
+            // requesting an unknown attack delay.
+            if let Rank::Positive(delay) = rank {
+                if !self.ranks.contains_key(&a) {
+                    let quarters = i128::from(delay.get());
+                    let lower = base.with_quarters(quarters);
+                    if q.yes(lower) {
+                        return Ok(lower);
+                    }
+                    let upper = base.with_quarters(2 * quarters);
+                    if !q.yes(upper) {
+                        return Ok(upper);
+                    }
+                }
             }
-            if vd < 0 {
-                return Ok(Value::Dead);
-            }
-            if vd == 0 {
-                return Ok(base);
-            }
-            if self.ranks.contains_key(&a) {
-                return self.adjudicate(ctx, s, base).map(|(value, _)| value);
-            }
-            let lower = base.with_quarters(i128::from(vd));
-            if q.yes(lower) {
-                return Ok(lower);
-            }
-            let upper = base.with_quarters(2 * i128::from(vd));
-            if !q.yes(upper) {
-                return Ok(upper);
-            }
-            return self.adjudicate(ctx, s, base).map(|(value, _)| value);
+            return self.finish(ctx, a, rank, base).map(|(value, _)| value);
         }
         if let Some(Some(false)) = self.answers.get(&(d, Test::Capture)) {
             return Ok(Value::Alive);
@@ -101,7 +105,7 @@ impl Aux<'_> {
                 return Ok(lower);
             }
             return Ok(if self.solve(ctx, d, Test::Escape, 0)? {
-                base
+                base.without_resistance()
             } else {
                 Value::Dead
             });
@@ -117,51 +121,55 @@ impl Aux<'_> {
         &mut self,
         ctx: &mut BoardContext,
         s: Config,
-        base: Value,
+        base: KoMeans,
     ) -> Result<(Value, PassLoop)> {
         let (a, d) = Self::turns(s);
-        let vd = self.rank(ctx, d)?;
-        // At zero, both delays are zero. Only the defender start requires
-        // an escape test. At infinity the attacker start is immaterial.
-        if vd <= 0 {
-            let escaped = vd == 0;
-            return Ok((
-                if escaped { base } else { Value::Dead },
-                PassLoop::Zero { escaped },
-            ));
-        }
-        if vd == LIVE {
-            return Ok((Value::Alive, PassLoop::Infinite));
-        }
-        let va = self.rank(ctx, a)?;
-        if va == LIVE {
-            return Err(super::Stop::Error("inconsistent pass-loop rank"));
-        }
-        let attack = va.max(0) as u32;
-        let defense = vd as u32;
+        let rank = self.rank(ctx, d)?;
+        self.finish(ctx, a, rank, base)
+    }
+
+    fn finish(
+        &mut self,
+        ctx: &mut BoardContext,
+        a: Config,
+        defense_rank: Rank,
+        base: KoMeans,
+    ) -> Result<(Value, PassLoop)> {
+        let defense = match defense_rank {
+            Rank::Infinite => return Ok((Value::Alive, PassLoop::Infinite)),
+            Rank::Killed => return Ok((Value::Dead, PassLoop::Zero { escaped: false })),
+            Rank::Zero => return Ok((base.without_resistance(), PassLoop::Zero { escaped: true })),
+            Rank::Positive(delay) => delay.get(),
+        };
+        let attack = match self.rank(ctx, a)? {
+            Rank::Zero => 0,
+            Rank::Positive(delay) => delay.get(),
+            Rank::Infinite | Rank::Killed => {
+                return Err(super::Stop::Error("inconsistent pass-loop rank"))
+            }
+        };
         let value = base.with_quarters(i128::from(attack) + i128::from(defense));
         Ok((value, PassLoop::Finite { attack, defense }))
     }
 
-    fn rank(&mut self, ctx: &mut BoardContext, c: Config) -> Result<i64> {
+    fn rank(&mut self, ctx: &mut BoardContext, c: Config) -> Result<Rank> {
         if let Some(&v) = self.ranks.get(&c) {
             return Ok(v);
         }
         let v = if self.solve(ctx, c, Test::Limit(0), 0)? {
-            // Only d needs a signed zero. At a we need the delay alone.
-            if c.turn == Side::Attack || self.solve(ctx, c, Test::Escape, 0)? {
-                0
+            if c.turn == Side::Defense && !self.solve(ctx, c, Test::Escape, 0)? {
+                Rank::Killed
             } else {
-                -1
+                Rank::Zero
             }
         } else if !self.solve(ctx, c, Test::Capture, 0)? {
-            LIVE
+            Rank::Infinite
         } else {
-            let mut k = 1;
-            while !self.solve(ctx, c, Test::Limit(k), 0)? {
-                k += 1;
+            let mut k = NonZeroU32::MIN;
+            while !self.solve(ctx, c, Test::Limit(k.get()), 0)? {
+                k = k.checked_add(1).ok_or(super::Stop::Limit)?;
             }
-            i64::from(k)
+            Rank::Positive(k)
         };
         self.ranks.insert(c, v);
         Ok(v)
@@ -369,26 +377,96 @@ impl Aux<'_> {
     }
 }
 
-#[cfg(all(test, feature = "rho-lazy"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::solver::spec_engine::{dfpn::Question, Board, Grid, Rat};
+    #[cfg(feature = "rho-lazy")]
+    use crate::solver::spec_engine::dfpn::Question;
+    use crate::solver::spec_engine::{Board, Grid, Rat};
+
+    fn means(n: i128) -> KoMeans {
+        KoMeans {
+            pass: Rat::new(n, 4),
+            threats: Rat::ZERO,
+        }
+    }
 
     fn ko(n: i128) -> Value {
         Value::Ko([Rat::new(n, 4), Rat::ZERO])
     }
 
+    fn defense_start() -> Config {
+        Config {
+            board: Board([1, 2]),
+            goals: 2,
+            turn: Side::Defense,
+            ban: Some(3),
+        }
+    }
+
+    #[test]
+    fn zero_and_infinite_defense_delays_need_no_attack_search() {
+        let d = defense_start();
+        for (escaped, expected) in [(false, Value::Dead), (true, ko(-2))] {
+            let mut ctx = BoardContext::new(Grid::new(3, 3, 511).unwrap(), 0);
+            let mut aux = Aux::default();
+            aux.answers.insert((d, Test::Limit(0)), Some(true));
+            aux.answers.insert((d, Test::Escape), Some(escaped));
+            assert_eq!(
+                aux.adjudicate(&mut ctx, d, means(-2)),
+                Ok((expected, PassLoop::Zero { escaped }))
+            );
+            #[cfg(feature = "rho-lazy")]
+            assert_eq!(
+                aux.bound(
+                    &mut ctx,
+                    d,
+                    means(-2),
+                    &Question::attain(Side::Defense, ko(0))
+                ),
+                Ok(expected)
+            );
+        }
+
+        let mut ctx = BoardContext::new(Grid::new(3, 3, 511).unwrap(), 0);
+        let mut aux = Aux::default();
+        aux.answers.insert((d, Test::Limit(0)), Some(false));
+        aux.answers.insert((d, Test::Capture), Some(false));
+        assert_eq!(
+            aux.adjudicate(&mut ctx, d, means(-2)),
+            Ok((Value::Alive, PassLoop::Infinite))
+        );
+    }
+
+    #[test]
+    fn zero_attack_delay_needs_no_escape_test() {
+        let mut ctx = BoardContext::new(Grid::new(3, 3, 511).unwrap(), 0);
+        let mut aux = Aux::default();
+        let (a, d) = Aux::turns(defense_start());
+        aux.answers.insert((d, Test::Limit(0)), Some(false));
+        aux.answers.insert((d, Test::Capture), Some(true));
+        aux.answers.insert((d, Test::Limit(1)), Some(false));
+        aux.answers.insert((d, Test::Limit(2)), Some(true));
+        aux.answers.insert((a, Test::Limit(0)), Some(true));
+        assert_eq!(
+            aux.adjudicate(&mut ctx, d, means(-2)),
+            Ok((
+                ko(0),
+                PassLoop::Finite {
+                    attack: 0,
+                    defense: 2
+                }
+            ))
+        );
+    }
+
+    #[cfg(feature = "rho-lazy")]
     #[test]
     fn pass_loop_bounds_obey_strict_and_inclusive_thresholds() {
         // Supply cached proofs only. Reading a missing rank would exhaust
         // the zero budget, even if the bound already resolves the query.
         let mut ctx = BoardContext::new(Grid::new(3, 3, 511).unwrap(), 0);
-        let s = Config {
-            board: Board([1, 2]),
-            goals: 2,
-            turn: Side::Defense,
-            ban: Some(3),
-        };
+        let s = defense_start();
         let (a, d) = Aux::turns(s);
         assert_eq!(a.ban, None);
         assert_eq!(d.ban, Some(3));
@@ -396,22 +474,24 @@ mod tests {
         let ge = |n| Question::attain(Side::Defense, ko(n));
         let gt = |n| Question::attain(Side::Attack, ko(n));
         aux.answers.insert((d, Test::Limit(0)), Some(false));
-        assert_eq!(aux.bound(&mut ctx, s, ko(0), &ge(1)), Ok(ko(1)));
+        assert_eq!(aux.bound(&mut ctx, s, means(0), &ge(1)), Ok(ko(1)));
         aux.answers.insert((d, Test::Capture), Some(true));
-        assert!(aux.bound(&mut ctx, s, ko(0), &ge(7)).is_err());
+        assert!(aux.bound(&mut ctx, s, means(0), &ge(7)).is_err());
         assert!(aux.ranks.is_empty());
 
-        aux.ranks.insert(d, 3);
-        assert_eq!(aux.bound(&mut ctx, s, ko(0), &ge(3)), Ok(ko(3)));
-        assert_eq!(aux.bound(&mut ctx, s, ko(0), &gt(6)), Ok(ko(6)));
+        aux.ranks
+            .insert(d, Rank::Positive(NonZeroU32::new(3).unwrap()));
+        assert_eq!(aux.bound(&mut ctx, s, means(0), &ge(3)), Ok(ko(3)));
+        assert_eq!(aux.bound(&mut ctx, s, means(0), &gt(6)), Ok(ko(6)));
         // Inside the interval a budget failure must never become an answer.
-        assert!(aux.bound(&mut ctx, s, ko(0), &gt(3)).is_err());
+        assert!(aux.bound(&mut ctx, s, means(0), &gt(3)).is_err());
         let tied = |k| Question::attain(Side::Defense, Value::Ko([Rat::new(1, 4), Rat::new(k, 2)]));
-        assert_eq!(aux.bound(&mut ctx, s, ko(-2), &tied(-1)), Ok(ko(1)));
-        assert!(aux.bound(&mut ctx, s, ko(-2), &tied(1)).is_err());
-        aux.ranks.insert(a, 2);
+        assert_eq!(aux.bound(&mut ctx, s, means(-2), &tied(-1)), Ok(ko(1)));
+        assert!(aux.bound(&mut ctx, s, means(-2), &tied(1)).is_err());
+        aux.ranks
+            .insert(a, Rank::Positive(NonZeroU32::new(2).unwrap()));
         for query in [gt(3), ge(6), ge(5), gt(5)] {
-            assert_eq!(aux.bound(&mut ctx, s, ko(0), &query), Ok(ko(5)));
+            assert_eq!(aux.bound(&mut ctx, s, means(0), &query), Ok(ko(5)));
         }
     }
 }
