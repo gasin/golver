@@ -1,0 +1,1019 @@
+{
+  "spec_version": "3.0.0",
+  "spec_revision": "cbcccc1752cc3803b286f89fbbb8a58cbc8e1ec0",
+  "solver_revision": "9b9760c7886c4cd458910a82f60437887f373525",
+  "solver_binary_sha256": "3331429fbe90569c383d523bf0f7edf5a86a1e5245e1bc606b24524f84d3d624",
+  "model_sha256": "3c075c242870d55f3c9b1dc052952e863241809ad7e25507f602a3e2cf90fd1d",
+  "cnn_min_candidates": 4,
+  "budget": 1000000000,
+  "cases": {
+    "golver-168-001": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][ce][de][eb][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 27461081,
+      "reference_sha256": "0f24ebd0bbf5047519aee756a6c9e29b71f451c1bc2d94768024fe3df7bfa67d"
+    },
+    "golver-168-002": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 29676097,
+      "reference_sha256": "c7bc46ab8eb670c68e78d5ed9a304f05dcbcfeb3b12b41de8cc1b4491e985ffc"
+    },
+    "golver-168-003": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][de][eb][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 16184707,
+      "reference_sha256": "ddfee951ce206d7d0741b3c88e9336a34a4aaae047260bdc61a7818781c72f31"
+    },
+    "golver-168-004": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][ce][de][ea][eb][ec][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 43205423,
+      "reference_sha256": "bf1e27c0c75fb0129544dcb8ed4f35b3045834209772119b16ad0c07a7ac2725"
+    },
+    "golver-168-005": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][ea][eb][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ed]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 48351677,
+      "reference_sha256": "0f8ed9682bbf18b85f2df1922d10251e455c4c427238574764bc24f06c74ba0c"
+    },
+    "golver-168-006": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 26320957,
+      "reference_sha256": "bed5ec988d6e4c39736191395eaf26956a6f99b6d08360b4a90c3365a57c1799"
+    },
+    "golver-168-007": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][be][ce][ea][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 23530844,
+      "reference_sha256": "5a0811ff2f132ec6ddb4210d964159b2e2335a3dc42c4e5bb1e62748de742409"
+    },
+    "golver-168-008": {
+      "sgf": "(;SZ[9]PL[W]AB[be][de][ea][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][de]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 27477662,
+      "reference_sha256": "73c7e5b391057b9400fbe4b45be1eb649a13e32c90eeeef951da90cde1b6634a"
+    },
+    "golver-168-009": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][eb][ec][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ee]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 56526293,
+      "reference_sha256": "f80f6e38665378329f1d27f91bce73f34164a413ab60c657c782c677ea568b83"
+    },
+    "golver-168-010": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][be][de][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be][de]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 34519224,
+      "reference_sha256": "e531cae9f99fe8c4a3a67b3d45f1dc62edcdd60823795d2c908815a4518ca147"
+    },
+    "golver-168-011": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 51215310,
+      "reference_sha256": "db0aaaef06cdb812a01ac60f3ce0259dcf4feb2ebfdb597ebc2430812b77b0ce"
+    },
+    "golver-168-012": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ec][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 17047794,
+      "reference_sha256": "3c32bc3338e3127ab6f3d7459f976fc51de80df7d49b7094c53815b0d1917d9e"
+    },
+    "golver-168-013": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][ea][eb][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 32602653,
+      "reference_sha256": "bed57d59e06d80004d95b5c6be90bb29630092fb4e661da2ba44a37815da4cbf"
+    },
+    "golver-168-014": {
+      "sgf": "(;SZ[9]PL[W]AB[be][de][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][de]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 57532830,
+      "reference_sha256": "6d899629830c7d3c11004f4164ef491a32b98134c9f714591389184b62265973"
+    },
+    "golver-168-015": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ec][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 59367262,
+      "reference_sha256": "ae782c8e150aa68b6ff086cc9d1db0f696d7ff8e1339ddd13147ffccefc7134b"
+    },
+    "golver-168-016": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ec][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 19719962,
+      "reference_sha256": "15874fab2db0121bbc5971b59519ed2ef4e3550a01f5dfe40bc8bcc97b827db8"
+    },
+    "golver-168-017": {
+      "sgf": "(;SZ[9]PL[W]AB[be][de][ea][eb][ec][ed]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][de][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 36798094,
+      "reference_sha256": "758f38757a4e528a5383e77309eda1b12e6423e1aaddd12bfac511b4554ef262"
+    },
+    "golver-168-018": {
+      "sgf": "(;SZ[9]PL[W]AB[ce][de][ea][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ce]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 15278573,
+      "reference_sha256": "cc5d38ac2d1a080058a81de8675b553ad97975d22b2b14652fce53dc87d4ee81"
+    },
+    "golver-168-019": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 37652095,
+      "reference_sha256": "1fd5314fd3c3bc0898a9d1dc4309e3a6307e89c5f72079c3d1cf65f2ea9c55a8"
+    },
+    "golver-168-020": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 75980153,
+      "reference_sha256": "6aa9ba62e611351d21e2a9d2b00f58fcb8b2f35acf6aa13f352ffd3fd17e41fa"
+    },
+    "golver-168-021": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][ce][de][eb][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 19499484,
+      "reference_sha256": "ebf9a21cf1de603fae7ce8ce61baa338d36e3bea6add79e7de423f881bef6124"
+    },
+    "golver-168-022": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][de][ea][eb][ec][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 26993421,
+      "reference_sha256": "8eed2871e570d2c4f8ddf482afc6bca19a9a4123b82e3bda19a8580bf6085565"
+    },
+    "golver-168-023": {
+      "sgf": "(;SZ[9]PL[W]AB[ce][de][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 38543211,
+      "reference_sha256": "dcd7cb49c017035e81acfa2229bf3443d66e0e0b4f61c486003bbab70f8cc81f"
+    },
+    "golver-168-024": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][be][ce][de][ea][eb][ec][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 28254995,
+      "reference_sha256": "958c12032b8f2b306cf15e1f584e0039e17cd348ef037fc67c1e2765e737c3e8"
+    },
+    "golver-168-025": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][ea][eb][ec]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 41634264,
+      "reference_sha256": "44ca0480775606b30fcf609d75636a6e684c521e2b55b1182b63badd6bfc6824"
+    },
+    "golver-168-026": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ce][de][ea][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ce]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 11641418,
+      "reference_sha256": "e6d55ff005430ecd5c28034e36db924b0429c5fc7384e4b144ce0c1ee3ba2786"
+    },
+    "golver-168-027": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][eb][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 16715816,
+      "reference_sha256": "d0fb435b95531a0fdab04c9857abcc8034e4c8e15e17fc2d530eebf0dc7da367"
+    },
+    "golver-168-028": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][de][eb][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 24449527,
+      "reference_sha256": "1892a5da6dcfd8a9504ac4d73f006dad2cc2c50434cd23658b35d4ca34168d4a"
+    },
+    "golver-168-029": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ec]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 35926857,
+      "reference_sha256": "81f3f9fab1eca9ad511f56ca63d155f4ce313006dbfdc5dc3f4f39e40d7fd827"
+    },
+    "golver-168-030": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 8672916,
+      "reference_sha256": "4f918634b5b9db025d2a508680144072958c4f3fce062ab608af8bb291bae5c7"
+    },
+    "golver-168-031": {
+      "sgf": "(;SZ[9]PL[W]AB[ce][de][ea][eb][ec][ed]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ce][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 23070509,
+      "reference_sha256": "d66862b57cd20a6cec74d506bd7b69ade6fbff391b18ed69eb137332e119bccf"
+    },
+    "golver-168-032": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][be][ce][de][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 23936204,
+      "reference_sha256": "43d247234688971d847b5f2e92b0d05be411bdfc77bc829223f1633cbb0d0b60"
+    },
+    "golver-168-033": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 25605523,
+      "reference_sha256": "eec967090daef1ee4ce67bb3854385a8caa0db77db0eafe3d1b5c9cea9e9a9ee"
+    },
+    "golver-168-034": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ea][eb][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 30413942,
+      "reference_sha256": "d57ebdd8630cbed6b7ce9207c29ceddb2c1516e3b1dd79acb04b416cc78a4848"
+    },
+    "golver-168-035": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 33973912,
+      "reference_sha256": "6a2281cc6cdce848e35cb70b77d40a04ea5d6c4e4ea0f4f38cd80a0f26a0eec9"
+    },
+    "golver-168-036": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][de][eb][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 71875216,
+      "reference_sha256": "8f40c24b2ae23fcbb266248fee191a5780be24b892309f67b6949f4c807ecbba"
+    },
+    "golver-168-037": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 17439720,
+      "reference_sha256": "7ca5a128538ae122c16f14197080718768b88235b237f5487cf8d397dab8a967"
+    },
+    "golver-168-038": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][eb][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 17189827,
+      "reference_sha256": "13b7ec195fad97a921f0ed0fede06d82ea0d522c94c06b8430e05ca4bfc2bf4f"
+    },
+    "golver-168-039": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][eb][ec][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ee]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 16628877,
+      "reference_sha256": "ea0b87aa59aecd4d019caf87125a3496059d354e03ff744f6255f89d63f88cee"
+    },
+    "golver-168-040": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][be][ce][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 44566241,
+      "reference_sha256": "df3a2a708a0c56659f5ae13cec6409871eab2f492f68501ddf13c5365df16a8e"
+    },
+    "golver-168-041": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][eb][ec][ed]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 41698756,
+      "reference_sha256": "6ad1fad3d1e844dc629d531ff86b086552a068ad293a3a1139a815cdbbd7c5f3"
+    },
+    "golver-168-042": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ed]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb][ed]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 35572881,
+      "reference_sha256": "85581a6c6bca72c91b7e95f2fd510435c2a5fefdc2d677fd4884a69e327293e6"
+    },
+    "golver-168-043": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][eb][ec]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 23335018,
+      "reference_sha256": "b16e7464b00ad06a5065b7e99780bcefbdc4aa0ac38a25f4cdd8f031b79b223e"
+    },
+    "golver-168-044": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 57298320,
+      "reference_sha256": "fc678b857d599dcf6a3d26d4ccb289a36283a7b97a3c841f645b167065777b1e"
+    },
+    "golver-168-045": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 67197656,
+      "reference_sha256": "6caeb77279948fc015430803563a6a9adcbb801481f91e00e95c56dfd1010006"
+    },
+    "golver-168-046": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][ce][de][eb][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 71187401,
+      "reference_sha256": "407b33f7a86811e5d6c91f63720f294da19b4a34b857523368168fbad96dc504"
+    },
+    "golver-168-047": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][eb][ec][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 35133245,
+      "reference_sha256": "3044fa76b922cf2b214ba1f216b1462f31e594a612e6a6ae6155fe1c3ac79bb1"
+    },
+    "golver-168-048": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][de][ea][eb][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 13465066,
+      "reference_sha256": "8508cb3624635e0e641d1484eb20bda5104e8578ccd52a0a596227c216493b1b"
+    },
+    "golver-168-049": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ec][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 35612924,
+      "reference_sha256": "becb42c3e2623f21d8d8bd389ebc0b144eb70e0c0b3bcbe269e87fa62cad5fd9"
+    },
+    "golver-168-050": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][ea][eb][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 26711983,
+      "reference_sha256": "c6ea29dbb7e6a8578a1ded25ceb782c5781e0d392cc881e3883fc3c5f561046a"
+    },
+    "golver-168-051": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][ce][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 63383915,
+      "reference_sha256": "6b48a496e04ed04c50d57e09a13d0eed0906dbbdd2717573a42826163f524a5e"
+    },
+    "golver-168-052": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][eb][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 78699314,
+      "reference_sha256": "ec5e42268abc1f2ba7798599aa48c165ea0e2f1031fe1531fd3ca88bb5633263"
+    },
+    "golver-168-053": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ea][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 24414411,
+      "reference_sha256": "aeeacdd551de74964dac98c843df5d8ef4be5d365477bd8cd4753a201586c351"
+    },
+    "golver-168-054": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][ce][ea][eb][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 29724012,
+      "reference_sha256": "93b7be3e6bc9606a73d79b187a9322c0f233384eb63660cb22bb5c8517e13a6b"
+    },
+    "golver-168-055": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 34715472,
+      "reference_sha256": "79e29af476d2dee08c44771f8321a34e8f35488c99de978174bacfd70bc1554c"
+    },
+    "golver-168-056": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][ea][eb][ed]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 55564488,
+      "reference_sha256": "63b48a2abbddb1dee95e549299f0c913615470461e20a51121ca1ea0ac3d5603"
+    },
+    "golver-168-057": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][eb][ec]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 34287209,
+      "reference_sha256": "105fa009bbddaf140d95008fea24948c12ffb55aca8b26e6fa25036ac77fe3a7"
+    },
+    "golver-168-058": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ec]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 57596700,
+      "reference_sha256": "d1c921f899212c58fffbc5edfa55f4e360e454fbaa37259a1a5216fee39f86d3"
+    },
+    "golver-168-059": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][ce][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 43608048,
+      "reference_sha256": "368c35768b6d8b0f73eb01d3944b6eef8eececaf99784ae6bfa853b573fad904"
+    },
+    "golver-168-060": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][ec][ed]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 21659543,
+      "reference_sha256": "d48c32d5a27f148db82eb3dcbdfddfd895868ab7122bd89614363efe2e990122"
+    },
+    "golver-168-061": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 27364492,
+      "reference_sha256": "e4b938d9b9a4788d901bb56498d0cef2487f5b7579a092ca3d50361546cab5b1"
+    },
+    "golver-168-062": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][ce][de][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 53801857,
+      "reference_sha256": "166969245a447ded3aec097f1e29bc106ab5747534a0053ea1b10dba3f828f54"
+    },
+    "golver-168-063": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][de][eb][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][de][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 74239653,
+      "reference_sha256": "9284645e8f986ceedc1b7af1322e455724f78b3a85b258c7fb614d24456049d0"
+    },
+    "golver-168-064": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][ea][eb][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 19498429,
+      "reference_sha256": "d86057f2017508af8592dca849bd0992dafa810e08e15d30195197cad7eb5822"
+    },
+    "golver-168-065": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][ea][eb][ec]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 33847564,
+      "reference_sha256": "ad7872533867e1ee8fb2763860a6e510aeed5e577ae47fb14584bb275280e87a"
+    },
+    "golver-168-066": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][eb][ec][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ee]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 21380387,
+      "reference_sha256": "441e0592bc2fbd997d7cbc1fcb7d1017a9a47e3645c78fb6769bc8b91ea4594c"
+    },
+    "golver-168-067": {
+      "sgf": "(;SZ[9]PL[W]AB[be][de][ea][eb][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][de]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 26875191,
+      "reference_sha256": "560ac9f69477e26a269745972ca528540a3418fac6e09b173f11adc7916bd8aa"
+    },
+    "golver-168-068": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][ce][ea][eb][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 52281888,
+      "reference_sha256": "3b4d3c03faa21dca1ab661c8ddf308a2cb37db8b5279a1c16a18d77f96c898f2"
+    },
+    "golver-168-069": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 43030808,
+      "reference_sha256": "0501ce090b1967d174b4cd4c832b302b669f2ec88375ef267a3a0158e12f668a"
+    },
+    "golver-168-070": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ec]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 30282981,
+      "reference_sha256": "aa387c886aae5862ad89a44c96b1ab071e3e84462db6cb322dcc04a5117c33e1"
+    },
+    "golver-168-071": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 26890124,
+      "reference_sha256": "b6016d459871e6ac967d6840fd95a7263547f20c481ae61dcafcc8f7e27fcc28"
+    },
+    "golver-168-072": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 15325799,
+      "reference_sha256": "45d3868bb5620fcc8c983f0ba97086d07d5da5352136afd19f4161525a85430b"
+    },
+    "golver-168-073": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][de][ea][eb][ec][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][de][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 34927858,
+      "reference_sha256": "e92fb0d30dd1fce083e9f68cdf33d9b7dfbd6d4c211aac40907a0aa395c6b904"
+    },
+    "golver-168-074": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][eb][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb][ed]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 51204513,
+      "reference_sha256": "f479381c8a577f8f628ccb755f6cd9a865e97d03d3752d773b106de8eb62372d"
+    },
+    "golver-168-075": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][eb][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 21360747,
+      "reference_sha256": "0923bf78d7bb3926e4b2e7f861127406f42c45e3912529b7ee19e93f611ccecc"
+    },
+    "golver-168-076": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][eb][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 36863070,
+      "reference_sha256": "bd340a9a79a1edff80bff7c55595850a31341495a562855c55f67a1c5a9081fe"
+    },
+    "golver-168-077": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][ea][eb][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 50406736,
+      "reference_sha256": "2c53ed96cf06e05f0662d7ad3687b74203b45f406b6c9e4c5aff29e7d7985a6d"
+    },
+    "golver-168-078": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][ec][ed]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 38479331,
+      "reference_sha256": "b1129277e4dbca7d943c78ac76aafdad21c444e923f95072047f7c4c00111529"
+    },
+    "golver-168-079": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][de][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 46227211,
+      "reference_sha256": "eea5edd4a8f4369664e73b931838ebb24b24c2d24abdcd3b7ce79dbfc35bc0ac"
+    },
+    "golver-168-080": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ec][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 31662387,
+      "reference_sha256": "c3408d21c9bbcccceb24e86641cc38e04f11575791e6d064dba52a540a99f8e7"
+    },
+    "golver-168-081": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][eb][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 20069059,
+      "reference_sha256": "27df527cb966167da8f41a42c6f7ffd837abe8fbb6747659d3f773764841b645"
+    },
+    "golver-168-082": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][eb][ec]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 49511268,
+      "reference_sha256": "abeda2ef610be0950a85f1f9821b46f2ad6db216c7112867de14a327bc65a6f4"
+    },
+    "golver-168-083": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ce][de][ea][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 20988240,
+      "reference_sha256": "9f3de27e3e68b230d14bdd24eb41805aebc56df799cf32b0ba718bb285a458e5"
+    },
+    "golver-168-084": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 86486035,
+      "reference_sha256": "7504003368c4ca1b7b96ccc86c19511e0b0c26f75fb6039aedddccfd32273d7d"
+    },
+    "golver-168-085": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][ea][eb][ec][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea][ee]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 26587790,
+      "reference_sha256": "77f24d01fb45b4ee1551e3d1917c37937accc0c2da0d89df3248a220a6f52256"
+    },
+    "golver-168-086": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][eb][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 27710057,
+      "reference_sha256": "70f8ff7e7010e389c8f3450e171c20ca35297c45fe8ae4080013f184f9007dbe"
+    },
+    "golver-168-087": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][be][ce][de][eb][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 55617640,
+      "reference_sha256": "7d7ef3469b6c6501301e1ff5af9f5174fe560979364b5e091788cbed08d41f13"
+    },
+    "golver-168-088": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][de][eb][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 89983711,
+      "reference_sha256": "275a8ecabd86a37e656ce3833df9932ff1c065482a0944572839b3fd65913a8b"
+    },
+    "golver-168-089": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ec][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 35588423,
+      "reference_sha256": "d933bf8de1e02223d6cb122ca2778b535905cb673672b579fc125711023ad667"
+    },
+    "golver-168-090": {
+      "sgf": "(;SZ[9]PL[W]AB[be][ce][de][ea][eb][ec]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 60267866,
+      "reference_sha256": "04f02c685029b442a261ad87783efca8a48f611656725c466dc01649da32d8b7"
+    },
+    "golver-168-091": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][eb][ed]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 65168908,
+      "reference_sha256": "fdc97ba9e8152593d2d85416aca7944c25b4e995d8448b579a1a6e17763eb5ce"
+    },
+    "golver-168-092": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 23860702,
+      "reference_sha256": "2f3da4414f55f8c952a1ae79679ca6b1e7d9f960f49d77719c19ee669abf8f98"
+    },
+    "golver-168-093": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][ce][de][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 44739717,
+      "reference_sha256": "0083ed1faf85dd2f5ff369f8e878cdc23e0f38c8c1cfd9397ba96cb5bf0a0e08"
+    },
+    "golver-168-094": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][eb][ec][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 23074338,
+      "reference_sha256": "0ea638cd2e9d19bda64842799c2d8302d70ae3d388c07b184b22b9bd435774c9"
+    },
+    "golver-168-095": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 10892060,
+      "reference_sha256": "de1272b3c2cf38449b9db681678865c9bdc84d5aa83011b8223f2e778348cd82"
+    },
+    "golver-168-096": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][ce][de][eb][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ce][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 63410707,
+      "reference_sha256": "89bd0be96a6d8bb5fb376eeddcdf13badf05bb68d543e0f92184c9355ed28e5a"
+    },
+    "golver-168-097": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][eb][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 39532710,
+      "reference_sha256": "17911b6dcd229b35d7095789be76adce2f83b5b1eda4ab7dc09b6c8d51aefa79"
+    },
+    "golver-168-098": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ed]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 122389555,
+      "reference_sha256": "0a45c003b82539d77f07e29b2bc2c667e4081e8f6694d1d9ad100c85f45fadb3"
+    },
+    "golver-168-099": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 49840564,
+      "reference_sha256": "604f9705402c9577345c7c4001e9330068f982751200fe251885015bf9919e75"
+    },
+    "golver-168-100": {
+      "sgf": "(;SZ[9]PL[W]AB[be][de][ea][eb][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][de]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 16442349,
+      "reference_sha256": "1cc01c6dd2236791179e6fdc0ed3ef7eb028e9eabca01f47b9a7e3f92b173bba"
+    },
+    "golver-168-101": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb][ed]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 81397295,
+      "reference_sha256": "ba64335edbcf11a04c465e44a43ad323f2203831ed8ed9f6d6b7fb40d876c3bd"
+    },
+    "golver-168-102": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][ea][eb][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea][ed]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 25269537,
+      "reference_sha256": "66f13a0465726bdb1b50795933d4db0c2723040fad08e2eebbc61902de2ef0a6"
+    },
+    "golver-168-103": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 17047773,
+      "reference_sha256": "4b5b2a0ab9405fbf7dbc6850b733b9d1ad2fa012fa3fc1a3f648106db986a574"
+    },
+    "golver-168-104": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 29501409,
+      "reference_sha256": "a409c134ff9f7706688ed57a538a9410a15bdfd42e70d001262c52384d983317"
+    },
+    "golver-168-105": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][eb][ec][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 24626449,
+      "reference_sha256": "c5b1c202363bdc679a0dff249639b389b60f65adb5008fc811fd5550d92fc4e4"
+    },
+    "golver-168-106": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][be][de][ea][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be][de]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 19584243,
+      "reference_sha256": "ceb0ad758cd1c19169162bba5d2479df3e21cd51df18cf290575253526d2109a"
+    },
+    "golver-168-107": {
+      "sgf": "(;SZ[9]PL[W]AB[be][de][ea][eb][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][de][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 73470796,
+      "reference_sha256": "e4d0d0cfb9c9f29fac32b9d3b671b100a085fa86e348f89891dd2bfb11307f0c"
+    },
+    "golver-168-108": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][ea][eb][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea][ed]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 39099824,
+      "reference_sha256": "1ea95060c97957f6233eacb474b29c321c30ec57ec6b9ae8e220bdba903eb22a"
+    },
+    "golver-168-109": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][ea][ec][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 31853919,
+      "reference_sha256": "664e268b392310abc6cbafafae51989fea64e9674bc7e9e6ed786ed300617964"
+    },
+    "golver-168-110": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][ce][de][ea][eb][ec]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 48060417,
+      "reference_sha256": "da4050a2b73d05b5efc7346a8626b65ccfb962901745b64a0fc7894557638156"
+    },
+    "golver-168-111": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][de][ea][eb][ec][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 51709203,
+      "reference_sha256": "96031c9064f2449ce995e0a29a51d78a7ccdebbc609e610837f5ab33328cc013"
+    },
+    "golver-168-112": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][eb][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 27156093,
+      "reference_sha256": "989a9463fa9bd2503e0a1f48822eb2f6021c1bbf3ba14faaa4b5b0c8ee9599df"
+    },
+    "golver-168-113": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][ea][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 18,
+      "evaluations": 20041538,
+      "reference_sha256": "217e7850d0104d37be84f6b4cf1956ee39912cfda2ca2cd7c8097148f78e5938"
+    },
+    "golver-168-114": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][eb][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 23242600,
+      "reference_sha256": "9c2ddae6ad3261e48a8f5e1bc55c91abc5ecb7c1ac454f1b6caab2cba96246b4"
+    },
+    "golver-168-115": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][be][ce][de][ea][eb][ec]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 71066990,
+      "reference_sha256": "9f5bd21fa3614fb3199342224da3abc5d318b2d43676f79c7560a4ec80faa825"
+    },
+    "golver-168-116": {
+      "sgf": "(;SZ[9]PL[W]AB[ae][be][ce][de][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 15827502,
+      "reference_sha256": "15ca885d7bc48cf1068126b6f76776580514785ce0dcfb6818dec4dc6b7881a8"
+    },
+    "golver-168-117": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][eb][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 45324374,
+      "reference_sha256": "214df3746a1ccd7b91f9395791af894b524d65a4b4e898297ecf66d3d973dc3d"
+    },
+    "golver-168-118": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][ea][eb][ec][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea][ee]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 31161794,
+      "reference_sha256": "1151c4c9b76e14ae448cf5d6055c29f3c8a869e9901d89a2b7771dad29933a58"
+    },
+    "golver-168-119": {
+      "sgf": "(;SZ[9]PL[W]AB[ce][de][ea][eb][ec][ed]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 38906839,
+      "reference_sha256": "cfc4088852eea019e86a256df342daba22f423ecea329f04dbe559af2fa8bd5c"
+    },
+    "golver-168-120": {
+      "sgf": "(;SZ[9]PL[W]AB[aa][ae][be][ce][de][ea][eb][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 23822257,
+      "reference_sha256": "dcb300301f21a93e4dd3437cf2f8fb175d675d98f003fb16aad5e14d85b19ac8"
+    },
+    "golver-168-121": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][de][ea][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 59714143,
+      "reference_sha256": "5cbff95db2126d8a4b18c0f409f46cd97ed3d9ce7ab2bdd943e381ca13ec96ed"
+    },
+    "golver-168-122": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][de][ea][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 91489075,
+      "reference_sha256": "5c7fb3f944ae0c3220ab5b3fe001bd4ef4216567a9cc403a4159d529ef276184"
+    },
+    "golver-168-123": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ae][eb][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 129322248,
+      "reference_sha256": "2a73fd5094a8042b3d5ca99209bdc5f5dd9966de84b5429883673a6a5258e0c7"
+    },
+    "golver-168-124": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ae][ce][de][ea][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 120698798,
+      "reference_sha256": "4082f06d29d6810544440e8f2a3ead865ee764138ff231fd3f141ea79cb8f36a"
+    },
+    "golver-168-125": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][ea][ec][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 54386033,
+      "reference_sha256": "330700652621ab9f66ed1f861c8013e78f92d17c78d3f2d3242233ed7034bd60"
+    },
+    "golver-168-126": {
+      "sgf": "(;SZ[9]PL[B]AB[ce][de][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 49754705,
+      "reference_sha256": "d39b920feaf83764943bdcc04a3849471fd9e1c664edcfc5b88233d596f1ad98"
+    },
+    "golver-168-127": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][ea][ec][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 107772332,
+      "reference_sha256": "cc33f50dd0bd84c092be3844ab50f49e0fa1ae8794210f8f5367a23deab69882"
+    },
+    "golver-168-128": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ae][be][de][ea][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][de][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 54844128,
+      "reference_sha256": "7438a5f2598d8d202e066d86e6b5420fa8eeef10132e6cd09a91ff628eda66ea"
+    },
+    "golver-168-129": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][be][ce][de][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][be]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 53357373,
+      "reference_sha256": "4c0d83fc5231cc982e947fe78e06268eeb37bb52cf171bc32584313cdf670086"
+    },
+    "golver-168-130": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 29388151,
+      "reference_sha256": "5d558f2a034cdf95c977ae34e7a718d9f2d9cbbefcedb78f6a21cf6493623be2"
+    },
+    "golver-168-131": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ea][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 37726795,
+      "reference_sha256": "c3348e8644f327929028fd0ae5d1a874f5d7850cf92f6f0c78efad67a17d8670"
+    },
+    "golver-168-132": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][ea][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 59635879,
+      "reference_sha256": "8115c3239e477368a948c3105d7aee478b023e67ee632ad53c2cf72c66a465af"
+    },
+    "golver-168-133": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][de][ec][ed]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 61153716,
+      "reference_sha256": "ba5864121b9dbc22ba7693a390de737aa6b1fc4a651581521ebfdb4a77a3c40e"
+    },
+    "golver-168-134": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][de][eb][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][eb][ed]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 199854507,
+      "reference_sha256": "fee26a8056461e9cc8fcd9987ad5a2365734d6f81df5df4837f1e00aa5daf5b2"
+    },
+    "golver-168-135": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ae][ce][de][ea][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ce][ea]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 39168156,
+      "reference_sha256": "489bbac201b17a4e39c1ab3826516df12f6dde2f60b23779ef7f92f2b7f9b81a"
+    },
+    "golver-168-136": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][eb][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb][ed]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 127854705,
+      "reference_sha256": "7f386e7f8f25dfa0079964d612fce2b573161997c4ada96b2e73cc229443250c"
+    },
+    "golver-168-137": {
+      "sgf": "(;SZ[9]PL[B]AB[be][ce][de][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 34850229,
+      "reference_sha256": "caf336c49e1359e2a3870484d40318007dacd88212cc2637443ee4984afad717"
+    },
+    "golver-168-138": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][de][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 22,
+      "evaluations": 80569890,
+      "reference_sha256": "5db7d077924fcdd393ebf1511f025553ceb60a08ab2c8ef16a0a508090b66cff"
+    },
+    "golver-168-139": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ce][ec][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ec][ee]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 124072887,
+      "reference_sha256": "ffc57c6f28e95aa015721361554f01e2111b4a7d4a4af568bf97ccc2123bb871"
+    },
+    "golver-168-140": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][de][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 27389861,
+      "reference_sha256": "a073773f76955b8ec1f5129839200f7c6eb7613abc8289fe737afd0e22512906"
+    },
+    "golver-168-141": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 131288162,
+      "reference_sha256": "e97365031c47b411b3ebe4ce7da32adda4dc07bbae8fe667a7ae29dc905ea018"
+    },
+    "golver-168-142": {
+      "sgf": "(;SZ[9]PL[B]AB[be][ce][de][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 22,
+      "evaluations": 105074934,
+      "reference_sha256": "58ec7c7db5ae92c49de4f47ef90536ca77a2765b20e9ae22d959d155c4d42edc"
+    },
+    "golver-168-143": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ae][ce][de][ea][ec][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ce][ea][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 70158708,
+      "reference_sha256": "c568f56683da6e1d41c152490b736b2110db359f886a62f384d56777073ae878"
+    },
+    "golver-168-144": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ce][eb][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][eb][ee]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 110413214,
+      "reference_sha256": "7d404b580de6875f10808be82912fe8023df2a6bd70e794efe71e1c319406f97"
+    },
+    "golver-168-145": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 22,
+      "evaluations": 92757262,
+      "reference_sha256": "33033471839402ad0c473a422d8602d179b0b70e2b1807a81db1592cc80b9d32"
+    },
+    "golver-168-146": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][eb][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 74897571,
+      "reference_sha256": "5445c227a1cd1f5bff03b691454eb108c78f543f2702f7fbd2f0df960b4a0e73"
+    },
+    "golver-168-147": {
+      "sgf": "(;SZ[9]PL[B]AB[ce][de][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 22,
+      "evaluations": 79043077,
+      "reference_sha256": "1d255f2402bc677e54bc19a7b69713e86ca59c7214bf6d33a860b0dba28184d0"
+    },
+    "golver-168-148": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ae][be][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 70507531,
+      "reference_sha256": "8872b5d5f2e12c9fc2fe7f835d6e80708728c64a338f277ecf6c5f19c45b449e"
+    },
+    "golver-168-149": {
+      "sgf": "(;SZ[9]PL[B]AB[be][ce][de][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 38656226,
+      "reference_sha256": "3daba53e1571b67e3b3cc5f41bb9ffe39d9161238e2f578272fcb80c10bcde3a"
+    },
+    "golver-168-150": {
+      "sgf": "(;SZ[9]PL[B]AB[ce][de][ea][eb][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 76820156,
+      "reference_sha256": "96165a86e02f88379158fce86f5612e8a15ca06141d4a9822cf336f5877933b3"
+    },
+    "golver-168-151": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ce][ea][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ee]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 103739013,
+      "reference_sha256": "ef445455f0b6d1b85dafcb6ebc29c834488158641d20e58ed3c3f15109d08e72"
+    },
+    "golver-168-152": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 56932298,
+      "reference_sha256": "59cf3deb3b4a9be167874d7c35c7cc7e2d795d8a9454011b744e33a0f9d7c2b1"
+    },
+    "golver-168-153": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ea][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 67848812,
+      "reference_sha256": "d707f41855a3430fc3b6fb5632acbce181749222ca6a0dd58484308aa79068a7"
+    },
+    "golver-168-154": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][de][ea][ec]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][ea][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 132113539,
+      "reference_sha256": "315fa734db1a0a512fcded776c74b671fa3f51a8590613143690a789f8921fce"
+    },
+    "golver-168-155": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][eb][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 48596169,
+      "reference_sha256": "ddaeeee1aee16ff430f883d5870599810d086c9dc8ad5349c409686344c6f202"
+    },
+    "golver-168-156": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 72733010,
+      "reference_sha256": "00610dbb2f7dfb07cbc5208897b98c1ad4d677540c2054da033f69e07dc7b3b5"
+    },
+    "golver-168-157": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ea][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ea][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 116120407,
+      "reference_sha256": "f2582848682bbc7bd509148293d6ab1277aed8bbd3f1b7d57c129a9d412a23fe"
+    },
+    "golver-168-158": {
+      "sgf": "(;SZ[9]PL[B]AB[be][ce][de][ed][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 74495241,
+      "reference_sha256": "9ade10309669d2191e76978e4a289e4dcec10321f11b47c58cdaa00d080ec089"
+    },
+    "golver-168-159": {
+      "sgf": "(;SZ[9]PL[B]AB[be][de][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[be][de]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 22,
+      "evaluations": 204292836,
+      "reference_sha256": "0f3bd43ecc636359b332a3f2412280421bb39b309c188f38bd71b3a6ceda54cf"
+    },
+    "golver-168-160": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][ec][ed][ee]AW[aa][af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 19,
+      "evaluations": 33849549,
+      "reference_sha256": "76cd08cf0f4a0a3470d01e8329dbeb787789d42f976d397ecb6f488d15b63dfd"
+    },
+    "golver-168-161": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][ea][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 119974455,
+      "reference_sha256": "86a499f0bcf3ec25ef485659639257cbaa936ea027b002eec4d0370efca70a79"
+    },
+    "golver-168-162": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][ea][ec][ee]AW[aa][ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce][ea][ec]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 102681913,
+      "reference_sha256": "cca197f2d2a2d9d51df3c67dce642e970139be9f83f6e3cb904335c14ae7966a"
+    },
+    "golver-168-163": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ae][de][ea][eb][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][de][ea]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 67114429,
+      "reference_sha256": "fa0a83ece9b25361f102a7d965d3d05312ac4140908ccc2c28cb583357a3279e"
+    },
+    "golver-168-164": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ae][eb][ec][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ae][eb]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 20,
+      "evaluations": 98438848,
+      "reference_sha256": "58b54f46af41ab5513a5456fc1d5af56572696ec4ec72a8cea3311083e8f0064"
+    },
+    "golver-168-165": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][ce][ed][ee]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ed]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 60953884,
+      "reference_sha256": "a9467731b0e9707b292e3e1cbfc86ec0da346344d82816472c321aaec274cdcb"
+    },
+    "golver-168-166": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][be][de][ec][ed]AW[af][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][de][ec]XQ[aa][ab][ac][ad][ae][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 113469116,
+      "reference_sha256": "91dd8245890f62e563ed7da28d9f026a95aca9aa3002d09145366c0a32e84d98"
+    },
+    "golver-168-167": {
+      "sgf": "(;SZ[9]PL[B]AB[ae][ce][de][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[ae][ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 22,
+      "evaluations": 52435891,
+      "reference_sha256": "d7ed65229092ee5457a0d6456fa32295ea60b0031c27fb0e624bdd72290d9043"
+    },
+    "golver-168-168": {
+      "sgf": "(;SZ[9]PL[B]AB[aa][ce][de][ec][ed][ee]AW[ag][bf][cf][df][ef][fa][fb][fc][fd][fe]TR[aa][ce]XQ[aa][ab][ac][ad][ae][af][ba][bb][bc][bd][be][ca][cb][cc][cd][ce][da][db][dc][dd][de][ea][eb][ec][ed][ee])",
+      "legal_moves": 21,
+      "evaluations": 75168630,
+      "reference_sha256": "b8d0ab894f2a187b0280f7e4e9ec8a36a58d7d47a8e19c7a24b4656faac0d339"
+    }
+  }
+}

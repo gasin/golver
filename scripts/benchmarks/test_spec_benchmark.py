@@ -22,7 +22,7 @@ class BenchmarkTest(unittest.TestCase):
     def test_concurrent_run_is_rejected_before_starting_the_solver(self):
         with TemporaryDirectory() as directory, patch.object(bench, "gettempdir", return_value=directory):
             argv = ["benchmark", "run", "--suite", "tsumego-ou-2026", "--problems", "1"]
-            with patch("sys.argv", argv), patch.object(bench, "record") as record:
+            with patch("sys.argv", argv), patch.object(bench, "record", return_value=0) as record:
                 with bench.exclusive_run(), redirect_stderr(StringIO()) as err:
                     with self.assertRaises(SystemExit) as failure:
                         bench.main()
