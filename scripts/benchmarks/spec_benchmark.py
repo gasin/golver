@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -12,13 +13,14 @@ import re
 from statistics import geometric_mean, median
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
 from scripts.exact_values import parse_value
 
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "fixtures/benchmarks/spec-v3.json"
+CHAMPIONSHIP = "tsumego-ou-2026"
 BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
 COUNTS = ("generated_moves", "board_layouts")
@@ -27,6 +29,24 @@ DETAIL_FLAGS = {
     "initial-values": "--show-initial-values",
 }
 BOARD_LIMIT = "ValidationError: spec solver supports up to 128 intersections after trimming empty margins"
+
+
+@contextmanager
+def exclusive_run():
+    """Reject concurrent measurements across checkouts, suites and solver builds."""
+    import fcntl
+
+    path = Path(gettempdir()) / f"golver-benchmark-{os.getuid()}.lock"
+    # Leave the file in place so all contenders lock the same inode.
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("a golver benchmark is already running. Retry after it finishes.") from None
+        yield
+    finally:
+        os.close(fd)
 
 
 def read_json(path):
@@ -40,11 +60,21 @@ def digest(data):
 def manifest_cases(args, manifest):
     if (args.gotools is None) != (args.gotools_suite is None):
         raise ValueError("provide --gotools and --gotools-suite together")
+    if args.problems and args.suite != CHAMPIONSHIP:
+        raise ValueError(f"--problems requires --suite {CHAMPIONSHIP}")
     if args.gotools is not None:
+        if args.suite:
+            raise ValueError("--suite cannot be combined with --gotools")
         from .gotools.suite import load_suite
         return load_suite(args)
+    suite = args.suite or MANIFEST.stem
+    if suite == CHAMPIONSHIP:
+        manifest = read_json(MANIFEST.with_name(f"{suite}.json"))
     paths = manifest["cases"]
-    return "public/spec-v3", {case: (ROOT / path).read_bytes() for case, path in paths.items()}, None
+    if args.problems:
+        paths = {f"{suite}-{n:02d}": paths[f"{suite}-{n:02d}"] for n in sorted(set(args.problems))}
+    cases = {case: (ROOT / path).read_bytes() for case, path in paths.items()}
+    return f"public/{suite}", cases, None
 
 
 def measure(command, path, mode, private_suite, *, collect_rss=False):
@@ -161,9 +191,9 @@ def record(args):
     # The executable can come from another worktree or an earlier build.
     checkout_revision = git("rev-parse", "HEAD")
     checkout_dirty = bool(git("status", "--porcelain"))
-    # Each solve runs in a fresh process. Avoid an unreported extra 100M
-    # evaluation run for every position in a tiered suite.
-    results, model_sha = measure_suite(args, cases, warmup=tiers is None)
+    # Long suites use a fresh process per sample without an extra full solve.
+    warmup = tiers is None and suite != f"public/{CHAMPIONSHIP}"
+    results, model_sha = measure_suite(args, cases, warmup=warmup)
     peaks = [row["peak_rss_kib"] for row in results if row["peak_rss_kib"] is not None]
     peak_rss = max(peaks) if peaks else linux_peak_rss()
     if digest(args.solver.read_bytes()) != binary_hash:
@@ -376,6 +406,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="record a snapshot with a release CLI")
+    run.add_argument("--suite", choices=(MANIFEST.stem, CHAMPIONSHIP),
+                     help="public benchmark selection (default: spec-v3)")
+    run.add_argument("--problems", nargs="+", type=int, choices=range(1, 13), metavar="N",
+                     help="problem numbers in tsumego-ou-2026 (1 to 12)")
     run.add_argument("--solver", type=Path, default=ROOT / "target/release/tsumego_cli")
     run.add_argument("--output", type=Path)
     run.add_argument("--solver-revision", help="full Git commit ID used to build the executable (default: unknown)")
@@ -410,7 +444,8 @@ def main():
             os.umask(0o077)
         if not args.no_cnn and args.model is None:
             args.model = BUNDLED_MODEL
-        record(args)
+        with exclusive_run():
+            record(args)
         return 0
     except subprocess.CalledProcessError as error:
         # SGF diagnostics may contain GoTools data. Keep them out of shared output.

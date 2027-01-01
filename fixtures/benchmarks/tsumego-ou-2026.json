@@ -1,0 +1,16 @@
+{
+  "cases": {
+    "tsumego-ou-2026-01": "fixtures/benchmarks/tsumego-ou-2026/01.sgf",
+    "tsumego-ou-2026-02": "fixtures/benchmarks/tsumego-ou-2026/02.sgf",
+    "tsumego-ou-2026-03": "fixtures/benchmarks/tsumego-ou-2026/03.sgf",
+    "tsumego-ou-2026-04": "fixtures/benchmarks/tsumego-ou-2026/04.sgf",
+    "tsumego-ou-2026-05": "fixtures/benchmarks/tsumego-ou-2026/05.sgf",
+    "tsumego-ou-2026-06": "fixtures/benchmarks/tsumego-ou-2026/06.sgf",
+    "tsumego-ou-2026-07": "fixtures/benchmarks/tsumego-ou-2026/07.sgf",
+    "tsumego-ou-2026-08": "fixtures/benchmarks/tsumego-ou-2026/08.sgf",
+    "tsumego-ou-2026-09": "fixtures/benchmarks/tsumego-ou-2026/09.sgf",
+    "tsumego-ou-2026-10": "fixtures/benchmarks/tsumego-ou-2026/10.sgf",
+    "tsumego-ou-2026-11": "fixtures/benchmarks/tsumego-ou-2026/11.sgf",
+    "tsumego-ou-2026-12": "fixtures/benchmarks/tsumego-ou-2026/12.sgf"
+  }
+}

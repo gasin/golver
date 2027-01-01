@@ -14,6 +14,8 @@ Reuse an existing `prepared/` if its `source.json` records `min_target_stones` a
 
 ## First-move comparisons
 
+Follow the [single-process benchmark rule](README.md#run-benchmarks-in-isolation) during timed selection and comparison. Run each case and each build separately.
+
 | Suite | Frozen selection |
 | --- | --- |
 | `speed-v2` | 20 problems per baseline time band, ten per starting role. The bands are 10–100 ms, 100 ms–1 s and 1–10 s, excluding the upper endpoint. |
