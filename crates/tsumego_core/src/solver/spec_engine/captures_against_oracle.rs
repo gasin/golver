@@ -138,7 +138,7 @@ fn tiny_moves(grid: &Grid, p: Position) -> impl Iterator<Item = (Move, Position)
 
 // Solve the continuation by literal finite-horizon iteration. No DFPN,
 // pruning, pass omissions, shared proofs or cached rank thresholds.
-pub(super) fn tiny_loop(grid: &Grid, p: Position, base: Value) -> Value {
+pub(super) fn tiny_loop(grid: &Grid, p: Position, base: history::KoMeans) -> Value {
     let mut ids = HashMap::from([(p.config, 0)]);
     let mut configs = vec![p.config];
     let mut rows = Vec::new();
@@ -233,7 +233,7 @@ pub(super) fn tiny_value(
     if let Some(before) = path.iter().find(|v| v.config == c) {
         return match p.revisit(before.history.checkpoint()) {
             Some(end) => end.value(),
-            None => tiny_loop(grid, p, p.history.value(before.history.checkpoint())),
+            None => tiny_loop(grid, p, p.history.means_since(before.history.checkpoint())),
         };
     }
     path.push(p);

@@ -446,7 +446,7 @@ impl<'a> Search<'a> {
             return Ok(Inspection::Finish(end));
         }
 
-        let base = p.history.value(before);
+        let base = p.history.means_since(before);
         // Lend the expanding graph to the auxiliary game. Restore it
         // before propagating errors, including budget exhaustion.
         #[cfg(feature = "rho-dfpn")]
@@ -475,11 +475,11 @@ impl<'a> Search<'a> {
             Some(q) => self
                 .rho
                 .bound(&mut self.board, p.config, base, q)
-                .map(|v| Ending::Cycle(v, before.ply, [0, 0])),
+                .map(|v| Ending::Cycle(v, before.ply(), [0, 0])),
             _ => self
                 .rho
                 .adjudicate(&mut self.board, p.config, base)
-                .map(|(v, ruling)| Ending::PassLoop(v, before.ply, ruling)),
+                .map(|(v, ruling)| Ending::PassLoop(v, before.ply(), ruling)),
         };
         #[cfg(feature = "rho-dfpn")]
         {

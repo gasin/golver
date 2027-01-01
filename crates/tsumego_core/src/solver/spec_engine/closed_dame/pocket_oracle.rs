@@ -399,7 +399,7 @@ fn corner_capture<const CONNECT: bool>(
                 super::super::captures_against_oracle::tiny_loop(
                     &search.board.grid,
                     p,
-                    p.history.value(before),
+                    p.history.means_since(before),
                 ) == crate::solver::spec_engine::Value::Dead
             }
             _ => false,
