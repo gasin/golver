@@ -16,7 +16,12 @@ fn literal(grid: &Grid, board: Board, goal: usize, memo: &mut HashMap<Board, boo
     answer
 }
 
-fn compare_domains(size: usize, board: Board, domains: &[Bits], counts: &mut (usize, usize)) {
+fn compare_domains(
+    size: usize,
+    board: Board,
+    domains: &[Bits],
+    counts: &mut (usize, usize, usize),
+) {
     let Some(target) = points(board.stones(Side::Defense)).next() else {
         return;
     };
@@ -48,13 +53,33 @@ fn compare_domains(size: usize, board: Board, domains: &[Bits], counts: &mut (us
             if observed && !ctx.grid.can_fill_liberties(board, libs) {
                 counts.1 += 1;
             }
+            // The search only reaches miai after the independent eye check.
+            // Compare with all liberties, including positions with fewer than
+            // two winning replies, to catch a discarded move even on a miss.
+            if ctx.grid.has_two_sealed_pockets(board, target, libs) {
+                assert!(!observed);
+                continue;
+            }
+            let replies = ctx
+                .grid
+                .life_extensions(board, target, libs)
+                .fold(0, |mask, q| mask | (1 << q));
+            let candidates = ctx.grid.miai_candidates(board, target, libs);
+            assert_eq!(replies & !candidates, 0, "{board:?} {target:x} {region:x}");
+            let miai = ctx.grid.miai_life(board, target, libs);
+            assert_eq!(miai, replies.count_ones() >= 2);
+            if observed && miai {
+                assert!(!ctx.grid.enclosed_target_is_dead(board, 1 << goal));
+                check_miai_replies(&oracle, board, target, goal, replies);
+                counts.2 += 1;
+            }
         }
     }
 }
 
 #[test]
 fn exhaustive_small_boards_and_restricted_move_domains() {
-    let mut counts = (0, 0);
+    let mut counts = (0, 0, 0);
     for layout in 0..3u32.pow(9) {
         let mut n = layout;
         let mut b = Board([0; 2]);
@@ -94,6 +119,31 @@ fn exhaustive_small_boards_and_restricted_move_domains() {
         counts.0, counts.1
     );
     assert!(counts.1 > 0);
+    println!("checked {} miai positions", counts.2);
+    assert!(counts.2 > 0);
+}
+
+// Check every certified point that remains open, including after pass.
+// The attack can set a ko ban only on a previously occupied point.
+fn check_miai_replies(grid: &Grid, board: Board, target: Bits, goal: usize, replies: Bits) {
+    let empty = grid.region & !board.occupied();
+    assert_eq!(replies & !(empty & grid.adjacent(target)), 0);
+    assert!(replies.count_ones() >= 2);
+    let attacks = points(empty).filter_map(|q| grid.place(board, Side::Attack, q));
+    let mut memo = HashMap::new();
+    for after in attacks.chain([board]) {
+        assert_eq!(after.stones(Side::Defense) & target, target);
+        let available = replies & !after.occupied();
+        assert_ne!(available, 0);
+        for q in points(available) {
+            let joined = grid.place(after, Side::Defense, q).unwrap();
+            assert!(
+                !literal(grid, joined, goal, &mut memo),
+                "{board:?} {after:?} goal={goal} reply={q} region={:x}",
+                grid.region
+            );
+        }
+    }
 }
 
 // A literal minimax for tiny multi-target positions. No graph, board proof,

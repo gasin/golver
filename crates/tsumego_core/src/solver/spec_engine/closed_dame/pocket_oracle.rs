@@ -700,7 +700,8 @@ fn survives_local_attacks(grid: &Grid, board: Board, goal: Bits) -> bool {
 }
 
 #[test]
-fn live_pockets_match_actual_play_in_center_on_edge_and_in_corner() {
+fn live_pockets_and_miai_life_match_actual_play_in_center_on_edge_and_in_corner() {
+    let mut miai = [0; 3];
     let template = Grid::new(10, 10, 0).unwrap();
     let mut accepted = [0; 3];
     for shapes in polyominoes(&template) {
@@ -723,6 +724,12 @@ fn live_pockets_match_actual_play_in_center_on_edge_and_in_corner() {
                     let found = grid.live_pocket(target, area, stones);
                     if area & !grid.adjacent(target) != 0 {
                         assert!(!found);
+                        let air = grid.adjacent(target) & area & !stones;
+                        if grid.miai_life(board, target, air) {
+                            miai[i] += 1;
+                            assert!(!grid.enclosed_target_is_dead(board, goal));
+                            check_miai_replies(&grid, board, target, air);
+                        }
                         continue;
                     }
                     assert_eq!(
@@ -740,6 +747,52 @@ fn live_pockets_match_actual_play_in_center_on_edge_and_in_corner() {
     }
     eprintln!("L2 real-board counts (center, edge, corner): {accepted:?}");
     assert_eq!(accepted, [10672, 9469, 2766]);
+    assert_eq!(miai, [0, 48, 168]);
+}
+
+// Check the splitting plays with real captures and the repeated-attack test, independent
+// of the geometric split. After pass there must be two winning replies.
+fn check_miai_replies(grid: &Grid, board: Board, target: Bits, air: Bits) {
+    let area = grid.region;
+    let stones = board.stones(Side::Attack);
+    assert!(!grid.has_two_sealed_pockets(board, target, air));
+    let attacks = points(area & !stones).filter_map(|q| grid.place(board, Side::Attack, q));
+    for after in attacks.chain([board]) {
+        assert_eq!(after.stones(Side::Defense), target);
+        let mut wins = 0;
+        for q in points(air & !after.occupied()) {
+            if let Some(next) = grid.place(after, Side::Defense, q) {
+                let chain = next.stones(Side::Defense);
+                let liberties = grid.adjacent(chain) & !next.occupied();
+                if !grid.can_fill_liberties(next, liberties) {
+                    wins += 1;
+                }
+            }
+        }
+        assert!(wins >= if after == board { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn miai_life_needs_two_playable_splits_and_a_closed_boundary() {
+    // A seven-point path exceeds the L2 table. The two ends cannot split it.
+    let room = 0b1111111;
+    let grid = Grid::new(8, 2, room).unwrap();
+    let target = grid.on_board & !room;
+    let board = Board([0, target]);
+    assert!(grid.miai_life(board, target, room));
+    assert!(!grid.has_two_sealed_pockets(board, target, room));
+    let stones = 0b0011110;
+    let invaded = Board([stones, target]);
+    assert!(!grid.miai_life(invaded, target, room ^ stones));
+    let restricted = Grid::new(8, 2, room ^ 1).unwrap();
+    assert!(!restricted.miai_life(board, target, room));
+
+    // An unplayable opening at the corner is not a board edge.
+    let room = 0b111 | (1 << 4) | (1 << 8);
+    let grid = Grid::new(4, 4, room ^ 1).unwrap();
+    let target = grid.on_board & !room;
+    assert!(!grid.miai_life(Board([0, target]), target, room ^ 1));
 }
 
 #[test]

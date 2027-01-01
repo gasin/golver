@@ -9,7 +9,7 @@ Classify a rule by what it changes. Its [proof status](#proof-status) is a separ
 | [Value shortcut](#value-shortcuts) | Can the solver determine the value while play remains open? | Still evaluate each legal move |
 | [State reduction](#state-reduction) | Which information can the solver discard or share? | Preserve the result of each legal move |
 
-[Repetition](SPEC_SEARCH.md#repetition) ends play at the first repeated configuration. [Move ordering](SPEC_SEARCH.md#comparisons-and-ordering) changes which candidate search tries first.
+If the board checks leave play open, [repetition](SPEC_SEARCH.md#repetition) ends play at the first repeated configuration. [Move ordering](SPEC_SEARCH.md#comparisons-and-ordering) changes which candidate search tries first.
 
 ## What must be preserved
 
@@ -23,7 +23,7 @@ Let $h$ denote a legal history and its state, including ko ban, resources, revis
 | First moves at an open root, including after trial play | Enumerate all of $L(h)$, including pass. Apply each move without pruning and require $V_S(h \cdot a) = V(h \cdot a)$ for every established result |
 | Board terminal | At the first terminal position, return $V(h)$ even when the board check precedes revisit adjudication |
 
-These are verification goals. [A1](#trapped-atari) fails the board-terminal obligation for at least one fixed history.
+These are verification goals for comparison with the specification. [A1](#trapped-atari) and [L3](VERIFICATION.md#miai-before-a-revisit) each fail to preserve the reference value for a fixed history. Golver still applies the [first terminal position](#first-terminal-position) rule on those histories.
 
 ## Proof status
 
@@ -39,7 +39,7 @@ When a counterexample refutes a claim, record the failing history and both outco
 
 ### Board terminals
 
-The specification covers capture and unconditional life. Golver also declares early death if every marked component passes A1 or K1 and early life with L1 or L2. K2 and K4 extend the attacking wall for K1. X checks whether an internal pocket can supply at most one eye. K1 sums the eye bounds across pockets in each sealed component.
+The specification covers capture and unconditional life. Golver also declares early death if every marked component passes A1 or K1 and early life with L1 through L3. K2 and K4 extend the attacking wall for K1. X checks whether an internal pocket can supply at most one eye. K1 sums the eye bounds across pockets in each sealed component.
 
 | ID | Rule | Status | Remaining question or limitation |
 | --- | --- | --- | --- |
@@ -51,6 +51,7 @@ The specification covers capture and unconditional life. Golver also declares ea
 | K1 extension | [Required connections inside a pocket](TERMINAL.md#required-connections-inside-a-pocket) after X misses | Experimental | Must defense connect every rim stone, or can it sacrifice one and live? |
 | L1 | [Life after virtual connection](TERMINAL.md#independent-and-shared-eyes) through a shared two-point eye | Assumed | Can the defender answer every attack under alternating play? |
 | L2 | [Local life in a four- to six-point pocket](TERMINAL.md#local-life) | Assumed | Check revisits while waiting outside and competing cutoffs |
+| L3 | [Miai for life](TERMINAL.md#miai-for-life) under optimal play from the initial position | Assumed | Two [fixed histories](VERIFICATION.md#miai-before-a-revisit) give life where the reference gives death. |
 
 #### First terminal position
 
@@ -59,7 +60,17 @@ Apply the same [board checks](TERMINAL.md#board-checks) at the initial position,
 - Stop at the **first** terminal position. Return its value and a complete, empty first-move list, even at move zero. A trial prefix may end there. Reject any further move, including pass.
 - When first moves are requested at an open position, evaluate all legal moves including pass. A move reaching a terminal child still appears with that child's value. Record [budget exhaustion](SPEC_SEARCH.md#output-and-budget) separately.
 
-A board already terminal on first arrival cannot recur later on a valid path. A continuation that requires playing past that cutoff is outside the solver's contract. For a new rule, check the value at the **first** cutoff against the reference rules. Include histories through earlier open positions, especially when a hypothetical reply in the reference game could return to a *different* earlier position. See the [trapped atari counterexample](VERIFICATION.md#trapped-atari).
+A board already terminal on first arrival cannot recur later on a valid path. A continuation that requires playing past that cutoff is outside the solver's contract.
+
+#### Classifying differences involving a revisit
+
+| Observation | How to handle it |
+| --- | --- |
+| Golver accepts a move after a board terminal, lets a revisit override it, or continues past a revisit on an open board | A violation of the order of play. Check search, trial play and line reconstruction against the same history. |
+| Disabling a board rule allows a later return to a different earlier position | This is a reference continuation only. Compare the values **at the first cutoff**. A different value refutes preservation for that history. Keep the board ruling in Golver and record both results. |
+| A rule changes the value of a move at an earlier open position | Record the affected move and prefix. Compare the optimal move set and the optimum separately, including at the initial position. |
+
+The [A1](VERIFICATION.md#trapped-atari) and [L3](VERIFICATION.md#miai-before-a-revisit) examples go in opposite directions. In each case the player who would lose on the revisit could have won immediately at the earlier visit. The fixed sequence chooses another move. This explains why the initial optimum can agree even when a continuation differs. It leaves the general claim about optimal play open. When replacing a rule, also compare against the existing Golver behavior. Changing the first cutoff changes which trial prefixes are accepted even if the optimum agrees.
 
 #### Trapped atari
 
@@ -144,7 +155,7 @@ The defender needs **any** survivor. The attacker must eliminate **all** markers
 | Board terminal | Capture and unconditional life | Death on an empty marker set. Life if any marked chain withstands repeated attacks. Check each merged chain once and simulate supporting captures only within its real component |
 | Board terminal | A1 | The real chain must contain all surviving markers in its [component](TERMINAL.md#sealed-components). Only the actual attacking wall separates components |
 | Board terminal | K1 and X | Every marked component still open after A1 must pass. Only a chain carrying all local markers can extend the [test area](TERMINAL.md#sealed-components) outside `XQ`. Several defending chains may bound one pocket. Reserve K4 and K2 connections jointly per component |
-| Board terminal | L1–L2 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
+| Board terminal | L1–L3 | A single marked chain can trigger the rule. Its conditions alone do not prove value preservation in a joint fight |
 | Value shortcut | Corner bent four | Allow one matching pocket in the shared eye test after revisit handling, even with a ko ban or earlier moves. Every marked component must pass |
 | Move pruning | D1 | Test dame point by point for every defending chain, including unmarked chains |
 | Move pruning | D2 | Use the same point test as D1. Group dame by current defending chain. A non-dame liberty next to the attacking wall suppresses dame only for chains it touches |

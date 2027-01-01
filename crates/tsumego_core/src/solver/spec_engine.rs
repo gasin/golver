@@ -166,6 +166,7 @@ pub(super) struct Bypass {
     pub(super) pocket_links: bool,
     pub(super) bent_four: bool,
     pub(super) shared_eye: bool,
+    pub(super) miai: bool,
     pub(super) pocket: bool,
 }
 
