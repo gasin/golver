@@ -21,6 +21,7 @@ from scripts.exact_values import parse_value
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "fixtures/benchmarks/spec-v3.json"
 CHAMPIONSHIP = "tsumego-ou-2026"
+CORNER = "golver-168"
 BUNDLED_MODEL = ROOT / "models/spatial-pair-v3.cnn"
 WORK = ("rule_states", "attack_states", "board_states")
 COUNTS = ("generated_moves", "board_layouts")
@@ -34,6 +35,21 @@ BOARD_LIMIT = "ValidationError: spec solver supports up to 128 intersections aft
 @contextmanager
 def exclusive_run():
     """Reject concurrent measurements across checkouts, suites and solver builds."""
+    if os.name == "nt":
+        import msvcrt
+
+        with (Path(gettempdir()) / "golver-benchmark.lock").open("a+b") as lock:
+            lock.seek(0)
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except PermissionError:
+                raise ValueError("a golver benchmark is already running. Retry after it finishes.") from None
+            try:
+                yield
+            finally:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        return
+
     import fcntl
 
     path = Path(gettempdir()) / f"golver-benchmark-{os.getuid()}.lock"
@@ -60,14 +76,22 @@ def digest(data):
 def manifest_cases(args, manifest):
     if (args.gotools is None) != (args.gotools_suite is None):
         raise ValueError("provide --gotools and --gotools-suite together")
-    if args.problems and args.suite != CHAMPIONSHIP:
-        raise ValueError(f"--problems requires --suite {CHAMPIONSHIP}")
+    if args.problems:
+        limits = {CHAMPIONSHIP: 12, CORNER: 168}
+        if args.suite not in limits:
+            raise ValueError(f"--problems requires --suite {CHAMPIONSHIP} or {CORNER}")
+        limit = limits[args.suite]
+        if any(not 1 <= n <= limit for n in args.problems):
+            raise ValueError(f"problem numbers for {args.suite} must be in 1..{limit}")
     if args.gotools is not None:
         if args.suite:
             raise ValueError("--suite cannot be combined with --gotools")
         from .gotools.suite import load_suite
         return load_suite(args)
     suite = args.suite or MANIFEST.stem
+    if suite == CORNER:
+        from .golver168 import select
+        return f"public/{suite}", select(manifest, args.problems), None
     if suite == CHAMPIONSHIP:
         manifest = read_json(MANIFEST.with_name(f"{suite}.json"))
     paths = manifest["cases"]
@@ -181,6 +205,12 @@ def git(*args):
 
 def record(args):
     manifest = read_json(MANIFEST)
+    if args.suite == CORNER:
+        reference = read_json(MANIFEST.with_name(f"{CORNER}.json"))
+        if (manifest["spec_version"], args.spec_revision or manifest["spec_revision"]) != (
+                reference["spec_version"], reference["spec_revision"]):
+            raise ValueError("incompatible golver-168 reference specification")
+        manifest = reference
     suite, cases, tiers = manifest_cases(args, manifest)
     if args.output is not None and args.output.exists():
         raise ValueError("output already exists; choose a new snapshot path")
@@ -192,7 +222,7 @@ def record(args):
     checkout_revision = git("rev-parse", "HEAD")
     checkout_dirty = bool(git("status", "--porcelain"))
     # Long suites use a fresh process per sample without an extra full solve.
-    warmup = tiers is None and suite != f"public/{CHAMPIONSHIP}"
+    warmup = tiers is None and args.suite not in (CHAMPIONSHIP, CORNER)
     results, model_sha = measure_suite(args, cases, warmup=warmup)
     peaks = [row["peak_rss_kib"] for row in results if row["peak_rss_kib"] is not None]
     peak_rss = max(peaks) if peaks else linux_peak_rss()
@@ -221,6 +251,9 @@ def record(args):
     }
     if tiers is not None:
         snapshot["tiers"] = tiers
+    if args.suite == CORNER and args.mode in ("initial-values", "all"):
+        from .golver168 import check
+        snapshot["verification"] = check(manifest, results)
     if args.output is not None:
         # Exclusive create keeps previous snapshots available for future comparisons.
         with args.output.open("x", encoding="utf-8") as output:
@@ -229,6 +262,11 @@ def record(args):
     payload = snapshot["summary"] if args.gotools else snapshot
     if args.gotools or args.output is None:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
+    if "verification" in snapshot:
+        if args.output is not None:
+            print(json.dumps(snapshot["verification"], indent=2))
+        return int(snapshot["verification"]["matched"] != len(cases))
+    return 0
 
 
 def summarize(results):
@@ -406,17 +444,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="record a snapshot with a release CLI")
-    run.add_argument("--suite", choices=(MANIFEST.stem, CHAMPIONSHIP),
+    run.add_argument("--suite", choices=(MANIFEST.stem, CHAMPIONSHIP, CORNER),
                      help="public benchmark selection (default: spec-v3)")
-    run.add_argument("--problems", nargs="+", type=int, choices=range(1, 13), metavar="N",
-                     help="problem numbers in tsumego-ou-2026 (1 to 12)")
-    run.add_argument("--solver", type=Path, default=ROOT / "target/release/tsumego_cli")
+    run.add_argument("--problems", nargs="+", type=int, metavar="N",
+                     help="numbers in tsumego-ou-2026 (1 to 12) or golver-168 (1 to 168)")
+    executable = "tsumego_cli.exe" if os.name == "nt" else "tsumego_cli"
+    run.add_argument("--solver", type=Path, default=ROOT / "target/release" / executable)
     run.add_argument("--output", type=Path)
     run.add_argument("--solver-revision", help="full Git commit ID used to build the executable (default: unknown)")
     run.add_argument("--spec-revision", help="spec Git revision for this solver")
-    run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "all"), default="all")
-    run.add_argument("--budget", type=int, default=10_000_000)
-    run.add_argument("--runs", type=int, default=3)
+    run.add_argument("--mode", choices=("value", *DETAIL_FLAGS, "all"))
+    run.add_argument("--budget", type=int)
+    run.add_argument("--runs", type=int)
     ordering = run.add_mutually_exclusive_group()
     ordering.add_argument("--model", type=Path, help="replace the bundled CNN weights")
     ordering.add_argument("--no-cnn", action="store_true", help="measure without CNN move ordering")
@@ -432,6 +471,13 @@ def main():
     try:
         if args.command == "compare":
             return compare(read_json(args.baseline), read_json(args.candidate), args.details)
+        corner = args.suite == CORNER
+        if args.mode is None:
+            args.mode = "initial-values" if corner else "all"
+        if args.budget is None:
+            args.budget = 1_000_000_000 if corner else 10_000_000
+        if args.runs is None:
+            args.runs = 1 if corner else 3
         if args.solver_revision is not None and not re.fullmatch(r"[0-9a-f]{40}", args.solver_revision):
             raise ValueError("--solver-revision requires a full lowercase Git commit ID")
         if args.no_cnn and args.cnn_min_candidates is not None:
@@ -445,8 +491,7 @@ def main():
         if not args.no_cnn and args.model is None:
             args.model = BUNDLED_MODEL
         with exclusive_run():
-            record(args)
-        return 0
+            return record(args)
     except subprocess.CalledProcessError as error:
         # SGF diagnostics may contain GoTools data. Keep them out of shared output.
         parser.exit(2, f"{parser.prog}: solver or metadata command failed ({error.returncode})\n")

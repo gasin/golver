@@ -8,7 +8,7 @@ Run **one timed solver process at a time** on an otherwise idle machine. This ap
 
 For comparisons, keep the CPU allocation fixed and alternate the order of the two builds across repetitions. Report the run count and separate budget-limited results from completed solves.
 
-On POSIX, `spec_benchmark run` rejects a second simultaneous run by the same user in the same temporary directory, including runs from other checkouts. The lock covers the whole run. Check for unrelated workloads separately. The `compare` command reads saved results without starting the solver.
+On POSIX and Windows, `spec_benchmark run` rejects a second simultaneous run by the same user in the same temporary directory, including runs from other checkouts. The lock covers the whole run. Check for unrelated workloads separately. The `compare` command reads saved results without starting the solver.
 
 ## Migration comparison
 
@@ -43,6 +43,45 @@ The runner hashes the executable before and after measurement. With `--solver /p
 Compare exact values, including both ko components, and the value of each legal first move. Several moves can share the best value, so inspect changes in the representative line separately. For timing comparisons, repeat runs on the same machine with the same budget and model.
 
 For browser measurements, keep the Chromium version and Wasm memory limit fixed. Compare completion counts and timings for positions completed by both builds.
+
+## Golver 168
+
+The [corner suite](../../fixtures/benchmarks/golver-168.json) uses the problem
+numbers in *隅の詰碁*. White plays first in 001–120 and Black in 121–168.
+Every position has a unique best placement under the reference solver.
+Where A4 is playable, the booklet draws an extra white stone at B3 to
+connect the outer wall. The benchmark preserves the original SGFs without
+that illustration detail. This suite adds no timed solves to standard CI.
+
+Build the release CLI and use fresh output paths under `target/`. Start with
+the five positions in the first command below. They
+include both turns, life, death and ko. This sample favors shorter searches.
+
+```sh
+cargo build --locked --release -p tsumego_cli
+python3 -m scripts.benchmarks.spec_benchmark run --suite golver-168 --problems 30 48 104 130 140 --output target/quick.json
+python3 -m scripts.benchmarks.spec_benchmark run --suite golver-168 --output target/full.json
+```
+
+For another build, repeat the same selection and use a different output path.
+Use `--solver` and `--solver-revision` for an external release binary. Run one
+solver at a time on the same machine. Compare like selections with
+`python3 -m scripts.benchmarks.spec_benchmark compare target/quick.json target/quick-next.json --details`.
+
+This suite defaults to one timed run per position, no warm-up, all first
+moves and a budget of 1,000,000,000 evaluations per position. The default
+mode checks the complete table, including pass and both ko components.
+A missing move, a tie, a best pass or a changed value yields exit code 1
+after saving the snapshot. Inspect `verification` before comparing speed.
+Only matching rows count towards the two evaluation totals there.
+The other output modes alone cannot verify opening uniqueness.
+
+The reference comes from Golver 3.0.0 at `9b9760c` (3,283 legal first moves,
+8,544,209,002 evaluations). The original solves ran concurrently, so their
+wall times are excluded. Counts are descriptive and may change with search
+order. The reference stores a SHA-256 digest of the compact, sorted-key JSON
+array `[sgf, value, initial]` per position. The actual run snapshots include
+answers. Keep them separate from the reader-facing booklet.
 
 ## Championship positions
 
