@@ -1477,6 +1477,94 @@ fn miai_life_preserves_a_sealed_eye_with_a_distant_attacker() {
 }
 
 #[test]
+fn miai_life_accepts_one_connection_only_when_attack_cannot_play_it() {
+    // .T.O.   The only saving play is 2, joining T to the outside at 3.
+    // XXOXX   With 12 vacant the attack at 2 is suicide. Filling 12 lets
+    // .....   it capture 7. Replacing 7 with X lets it join the wall.
+    // .....
+    let target = 1 << 1;
+    let wall = (3 << 5) | (3 << 8);
+    let air = 1 | (1 << 2);
+    let region = 0b1111 | (1 << 7);
+    for (extra, partner, safe) in [
+        (0, 1 << 7, true),
+        (1 << 12, 1 << 7, false),
+        (1 << 7, 0, false),
+    ] {
+        let board = Board([wall | extra, target | (1 << 3) | partner]);
+        let mut grid = Grid::new(5, 4, region).unwrap();
+        grid.validate(board, target).unwrap();
+        grid.anchor_walls(board, target);
+        assert!(grid.life_extensions(board, target, air).eq([2]));
+        assert_eq!(grid.place(board, Side::Attack, 2).is_none(), safe);
+        assert_eq!(grid.miai_life(board, target, air), safe);
+        if safe {
+            for turn in [Side::Attack, Side::Defense] {
+                let c = Config {
+                    board,
+                    turn,
+                    goals: target,
+                    ban: None,
+                };
+                let mut search = Search::new(grid.clone(), 100_000, ProofMode::OnDemand);
+                let result = search.solve(c, OutputMode::InitialValues).unwrap();
+                assert_eq!(result.value, Value::Alive);
+                assert!(result.initial.unwrap().is_empty());
+                let mut reference = grid.clone();
+                reference.bypass.miai = true;
+                let mut search = Search::new(reference, 100_000, ProofMode::OnDemand);
+                let result = search.solve(c, OutputMode::InitialValues).unwrap();
+                assert_eq!(result.value, Value::Alive);
+                assert!(!result.initial.unwrap().is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn miai_lone_reply_can_secure_eyes_without_outside_air() {
+    // .TqO.   Only q connects the two chains. The attacker at 7 has
+    // TTXOO   no other liberty, and neither defender is in atari.
+    let grid = Grid::new(5, 2, (1 << 10) - 1).unwrap();
+    let target = (1 << 1) | (3 << 5);
+    let partner = (1 << 3) | (3 << 8);
+    let board = Board([1 << 7, target | partner]);
+    grid.validate(board, 1 << 1).unwrap();
+    let air = grid.adjacent(target) & !board.occupied();
+    assert!(grid.life_extensions(board, target, air).eq([2]));
+    assert!(grid.place(board, Side::Attack, 2).is_none());
+    assert!(grid.miai_life(board, target, air));
+
+    let joined = grid.place(board, Side::Defense, 2).unwrap();
+    let chain = joined.stones(Side::Defense);
+    let air = grid.adjacent(chain) & !joined.occupied();
+    assert!(grid.has_two_sealed_pockets(joined, chain, air));
+}
+
+#[test]
+fn miai_lone_reply_excludes_the_played_point_from_attackers_air() {
+    // .TqO.   The attacker at 7 is local. Its liberty q disappears on
+    // .TXO.   placement, so attack can play q only when a is also empty.
+    // ..a..
+    // .....
+    let target = (1 << 1) | (1 << 6);
+    let partner = (1 << 3) | (1 << 8);
+    let region = 0b01111_01111_01111_01111;
+    for extra in [0, 1 << 12] {
+        let board = Board([1 << 7, target | partner | extra]);
+        let mut grid = Grid::new(5, 4, region).unwrap();
+        grid.validate(board, 1 << 1).unwrap();
+        grid.anchor_walls(board, 1 << 1);
+        let air = grid.adjacent(target) & !board.occupied();
+        assert_eq!(grid.walls[Side::Attack as usize].stones, 0);
+        assert!(grid.life_extensions(board, target, air).eq([2]));
+        let suicide = grid.place(board, Side::Attack, 2).is_none();
+        assert_eq!(suicide, extra != 0);
+        assert_eq!(grid.miai_life(board, target, air), suicide);
+    }
+}
+
+#[test]
 fn miai_connection_needs_distinct_moves_and_independent_eyes() {
     // Two safe partners at 2 and 6, but they share the same connection at 7.
     let target = 1 << 12;

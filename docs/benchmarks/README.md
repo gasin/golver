@@ -95,6 +95,29 @@ Each build ran once per problem in isolation on CPU 2. A separate instrumented r
 
 Stopping after the first two reservations increased evaluations by 3.61% on 01 and 13.24% on 06. A separate pair of isolated runs took 32.27 seconds for L3 and 36.03 seconds with this limit. Both experimental variants remain outside the default solver.
 
+### A single protected reply in L3
+
+The [updated L3 rule](../TERMINAL.md#miai-for-life) accepts a single winning extension when the attacker would commit suicide there. Compare the previous solver at `493d4c6` with the version that also skips the last candidate if it is clearly playable by attack and no earlier candidate qualified. Each release build ran alone on CPU 2 with the bundled CNN in `initial-values` mode. All runs completed. Root values and all legal first-move values agreed, including pass and both ko components.
+
+| Championship problem | Runs per build | First moves | Previous mean | Updated mean |
+| --- | ---: | ---: | ---: | ---: |
+| 01 | 2 | 22 | 18.594 s | 17.081 s |
+| 04 | 1 | 24 | 181.630 s | 178.191 s |
+| 06 | 2 | 23 | 10.306 s | 10.714 s |
+| 07 | 1 | 27 | 264.241 s | 228.885 s |
+| Sum of means | | 96 | 474.771 s | 434.871 s |
+
+Evaluations fell from 292,672,245 to 258,561,200. Most of the 8.40% time reduction came from 07, which ran only once per build. Problem 06 took longer. The timing difference is workload dependent.
+
+| Other inputs | Runs per build | First moves | Previous time | Updated time | Previous evaluations | Updated evaluations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Public suite (21) | 6 | 131 | 0.291 s | 0.290 s | 276,562 | 265,811 |
+| Corner 4×4 (183) | 1 | 2,096 | 1.826 s | 1.737 s | 2,581,845 | 2,385,561 |
+| Corner 5×4 (1,215) | 1 | 16,887 | 69.709 s | 65.695 s | 103,648,815 | 96,076,245 |
+| [Corner sample](https://github.com/gasin/golver/pull/32) (30, 48, 104, 130, 140) | 1 | 95 | 121.991 s | 113.173 s | 83,164,255 | 81,760,209 |
+
+These comparisons cover opening values. Earlier terminals can shorten practice lines. See [L3 verification](../VERIFICATION.md#l1-through-l3) for checks on continuations and the limits of the history comparison.
+
 ## Metrics
 
 Add `--details` to compare individual cases. Use `run --no-cnn` for old snapshots with CNN disabled.
