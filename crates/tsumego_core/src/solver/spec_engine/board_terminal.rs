@@ -159,17 +159,33 @@ impl Grid {
         if self.bypass.miai {
             return false;
         }
+        let wall = self.walls[Side::Attack as usize];
+        let attackers = board.stones(Side::Attack);
+        let empty = self.on_board & !board.occupied();
+        // Joining a permanent chain is legal, just like gaining a liberty.
+        let open = empty | wall.stones | (attackers & wall.adjacent);
         let mut replies = self.miai_candidates(board, target, liberties);
         let mut found = false;
         while replies != 0 {
             let q = replies.trailing_zeros() as usize;
             replies &= replies - 1;
-            // Even a win at the last point cannot be a pair on its own.
+            let neighbors = self.edges[q];
+            let surrounded = neighbors & open == 0;
             if !found && replies == 0 {
-                return false;
+                // A neighboring attacker with another liberty also suffices.
+                // This shortcut must never discard one of a pair of replies.
+                let connected = neighbors & attackers;
+                if !surrounded
+                    || (connected != 0 && self.adjacent(connected) & empty & !(1 << q) != 0)
+                {
+                    return false;
+                }
             }
             if self.life_extension(board, target, q) {
-                if found {
+                // A surrounded play might still capture or join a chain
+                // with air. Check the actual move. A ko ban cannot cover
+                // q: a stone captured there would have joined the target.
+                if found || (surrounded && self.place(board, Side::Attack, q).is_none()) {
                     return true;
                 }
                 found = true;

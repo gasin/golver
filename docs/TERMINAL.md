@@ -40,7 +40,7 @@ White is the target. After Black fills one vacancy, White captures four at the o
 
 ### Miai for life
 
-**L3** combines the previous L3, L4 and L5 checks. Find two distinct playable liberties of the **same marked chain** where defense can secure life. Only that chain needs a surviving marker. A point that connects several chains counts once. The two moves can secure life in different ways.
+**L3** combines the previous L3, L4 and L5 checks. Defense must have a way to secure life for the **same marked chain** after any one attack. Two distinct winning liberties suffice. One winning liberty also suffices when attacking there would be suicide. The two moves can secure life in different ways. Only the chain being saved needs a surviving marker. A point that connects several chains counts once.
 
 For each candidate, add one defending stone to the chain. Include every adjacent defending chain with at least two current liberties. A partner in atari could disappear before the reply. The move qualifies if a partner has an external liberty or if the enlarged chain encloses two [independent eyes](#independent-and-shared-eyes).
 
@@ -49,7 +49,9 @@ For each candidate, add one defending stone to the chain. Include every adjacent
 
 The enlarged chain and the board edges must enclose each eye. Every vacancy must lie in the playing area. The flood includes attacking stones that lack a permanent outside liberty. This check has no six-point limit.
 
-**Filtering replies.** Check existing eyes first. Keep every liberty touching another defending chain. Any other winning move `q` must close at least one new eye. Consider a point `r` inside that eye next to `q`. Each other neighbor of `r` must belong to the original chain or already touch it. Two neighbors of `r` cannot touch each other on a square grid, so `q` cannot supply that contact. The solver finds all possible `r` together, including attackers that could be captured. Only moves touching such a point or a partner need a full eye check. Stop once two moves qualify or too few candidates remain.
+**Filtering replies.** Check existing eyes first. Keep every liberty touching another defending chain. Any other winning move `q` must close at least one new eye. Consider a point `r` inside that eye next to `q`. Each other neighbor of `r` must belong to the original chain or already touch it. Two neighbors of `r` cannot touch each other on a square grid, so `q` cannot supply that contact. The solver finds all possible `r` together, including attackers that could be captured. Only moves touching such a point or a partner need a full eye check.
+
+When only one candidate remains and none has qualified, skip the eye check if attack can clearly play there. An empty neighbor, a permanent attacking stone or an attacking neighbor touching that wall guarantees a legal move. A neighboring attacking stone with another empty neighbor also suffices. Exclude the proposed move itself when checking for that extra liberty. A playable point still counts toward a pair of winning extensions.
 
 ```text
 . A . O       . A . .
@@ -60,7 +62,16 @@ O O O O       . . B .
 
 On the left, either A or B splits the corner pocket of White O. On the right, White chains A and B each have a corner eye. Either 1 or 2 connects them and keeps both eyes.
 
-One attack can occupy at most one candidate and cannot capture a required chain. A new ko ban falls on a previously occupied point. With defense first, at most one candidate is already banned. This argument relies on alternating play. Keep L3 out of the unconditional survival test and virtual L1 joins.
+**A single protected reply.** When a winning extension has no empty neighbor or obvious connection to a permanent attacking chain, simulate the attacking placement including captures. It can still be legal if it captures a neighboring chain or joins an attacker with another liberty. A ko restriction on attack never counts as suicide. In this example T can join the defender at its right via `q` and reach outside air. Filling `a` with an attacker would put the O below `q` in atari, allowing attack to capture it at `q` and invalidating this shortcut.
+
+```text
+.TqO.
+XXOXX
+..a..
+.....
+```
+
+The playing area consists of the first four points on the top row and the O below `q`. One attack can occupy at most one of a pair. A protected reply remains vacant because attack cannot legally play there. Every required chain has at least two liberties before the attack. A new ko ban can only fall on a previously occupied point. With defense first, a prior single-stone capture at `q` would have removed the adjacent target with it, so a surviving target rules out that ban. This argument relies on alternating play. Keep L3 out of the unconditional survival test and virtual L1 joins.
 
 Apply the [first terminal position](SEARCH_RULES.md#first-terminal-position) convention even when playing on could cause a revisit before the reply. See the [two fixed histories](VERIFICATION.md#miai-before-a-revisit) and [verification scope](VERIFICATION.md#l1-through-l3).
 

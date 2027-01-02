@@ -67,7 +67,14 @@ fn compare_domains(
             let candidates = ctx.grid.miai_candidates(board, target, libs);
             assert_eq!(replies & !candidates, 0, "{board:?} {target:x} {region:x}");
             let miai = ctx.grid.miai_life(board, target, libs);
-            assert_eq!(miai, replies.count_ones() >= 2);
+            let attacks = points(region & !board.occupied())
+                .filter_map(|q| oracle.place(board, Side::Attack, q));
+            // At least one certified reply must remain after each legal
+            // attack, including pass. Enumerate without the fast filter.
+            let covered = attacks
+                .chain([board])
+                .all(|after| replies & !after.occupied() != 0);
+            assert_eq!(miai, covered, "{board:?} {target:x} {region:x} {replies:x}");
             if observed && miai {
                 assert!(!ctx.grid.enclosed_target_is_dead(board, 1 << goal));
                 check_miai_replies(&oracle, board, target, goal, replies);
@@ -128,7 +135,6 @@ fn exhaustive_small_boards_and_restricted_move_domains() {
 fn check_miai_replies(grid: &Grid, board: Board, target: Bits, goal: usize, replies: Bits) {
     let empty = grid.region & !board.occupied();
     assert_eq!(replies & !(empty & grid.adjacent(target)), 0);
-    assert!(replies.count_ones() >= 2);
     let attacks = points(empty).filter_map(|q| grid.place(board, Side::Attack, q));
     let mut memo = HashMap::new();
     for after in attacks.chain([board]) {
